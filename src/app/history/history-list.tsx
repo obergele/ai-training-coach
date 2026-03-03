@@ -38,7 +38,8 @@ export function HistoryList({ sessions }: { sessions: Session[] }) {
         const sessionDate = parseISO(session.date)
         const weekYear = getISOWeekYear(sessionDate)
         const weekNum = getISOWeek(sessionDate)
-        const key = `${weekYear}-W${weekNum}`
+        const weekNumStr = weekNum.toString().padStart(2, '0')
+        const key = `${weekYear}-W${weekNumStr}`
 
         if (!acc[key]) {
             const start = startOfISOWeek(sessionDate)
