@@ -1,0 +1,220 @@
+'use client'
+
+import { useTransition } from 'react'
+import { useForm } from 'react-hook-form'
+import { zodResolver } from '@hookform/resolvers/zod'
+import * as z from 'zod'
+import { Button } from '@/components/ui/button'
+import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from '@/components/ui/form'
+import { Input } from '@/components/ui/input'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { useRouter } from 'next/navigation'
+
+const formSchema = z.object({
+    id: z.string().optional(),
+    activity_type_id: z.string().min(1, 'Required'),
+    date: z.string().min(1, 'Required'),
+    time: z.string().min(1, 'Required'),
+    duration_minutes: z.coerce.number().min(1, 'Must be > 0'),
+    distance_km: z.union([z.coerce.number().min(0, 'Must be positive'), z.literal('')]).optional().transform(v => v === '' ? undefined : v),
+    aerobic_te: z.union([z.coerce.number().min(0).max(5).step(0.1), z.literal('')]).optional().transform(v => v === '' ? undefined : v),
+    anaerobic_te: z.union([z.coerce.number().min(0).max(5).step(0.1), z.literal('')]).optional().transform(v => v === '' ? undefined : v),
+    load: z.coerce.number().min(0, 'Required'),
+})
+
+export type SessionFormData = z.infer<typeof formSchema>
+
+export type ActivityType = {
+    id: string
+    name: string
+    has_distance: boolean
+}
+
+interface ActivityFormProps {
+    activityTypes: ActivityType[]
+    initialData?: Partial<SessionFormData>
+    onSubmitAction: (data: SessionFormData) => Promise<{ error?: string } | void>
+}
+
+export function ActivityForm({ activityTypes, initialData, onSubmitAction }: ActivityFormProps) {
+    const router = useRouter()
+    const [isPending, startTransition] = useTransition()
+
+    const defaultDate = new Date().toISOString().split('T')[0]
+    const defaultTime = new Date().toTimeString().substring(0, 5)
+
+    const form = useForm<SessionFormData>({
+        resolver: zodResolver(formSchema) as any,
+        defaultValues: {
+            activity_type_id: initialData?.activity_type_id || '',
+            date: initialData?.date || defaultDate,
+            time: initialData?.time || defaultTime,
+            duration_minutes: initialData?.duration_minutes || '' as any,
+            distance_km: initialData?.distance_km ?? '' as any,
+            aerobic_te: initialData?.aerobic_te ?? '' as any,
+            anaerobic_te: initialData?.anaerobic_te ?? '' as any,
+            load: initialData?.load || '' as any,
+        },
+    })
+
+    const selectedActivityId = form.watch('activity_type_id')
+    const selectedActivity = activityTypes.find(a => a.id === selectedActivityId)
+
+    function onSubmit(values: SessionFormData) {
+        startTransition(async () => {
+            // clear distance if not applicable
+            if (selectedActivity && !selectedActivity.has_distance) {
+                values.distance_km = undefined
+            }
+
+            const res = await onSubmitAction(values)
+            if (res && res.error) {
+                // Just show simple alert for brevity or add a toast
+                alert(res.error)
+            } else {
+                router.push('/history')
+            }
+        })
+    }
+
+    return (
+        <Form {...form}>
+            <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-6">
+                <FormField
+                    control={form.control}
+                    name="activity_type_id"
+                    render={({ field }) => (
+                        <FormItem>
+                            <FormLabel>Activity</FormLabel>
+                            <Select onValueChange={field.onChange} defaultValue={field.value}>
+                                <FormControl>
+                                    <SelectTrigger>
+                                        <SelectValue placeholder="Select an activity" />
+                                    </SelectTrigger>
+                                </FormControl>
+                                <SelectContent>
+                                    {activityTypes.map(type => (
+                                        <SelectItem key={type.id} value={type.id}>
+                                            {type.name}
+                                        </SelectItem>
+                                    ))}
+                                </SelectContent>
+                            </Select>
+                            <FormMessage />
+                        </FormItem>
+                    )}
+                />
+
+                <div className="grid grid-cols-2 gap-4">
+                    <FormField
+                        control={form.control}
+                        name="date"
+                        render={({ field }) => (
+                            <FormItem>
+                                <FormLabel>Date</FormLabel>
+                                <FormControl>
+                                    <Input type="date" {...field} />
+                                </FormControl>
+                                <FormMessage />
+                            </FormItem>
+                        )}
+                    />
+
+                    <FormField
+                        control={form.control}
+                        name="time"
+                        render={({ field }) => (
+                            <FormItem>
+                                <FormLabel>Time</FormLabel>
+                                <FormControl>
+                                    <Input type="time" {...field} />
+                                </FormControl>
+                                <FormMessage />
+                            </FormItem>
+                        )}
+                    />
+                </div>
+
+                <div className="grid grid-cols-2 gap-4">
+                    <FormField
+                        control={form.control}
+                        name="duration_minutes"
+                        render={({ field }) => (
+                            <FormItem>
+                                <FormLabel>Duration (min)</FormLabel>
+                                <FormControl>
+                                    <Input type="number" step="1" inputMode="numeric" {...field} />
+                                </FormControl>
+                                <FormMessage />
+                            </FormItem>
+                        )}
+                    />
+
+                    {selectedActivity?.has_distance && (
+                        <FormField
+                            control={form.control}
+                            name="distance_km"
+                            render={({ field }) => (
+                                <FormItem>
+                                    <FormLabel>Distance (km)</FormLabel>
+                                    <FormControl>
+                                        <Input type="number" step="0.01" inputMode="decimal" {...field} />
+                                    </FormControl>
+                                    <FormMessage />
+                                </FormItem>
+                            )}
+                        />
+                    )}
+                </div>
+
+                <div className="grid grid-cols-2 gap-4 border-t pt-4">
+                    <FormField
+                        control={form.control}
+                        name="aerobic_te"
+                        render={({ field }) => (
+                            <FormItem>
+                                <FormLabel>Aerobic TE (0-5)</FormLabel>
+                                <FormControl>
+                                    <Input type="number" step="0.1" max="5.0" min="0.0" inputMode="decimal" {...field} />
+                                </FormControl>
+                                <FormMessage />
+                            </FormItem>
+                        )}
+                    />
+
+                    <FormField
+                        control={form.control}
+                        name="anaerobic_te"
+                        render={({ field }) => (
+                            <FormItem>
+                                <FormLabel>Anaerobic TE (0-5)</FormLabel>
+                                <FormControl>
+                                    <Input type="number" step="0.1" max="5.0" min="0.0" inputMode="decimal" {...field} />
+                                </FormControl>
+                                <FormMessage />
+                            </FormItem>
+                        )}
+                    />
+                </div>
+
+                <FormField
+                    control={form.control}
+                    name="load"
+                    render={({ field }) => (
+                        <FormItem>
+                            <FormLabel>Load</FormLabel>
+                            <FormControl>
+                                <Input type="number" step="1" inputMode="numeric" {...field} />
+                            </FormControl>
+                            <FormMessage />
+                        </FormItem>
+                    )}
+                />
+
+                <Button type="submit" className="w-full mt-4" disabled={isPending}>
+                    {isPending ? 'Saving...' : 'Save Session'}
+                </Button>
+            </form>
+        </Form>
+    )
+}

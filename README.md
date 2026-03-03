@@ -1,36 +1,50 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Sports Tracker
 
-## Getting Started
+A mobile-first sports tracking web application built with Next.js (App Router), Tailwind CSS, Shadcn UI, and Supabase.
 
-First, run the development server:
+## Features
+- **User Authentication:** Email/password signup and login via Supabase Auth.
+- **Activity Logging:** Log your workouts with duration, optional distance, Aerobic/Anaerobic Training Effect (TE), and Load.
+- **History Tracking:** View your past sessions grouped by ISO week with expandable/collapsible headers (state persisted in your browser!).
+- **Analytics Dashboard:** Review weekly and monthly totals, activity breakdown charts, and a rolling 7/28-day load line chart.
+- **Mobile-first UI:** Sleek, bottom-navigation design tailored for mobile browsers.
 
+## Requirements
+- Node.js 18+
+- [Supabase](https://supabase.com/) project
+- [Vercel](https://vercel.com/) account (optional, for deployment)
+
+## Setup Instructions
+
+### 1. Database Setup (Supabase)
+1. Create a new project in Supabase.
+2. Go to the **SQL Editor** in your Supabase dashboard.
+3. Copy the contents of `supabase/migrations/20260303000000_init.sql` and run it. This will:
+   - Create `activity_types` and `sessions` tables.
+   - Enforce constraints like `distance_km` step `0.01` and TE limits (0.0 to 5.0).
+   - Enable Row-Level Security (RLS) so users can only access their own data.
+
+### 2. Local Environment Variables
+Create a `.env.local` file in the root of your project:
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+NEXT_PUBLIC_SUPABASE_URL=your-project-url
+NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=your-publishable-key
 ```
+You can find these keys in **Project Settings > API** inside Supabase.
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+### 3. Running Locally
+```bash
+npm install
+npm run dev
+```
+Open [http://localhost:3000](http://localhost:3000) in your browser. Upon your first login, standard activity types (Run, Cycling, Swim, etc.) will be automatically generated for your account.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
-
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
-
-## Learn More
-
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+### 4. Vercel Deployment
+1. Push this repository to GitHub.
+2. Go to Vercel and create a **New Project**.
+3. Import your GitHub repository.
+4. Under **Environment Variables**, add:
+   - `NEXT_PUBLIC_SUPABASE_URL`
+   - `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`
+5. Click **Deploy**. Vercel will automatically detect Next.js and build it.
+6. Make sure to update your Supabase Auth settings to include your new Vercel production URL in the **Site URL** and **Redirect URLs** settings (so authentication redirects back to your live app).
