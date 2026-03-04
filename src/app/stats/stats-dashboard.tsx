@@ -3,7 +3,7 @@
 import { useMemo } from 'react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { parseISO, subDays, isAfter, startOfDay, format, eachDayOfInterval, isSameDay } from 'date-fns'
-import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, PieChart, Pie, Cell, LineChart, Line, Legend } from 'recharts'
+import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, LineChart, Line, Legend, CartesianGrid } from 'recharts'
 
 type Session = {
     id: string
@@ -35,12 +35,25 @@ export function StatsDashboard({ sessions }: { sessions: Session[] }) {
     }, [sessions, now, sevenDaysAgo, thirtyDaysAgo])
 
     const activityBreakdown = useMemo(() => {
-        const counts: Record<string, number> = {}
+        const stats: Record<string, { duration: number, count: number }> = {}
         sessions.forEach(s => {
             const name = s.activity_type?.name || 'Unknown'
-            counts[name] = (counts[name] || 0) + s.duration_minutes
+            if (!stats[name]) {
+                stats[name] = { duration: 0, count: 0 }
+            }
+            stats[name].duration += s.duration_minutes
+            stats[name].count += 1
         })
-        return Object.entries(counts).map(([name, value]) => ({ name, value })).sort((a, b) => b.value - a.value)
+
+        const durationData = Object.entries(stats)
+            .map(([name, data]) => ({ name, value: Math.round(data.duration / 60 * 10) / 10 })) // Convert to hours for better display
+            .sort((a, b) => b.value - a.value)
+
+        const countData = Object.entries(stats)
+            .map(([name, data]) => ({ name, value: data.count }))
+            .sort((a, b) => b.value - a.value)
+
+        return { durationData, countData }
     }, [sessions])
 
     const rollingLoadData = useMemo(() => {
@@ -64,7 +77,7 @@ export function StatsDashboard({ sessions }: { sessions: Session[] }) {
             })
 
             return {
-                dateStr: format(day, 'MMM d'),
+                dateStr: format(day, 'MMM d, yyyy'),
                 '7D Load': load7,
                 '28D Load': load28,
             }
@@ -72,6 +85,26 @@ export function StatsDashboard({ sessions }: { sessions: Session[] }) {
     }, [sessions, now, thirtyDaysAgo])
 
     const COLORS = ['#2563eb', '#16a34a', '#d97706', '#dc2626', '#9333ea', '#0891b2', '#475569']
+
+    // Calculate dynamic ticks for Duration (Hours) to be multiples of 60
+    const maxHours = Math.max(...activityBreakdown.durationData.map(d => d.value), 0)
+    const hourTicks = []
+    for (let i = 0; i <= maxHours + 60; i += 60) {
+        hourTicks.push(i)
+    }
+
+    // Calculate dynamic ticks for Sessions to be scaled multiples of 10
+    const maxSessions = Math.max(...activityBreakdown.countData.map(d => d.value), 0)
+    let sessionStep = 10
+    if (maxSessions > 100) sessionStep = 20
+    if (maxSessions > 250) sessionStep = 50
+    if (maxSessions > 500) sessionStep = 100
+    if (maxSessions > 1000) sessionStep = 200
+
+    const sessionTicks = []
+    for (let i = 0; i <= maxSessions + sessionStep; i += sessionStep) {
+        sessionTicks.push(i)
+    }
 
     return (
         <div className="space-y-6">
@@ -104,6 +137,7 @@ export function StatsDashboard({ sessions }: { sessions: Session[] }) {
                 <CardContent className="h-64 px-2">
                     <ResponsiveContainer width="100%" height="100%">
                         <LineChart data={rollingLoadData} margin={{ top: 5, right: 10, left: -20, bottom: 0 }}>
+                            <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#333" />
                             <XAxis dataKey="dateStr" fontSize={12} tickLine={false} axisLine={false} tickFormatter={(val, i) => i % 7 === 0 ? val : ''} />
                             <YAxis fontSize={12} tickLine={false} axisLine={false} />
                             <Tooltip labelStyle={{ color: '#000' }} />
@@ -115,28 +149,59 @@ export function StatsDashboard({ sessions }: { sessions: Session[] }) {
                 </CardContent>
             </Card>
 
-            <Card>
-                <CardHeader>
-                    <CardTitle className="text-base">Activity Breakdown (Duration)</CardTitle>
-                </CardHeader>
-                <CardContent className="h-64">
-                    {activityBreakdown.length > 0 ? (
-                        <ResponsiveContainer width="100%" height="100%">
-                            <PieChart>
-                                <Pie data={activityBreakdown} dataKey="value" nameKey="name" cx="50%" cy="50%" innerRadius={60} outerRadius={80} paddingAngle={2}>
-                                    {activityBreakdown.map((entry, index) => (
-                                        <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
-                                    ))}
-                                </Pie>
-                                <Tooltip />
-                                <Legend wrapperStyle={{ fontSize: '12px' }} />
-                            </PieChart>
-                        </ResponsiveContainer>
-                    ) : (
-                        <div className="h-full flex items-center justify-center text-muted-foreground">No data yet</div>
-                    )}
-                </CardContent>
-            </Card>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <Card>
+                    <CardHeader>
+                        <CardTitle className="text-base">Activity Breakdown (Hours)</CardTitle>
+                    </CardHeader>
+                    <CardContent className="h-64 px-2">
+                        {activityBreakdown.durationData.length > 0 ? (
+                            <ResponsiveContainer width="100%" height="100%">
+                                <BarChart data={activityBreakdown.durationData} margin={{ top: 5, right: 20, left: 10, bottom: 0 }} layout="vertical">
+                                    <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="#333" />
+                                    <XAxis type="number" fontSize={12} tickLine={false} axisLine={false} ticks={hourTicks} />
+                                    <YAxis type="category" dataKey="name" fontSize={12} tickLine={false} axisLine={false} width={80} />
+                                    <Tooltip
+                                        cursor={{ fill: '#333' }}
+                                        contentStyle={{ backgroundColor: 'hsl(var(--popover))', borderColor: 'hsl(var(--border))', borderRadius: '8px' }}
+                                        itemStyle={{ color: 'hsl(var(--foreground))' }}
+                                        labelStyle={{ color: 'hsl(var(--foreground))', marginBottom: '4px', fontWeight: 'bold' }}
+                                    />
+                                    <Bar dataKey="value" fill="#2563eb" radius={[0, 4, 4, 0]} name="Hours" />
+                                </BarChart>
+                            </ResponsiveContainer>
+                        ) : (
+                            <div className="h-full flex items-center justify-center text-muted-foreground">No data yet</div>
+                        )}
+                    </CardContent>
+                </Card>
+
+                <Card>
+                    <CardHeader>
+                        <CardTitle className="text-base">Activity Breakdown (Sessions)</CardTitle>
+                    </CardHeader>
+                    <CardContent className="h-64 px-2">
+                        {activityBreakdown.countData.length > 0 ? (
+                            <ResponsiveContainer width="100%" height="100%">
+                                <BarChart data={activityBreakdown.countData} margin={{ top: 5, right: 20, left: 10, bottom: 0 }} layout="vertical">
+                                    <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="#333" />
+                                    <XAxis type="number" fontSize={12} tickLine={false} axisLine={false} ticks={sessionTicks} />
+                                    <YAxis type="category" dataKey="name" fontSize={12} tickLine={false} axisLine={false} width={80} />
+                                    <Tooltip
+                                        cursor={{ fill: '#333' }}
+                                        contentStyle={{ backgroundColor: 'hsl(var(--popover))', borderColor: 'hsl(var(--border))', borderRadius: '8px' }}
+                                        itemStyle={{ color: 'hsl(var(--foreground))' }}
+                                        labelStyle={{ color: 'hsl(var(--foreground))', marginBottom: '4px', fontWeight: 'bold' }}
+                                    />
+                                    <Bar dataKey="value" fill="#16a34a" radius={[0, 4, 4, 0]} name="Sessions" />
+                                </BarChart>
+                            </ResponsiveContainer>
+                        ) : (
+                            <div className="h-full flex items-center justify-center text-muted-foreground">No data yet</div>
+                        )}
+                    </CardContent>
+                </Card>
+            </div>
         </div>
     )
 }

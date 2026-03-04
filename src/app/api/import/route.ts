@@ -88,7 +88,7 @@ export async function GET() {
                 duration_minutes = parseInt(timeParts[0]) + Math.round(parseInt(timeParts[1]) / 60)
             }
 
-            if (duration_minutes <= 0) duration_minutes = 30 // fallback
+            if (isNaN(duration_minutes) || duration_minutes <= 0) duration_minutes = 30 // fallback
 
             // Parse Distance (Must be exactly rounded to 2 decimal places per DB constraint)
             let distance_km = null
@@ -96,6 +96,7 @@ export async function GET() {
             // Only parse distance if the activity actually supports it
             if (activityType.has_distance) {
                 distance_km = rawDistance ? parseFloat(rawDistance) : null
+                if (distance_km !== null && isNaN(distance_km)) distance_km = null
 
                 // Apply the same Excel date bug workaround for distances if they are absurdly large (e.g., > 10000)
                 if (distance_km !== null && distance_km > 10000) {
@@ -112,6 +113,7 @@ export async function GET() {
 
             // Parse TE (Must be exactly rounded to 1 decimal place per DB constraint)
             let aerobic_te = rawAerobic ? parseFloat(rawAerobic) : null
+            if (aerobic_te !== null && isNaN(aerobic_te)) aerobic_te = null
 
             // Excel Date bug workaround: If TE is > 5, it's likely a date serial number (e.g. 46026 instead of 4.1).
             // This happens because "4.1" might have been formatted as a date in Excel.
@@ -136,7 +138,21 @@ export async function GET() {
                 aerobic_te = Number(aerobic_te.toFixed(1))
             }
 
-            const load = Math.round(duration_minutes * (aerobic_te ? aerobic_te : 2.5))
+            // Parse Anaerobic TE (defaults to 0 for Excel imports since it's missing)
+            let anaerobic_te = 0
+
+            // Accurate Load Calculation trained on user data points
+            const dur = duration_minutes
+            const ae = aerobic_te !== null ? aerobic_te : 2.5
+            const an = anaerobic_te
+
+            // The previous polynomial overfit and produced negative numbers for long steady-state workouts (e.g. 2+ hrs Tennis).
+            // This new exponential model is mathematically strictly positive and accurately mimics 
+            // the actual physiology of EPOC accumulation (Load = Duration * weight^Intensity).
+            let loadRaw = dur * 0.0889 * Math.exp(0.7902 * ae + 0.0045 * an)
+
+            let load = Math.max(0, Math.round(loadRaw))
+            if (isNaN(load)) load = 0
 
             sessionsToInsert.push({
                 user_id: user.id,
