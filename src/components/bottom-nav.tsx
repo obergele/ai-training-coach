@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
-import { PlusCircle, List, BarChart3 } from 'lucide-react'
+import { PlusCircle, List, BarChart3, Target } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
 export function BottomNav() {
@@ -17,6 +17,7 @@ export function BottomNav() {
         { href: '/history', label: 'History', icon: List },
         { href: '/log', label: 'Log', icon: PlusCircle },
         { href: '/stats', label: 'Stats', icon: BarChart3 },
+        { href: '/goals', label: 'Goals', icon: Target },
     ]
 
     return (

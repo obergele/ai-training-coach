@@ -1,0 +1,124 @@
+import { createClient } from '@/utils/supabase/server'
+import { redirect } from 'next/navigation'
+import { GoalsDashboard } from './goals-dashboard'
+import { getISOWeek, getISOWeekYear, subWeeks, startOfISOWeek, endOfISOWeek } from 'date-fns'
+
+export default async function GoalsPage() {
+    const supabase = await createClient()
+    const { data: { user } } = await supabase.auth.getUser()
+
+    if (!user) {
+        redirect('/login')
+    }
+
+    const now = new Date()
+    const currentYear = getISOWeekYear(now)
+    const currentWeek = getISOWeek(now)
+
+    // Fetch all goals for the user
+    const { data: goalsData } = await supabase
+        .from('weekly_goals')
+        .select('*')
+        .eq('user_id', user.id)
+        .order('year', { ascending: false })
+        .order('week', { ascending: false })
+
+    let goals = goalsData || []
+
+    // Fetch sessions for the last 3 years to build charts and check last week's performance
+    const threeYearsAgoDate = new Date(now.getFullYear() - 3, 0, 1).toISOString()
+    const { data: sessionsData } = await supabase
+        .from('sessions')
+        .select('*')
+        .eq('user_id', user.id)
+        .gte('date', threeYearsAgoDate)
+        .order('date', { ascending: true })
+
+    const sessions = sessionsData || []
+
+    // Calculate current week metrics
+    const startCW = startOfISOWeek(now)
+    const endCW = endOfISOWeek(now)
+
+    const currentWeekSessions = sessions.filter(s => {
+        const d = new Date(s.date)
+        return d >= startCW && d <= endCW
+    })
+
+    const currentWeekDuration = currentWeekSessions.reduce((acc, s) => acc + s.duration_minutes, 0)
+    const currentWeekLoad = currentWeekSessions.reduce((acc, s) => acc + s.load, 0)
+
+    // Check if current week's goal exists in DB
+    let currentGoal = goals.find(g => g.year === currentYear && g.week === currentWeek)
+
+    if (!currentGoal) {
+        // We need to generate a new goal for this week based on last week
+        const lastWeekDate = subWeeks(now, 1)
+        const lastYear = getISOWeekYear(lastWeekDate)
+        const lastWeek = getISOWeek(lastWeekDate)
+
+        const lastGoal = goals.find(g => g.year === lastYear && g.week === lastWeek)
+        let newDurationTarget = 210 // baseline
+
+        if (lastGoal) {
+            // Did they hit it?
+            const startLW = startOfISOWeek(lastWeekDate)
+            const endLW = endOfISOWeek(lastWeekDate)
+
+            const lastWeekSessions = sessions.filter(s => {
+                const d = new Date(s.date)
+                return d >= startLW && d <= endLW
+            })
+
+            const lastWeekDuration = lastWeekSessions.reduce((acc, s) => acc + s.duration_minutes, 0)
+
+            if (lastWeekDuration >= lastGoal.duration_target_minutes) {
+                newDurationTarget = Math.round(lastGoal.duration_target_minutes * 1.10) // +10%
+            } else {
+                newDurationTarget = Math.round(lastGoal.duration_target_minutes * 0.95) // -5%
+            }
+        }
+
+        // Clamp dynamically computed goals between 210 and 420 mins
+        if (newDurationTarget < 210) newDurationTarget = 210
+        if (newDurationTarget > 420) newDurationTarget = 420
+
+        // Calculate load target tied to duration: Load = dur * 0.0889 * exp(0.7902 * 3.0 avg TE)
+        const newLoadTarget = Math.round(newDurationTarget * 0.0889 * Math.exp(0.7902 * 3.0))
+
+        const newGoalObj = {
+            user_id: user.id,
+            year: currentYear,
+            week: currentWeek,
+            duration_target_minutes: newDurationTarget,
+            load_target: newLoadTarget
+        }
+
+        const { data: insertedGoal, error } = await supabase
+            .from('weekly_goals')
+            .insert([newGoalObj])
+            .select()
+            .single()
+
+        if (insertedGoal && !error) {
+            goals = [insertedGoal, ...goals]
+            currentGoal = insertedGoal
+        } else {
+            // Handle race condition or RLS issue gracefully by returning the calculated goal temporarily to the UI
+            currentGoal = { ...newGoalObj, id: 'temp' } as any
+            goals = [currentGoal, ...goals]
+        }
+    }
+
+    return (
+        <div className="p-4 md:p-8 max-w-4xl mx-auto space-y-6 pb-24">
+            <h1 className="text-2xl font-bold tracking-tight">Goals</h1>
+            <GoalsDashboard
+                sessions={sessions}
+                currentGoal={currentGoal as any}
+                currentWeekDuration={currentWeekDuration}
+                currentWeekLoad={currentWeekLoad}
+            />
+        </div>
+    )
+}
