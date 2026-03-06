@@ -110,6 +110,19 @@ export default async function GoalsPage() {
         }
     }
 
+    // Fetch weight logs for the last 6 months
+    const sixMonthsAgoDate = new Date()
+    sixMonthsAgoDate.setMonth(sixMonthsAgoDate.getMonth() - 6)
+
+    const { data: weightLogsData } = await supabase
+        .from('weight_logs')
+        .select('*')
+        .eq('user_id', user.id)
+        .gte('date', sixMonthsAgoDate.toISOString().split('T')[0])
+        .order('date', { ascending: true })
+
+    const weightLogs = weightLogsData || []
+
     return (
         <div className="p-4 md:p-8 max-w-4xl mx-auto space-y-6 pb-24">
             <h1 className="text-2xl font-bold tracking-tight">Goals</h1>
@@ -118,6 +131,7 @@ export default async function GoalsPage() {
                 currentGoal={currentGoal as any}
                 currentWeekDuration={currentWeekDuration}
                 currentWeekLoad={currentWeekLoad}
+                weightLogs={weightLogs}
             />
         </div>
     )

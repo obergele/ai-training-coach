@@ -6,7 +6,7 @@ import { parseISO, getDayOfYear, isLeapYear, format } from 'date-fns'
 import { ResponsiveContainer, LineChart, Line, XAxis, YAxis, Tooltip, Legend, CartesianGrid } from 'recharts'
 import { Progress } from "@/components/ui/progress"
 
-export function GoalsDashboard({ sessions, currentGoal, currentWeekDuration, currentWeekLoad }: any) {
+export function GoalsDashboard({ sessions, currentGoal, currentWeekDuration, currentWeekLoad, weightLogs }: any) {
 
     const cumulativeData = useMemo(() => {
         // Determine the current calendar year and the 3 preceding ones
@@ -62,6 +62,17 @@ export function GoalsDashboard({ sessions, currentGoal, currentWeekDuration, cur
 
         return result
     }, [sessions])
+
+    // Process Weight data for the chart
+    const weightChartData = useMemo(() => {
+        if (!weightLogs || weightLogs.length === 0) return []
+
+        return weightLogs.map((log: any) => ({
+            dateStr: format(new Date(log.date), 'MMM d'),
+            weight: Number(log.weight_kg),
+            target: 95.0
+        }))
+    }, [weightLogs])
 
     // Calculate progress percentages safely
     const durationPct = Math.min(100, Math.round((currentWeekDuration / currentGoal?.duration_target_minutes) * 100)) || 0
@@ -162,6 +173,67 @@ export function GoalsDashboard({ sessions, currentGoal, currentWeekDuration, cur
 
                         </LineChart>
                     </ResponsiveContainer>
+                </CardContent>
+            </Card>
+
+            <Card>
+                <CardHeader>
+                    <CardTitle className="text-base">Weight Goal (95kg)</CardTitle>
+                    <CardDescription>Trailing 6 Months Progression</CardDescription>
+                </CardHeader>
+                <CardContent className="h-80 px-2">
+                    {weightChartData.length > 0 ? (
+                        <ResponsiveContainer width="100%" height="100%">
+                            <LineChart data={weightChartData} margin={{ top: 5, right: 10, left: -20, bottom: 0 }}>
+                                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#333" />
+                                <XAxis
+                                    dataKey="dateStr"
+                                    fontSize={12}
+                                    tickLine={false}
+                                    axisLine={false}
+                                />
+                                <YAxis
+                                    fontSize={12}
+                                    tickLine={false}
+                                    axisLine={false}
+                                    domain={[90, 'auto']}
+                                    tickFormatter={(val) => `${val}kg`}
+                                />
+                                <Tooltip
+                                    contentStyle={{ backgroundColor: 'hsl(var(--popover))', borderColor: 'hsl(var(--border))', borderRadius: '8px' }}
+                                    itemStyle={{ color: 'hsl(var(--foreground))' }}
+                                    formatter={(value: any, name: any) => [
+                                        `${value} kg`,
+                                        name === 'weight' ? 'Recorded Weight' : 'Target Weight'
+                                    ]}
+                                />
+                                <Legend wrapperStyle={{ fontSize: '12px' }} />
+
+                                <Line
+                                    type="monotone"
+                                    dataKey="weight"
+                                    name="Recorded Weight"
+                                    stroke="#2563eb"
+                                    strokeWidth={3}
+                                    dot={{ r: 4, fill: '#2563eb' }}
+                                    activeDot={{ r: 6 }}
+                                />
+                                <Line
+                                    type="monotone"
+                                    dataKey="target"
+                                    name="Target Weight (95kg)"
+                                    stroke="#ef4444"
+                                    strokeWidth={2}
+                                    strokeDasharray="5 5"
+                                    dot={false}
+                                />
+                            </LineChart>
+                        </ResponsiveContainer>
+                    ) : (
+                        <div className="flex h-full items-center justify-center text-muted-foreground">
+                            No weight data logged in the last 6 months.
+                        </div>
+                    )}
                 </CardContent>
             </Card>
         </div>
