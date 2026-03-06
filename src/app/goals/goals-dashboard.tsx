@@ -178,7 +178,7 @@ export function GoalsDashboard({ sessions, currentGoal, currentWeekDuration, cur
 
             <Card>
                 <CardHeader>
-                    <CardTitle className="text-base">Weight Goal (95kg)</CardTitle>
+                    <CardTitle className="text-base">Weight Goal</CardTitle>
                     <CardDescription>Trailing 6 Months Progression</CardDescription>
                 </CardHeader>
                 <CardContent className="h-80 px-2">
@@ -221,7 +221,7 @@ export function GoalsDashboard({ sessions, currentGoal, currentWeekDuration, cur
                                 <Line
                                     type="monotone"
                                     dataKey="target"
-                                    name="Target Weight (95kg)"
+                                    name="Target Weight"
                                     stroke="#ef4444"
                                     strokeWidth={2}
                                     strokeDasharray="5 5"

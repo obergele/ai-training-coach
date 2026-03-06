@@ -26,12 +26,10 @@ import {
 import { cn } from '@/lib/utils'
 
 const formSchema = z.object({
-    date: z.date({
-        errorMap: (issue, ctx) => ({ message: "A date is required." }),
-    }),
-    weight_kg: z.coerce.number().min(20, "Must be at least 20kg").max(300, "Too high"),
-    muscle_mass_kg: z.coerce.number().min(0).max(150, "Too high").optional().or(z.literal('')),
-    body_fat_mass_kg: z.coerce.number().min(0).max(100, "Too high").optional().or(z.literal('')),
+    date: z.date(),
+    weight_kg: z.number().min(20, "Must be at least 20kg").max(300, "Too high"),
+    muscle_mass_kg: z.number().min(0).max(150, "Too high").optional(),
+    body_fat_mass_kg: z.number().min(0).max(100, "Too high").optional(),
 })
 
 type WeightFormValues = z.infer<typeof formSchema>
@@ -41,13 +39,13 @@ export function WeightForm({ onSubmitAction, defaultValues }: { onSubmitAction: 
     const [submitError, setSubmitError] = useState<string | null>(null)
     const [submitSuccess, setSubmitSuccess] = useState(false)
 
-    const form = useForm<z.infer<typeof formSchema>>({
+    const form = useForm<WeightFormValues>({
         resolver: zodResolver(formSchema),
         defaultValues: {
             date: defaultValues?.date ? new Date(defaultValues.date) : new Date(),
             weight_kg: defaultValues?.weight_kg || undefined,
-            muscle_mass_kg: defaultValues?.muscle_mass_kg || '',
-            body_fat_mass_kg: defaultValues?.body_fat_mass_kg || '',
+            muscle_mass_kg: defaultValues?.muscle_mass_kg || undefined,
+            body_fat_mass_kg: defaultValues?.body_fat_mass_kg || undefined,
         },
     })
 
@@ -62,8 +60,8 @@ export function WeightForm({ onSubmitAction, defaultValues }: { onSubmitAction: 
         const submissionData = {
             date: formattedDate,
             weight_kg: values.weight_kg,
-            muscle_mass_kg: values.muscle_mass_kg === '' ? null : values.muscle_mass_kg,
-            body_fat_mass_kg: values.body_fat_mass_kg === '' ? null : values.body_fat_mass_kg,
+            muscle_mass_kg: values.muscle_mass_kg === undefined ? null : values.muscle_mass_kg,
+            body_fat_mass_kg: values.body_fat_mass_kg === undefined ? null : values.body_fat_mass_kg,
         }
 
         const { error, success } = await onSubmitAction(submissionData)
@@ -77,8 +75,8 @@ export function WeightForm({ onSubmitAction, defaultValues }: { onSubmitAction: 
             form.reset({
                 date: new Date(),
                 weight_kg: undefined,
-                muscle_mass_kg: '',
-                body_fat_mass_kg: '',
+                muscle_mass_kg: undefined,
+                body_fat_mass_kg: undefined,
             })
             setTimeout(() => setSubmitSuccess(false), 3000)
         }
@@ -155,7 +153,14 @@ export function WeightForm({ onSubmitAction, defaultValues }: { onSubmitAction: 
                             <FormItem>
                                 <FormLabel>Weight (kg) *</FormLabel>
                                 <FormControl>
-                                    <Input type="number" step="0.1" placeholder="95.0" {...field} value={field.value ?? ''} />
+                                    <Input
+                                        type="number"
+                                        step="0.1"
+                                        placeholder="95.0"
+                                        {...field}
+                                        value={field.value ?? ''}
+                                        onChange={e => field.onChange(e.target.value === '' ? undefined : Number(e.target.value))}
+                                    />
                                 </FormControl>
                                 <FormMessage />
                             </FormItem>
@@ -169,7 +174,14 @@ export function WeightForm({ onSubmitAction, defaultValues }: { onSubmitAction: 
                             <FormItem>
                                 <FormLabel>Muscle Mass (kg) <span className="text-muted-foreground text-xs font-normal">(optional)</span></FormLabel>
                                 <FormControl>
-                                    <Input type="number" step="0.1" placeholder="42.5" {...field} />
+                                    <Input
+                                        type="number"
+                                        step="0.1"
+                                        placeholder="42.5"
+                                        {...field}
+                                        value={field.value ?? ''}
+                                        onChange={e => field.onChange(e.target.value === '' ? undefined : Number(e.target.value))}
+                                    />
                                 </FormControl>
                                 <FormMessage />
                             </FormItem>
@@ -183,7 +195,14 @@ export function WeightForm({ onSubmitAction, defaultValues }: { onSubmitAction: 
                             <FormItem>
                                 <FormLabel>Body Fat Mass (kg) <span className="text-muted-foreground text-xs font-normal">(optional)</span></FormLabel>
                                 <FormControl>
-                                    <Input type="number" step="0.1" placeholder="18.2" {...field} />
+                                    <Input
+                                        type="number"
+                                        step="0.1"
+                                        placeholder="18.2"
+                                        {...field}
+                                        value={field.value ?? ''}
+                                        onChange={e => field.onChange(e.target.value === '' ? undefined : Number(e.target.value))}
+                                    />
                                 </FormControl>
                                 <FormMessage />
                             </FormItem>
