@@ -68,11 +68,67 @@ export function GoalsDashboard({ sessions, currentGoal, currentWeekDuration, cur
         if (!weightLogs || weightLogs.length === 0) return []
 
         return weightLogs.map((log: any) => ({
-            dateStr: format(new Date(log.date), 'MMM d'),
+            timestamp: new Date(log.date).getTime(),
             weight: Number(log.weight_kg),
             target: 95.0
         }))
     }, [weightLogs])
+
+    const combinedChartData = useMemo(() => {
+        if (weightChartData.length === 0) return []
+
+        // clone the array to mutate
+        const merged: any[] = weightChartData.map((d: any) => ({ ...d }))
+
+        if (merged.length < 2) return merged
+
+        let maxWeightObj = merged[0]
+        let latestObj = merged[0]
+
+        for (const log of merged) {
+            if (log.weight > maxWeightObj.weight) {
+                maxWeightObj = log
+            }
+            if (log.timestamp > latestObj.timestamp) {
+                latestObj = log
+            }
+        }
+
+        // If the latest weight is strictly less than the highest (visible) weight
+        // AND the latest weight happened after the highest weight
+        // AND the latest weight isn't already below the target
+        if (latestObj.weight < maxWeightObj.weight && latestObj.timestamp > maxWeightObj.timestamp && latestObj.weight > 95.0) {
+            const timeDiffDays = (latestObj.timestamp - maxWeightObj.timestamp) / (1000 * 60 * 60 * 24)
+            const dailyLoss = (maxWeightObj.weight - latestObj.weight) / timeDiffDays
+
+            // Project 6 months (approx 182.5 days) forward
+            let projectedWeight = latestObj.weight - (dailyLoss * 182.5)
+            let projectedTimestamp = latestObj.timestamp + (182.5 * 24 * 60 * 60 * 1000)
+
+            // Clamp the projection so it stops exactly when it reaches the 95.0kg target
+            if (projectedWeight < 95.0) {
+                // Calculate the exact number of days it takes to reach 95.0kg
+                const weightToLose = latestObj.weight - 95.0
+                const daysToTarget = weightToLose / dailyLoss
+
+                projectedWeight = 95.0
+                projectedTimestamp = latestObj.timestamp + (daysToTarget * 24 * 60 * 60 * 1000)
+            }
+
+            // Add the projection anchors to the existing data points
+            maxWeightObj.projection = maxWeightObj.weight
+            latestObj.projection = latestObj.weight
+
+            // Push the future data point where it hits the target (or 6 months max)
+            merged.push({
+                timestamp: projectedTimestamp,
+                target: 95.0,
+                projection: Number(projectedWeight.toFixed(1))
+            })
+        }
+
+        return merged.sort((a: any, b: any) => a.timestamp - b.timestamp)
+    }, [weightChartData])
 
     // Calculate progress percentages safely
     const durationPct = Math.min(100, Math.round((currentWeekDuration / currentGoal?.duration_target_minutes) * 100)) || 0
@@ -182,15 +238,19 @@ export function GoalsDashboard({ sessions, currentGoal, currentWeekDuration, cur
                     <CardDescription>Trailing 6 Months Progression</CardDescription>
                 </CardHeader>
                 <CardContent className="h-80 px-2">
-                    {weightChartData.length > 0 ? (
+                    {combinedChartData.length > 0 ? (
                         <ResponsiveContainer width="100%" height="100%">
-                            <LineChart data={weightChartData} margin={{ top: 5, right: 10, left: -20, bottom: 0 }}>
+                            <LineChart data={combinedChartData} margin={{ top: 5, right: 10, left: -20, bottom: 0 }}>
                                 <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#333" />
                                 <XAxis
-                                    dataKey="dateStr"
+                                    dataKey="timestamp"
+                                    type="number"
+                                    scale="time"
+                                    domain={['dataMin', 'dataMax']}
                                     fontSize={12}
                                     tickLine={false}
                                     axisLine={false}
+                                    tickFormatter={(unixTime) => format(new Date(unixTime), 'MMM d')}
                                 />
                                 <YAxis
                                     fontSize={12}
@@ -202,10 +262,13 @@ export function GoalsDashboard({ sessions, currentGoal, currentWeekDuration, cur
                                 <Tooltip
                                     contentStyle={{ backgroundColor: 'hsl(var(--popover))', borderColor: 'hsl(var(--border))', borderRadius: '8px' }}
                                     itemStyle={{ color: 'hsl(var(--foreground))' }}
-                                    formatter={(value: any, name: any) => [
-                                        `${value} kg`,
-                                        name === 'weight' ? 'Recorded Weight' : 'Target Weight'
-                                    ]}
+                                    labelFormatter={(label) => format(new Date(label), 'MMM d, yyyy')}
+                                    formatter={(value: any, name: any) => {
+                                        if (name === 'weight') return [`${value} kg`, 'Recorded Weight']
+                                        if (name === 'target') return [`${value} kg`, 'Target Weight']
+                                        if (name === 'projection') return [`${value} kg`, 'Projected Trend']
+                                        return [`${value}`, name]
+                                    }}
                                 />
                                 <Legend wrapperStyle={{ fontSize: '12px' }} />
 
@@ -215,17 +278,29 @@ export function GoalsDashboard({ sessions, currentGoal, currentWeekDuration, cur
                                     name="Recorded Weight"
                                     stroke="#2563eb"
                                     strokeWidth={3}
-                                    dot={{ r: 4, fill: '#2563eb' }}
-                                    activeDot={{ r: 6 }}
+                                    dot={{ r: 2, fill: '#2563eb' }}
+                                    activeDot={{ r: 4 }}
+                                />
+                                <Line
+                                    type="monotone"
+                                    dataKey="projection"
+                                    name="projection"
+                                    stroke="#10b981"
+                                    strokeWidth={2}
+                                    strokeDasharray="4 4"
+                                    connectNulls={true}
+                                    dot={false}
+                                    activeDot={{ r: 4 }}
                                 />
                                 <Line
                                     type="monotone"
                                     dataKey="target"
-                                    name="Target Weight"
+                                    name="target"
                                     stroke="#ef4444"
                                     strokeWidth={2}
                                     strokeDasharray="5 5"
                                     dot={false}
+                                    activeDot={false}
                                 />
                             </LineChart>
                         </ResponsiveContainer>
