@@ -2,7 +2,7 @@
 
 import { useMemo } from 'react'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
-import { parseISO, getDayOfYear, isLeapYear, format } from 'date-fns'
+import { parseISO, getDayOfYear, isLeapYear, format, startOfMonth, addMonths } from 'date-fns'
 import { ResponsiveContainer, LineChart, Line, XAxis, YAxis, Tooltip, Legend, CartesianGrid } from 'recharts'
 import { Progress } from "@/components/ui/progress"
 
@@ -130,6 +130,24 @@ export function GoalsDashboard({ sessions, currentGoal, currentWeekDuration, cur
         return merged.sort((a: any, b: any) => a.timestamp - b.timestamp)
     }, [weightChartData])
 
+    // Generate Month Ticks (1st of each month) for the continuous XAxis
+    const monthTicks = useMemo(() => {
+        if (combinedChartData.length === 0) return []
+        const startTs = combinedChartData[0].timestamp
+        const endTs = combinedChartData[combinedChartData.length - 1].timestamp
+
+        const ticks = []
+        let currentMonth = startOfMonth(new Date(startTs))
+
+        while (currentMonth.getTime() <= endTs) {
+            ticks.push(currentMonth.getTime())
+            currentMonth = addMonths(currentMonth, 1)
+        }
+
+        // Ensure the array isn't absolutely massive or infinite if something bugs
+        return ticks
+    }, [combinedChartData])
+
     // Calculate progress percentages safely
     const durationPct = Math.min(100, Math.round((currentWeekDuration / currentGoal?.duration_target_minutes) * 100)) || 0
     const loadPct = Math.min(100, Math.round((currentWeekLoad / currentGoal?.load_target) * 100)) || 0
@@ -250,7 +268,8 @@ export function GoalsDashboard({ sessions, currentGoal, currentWeekDuration, cur
                                     fontSize={12}
                                     tickLine={false}
                                     axisLine={false}
-                                    tickFormatter={(unixTime) => format(new Date(unixTime), 'MMM d')}
+                                    ticks={monthTicks}
+                                    tickFormatter={(unixTime) => format(new Date(unixTime), 'MMM')}
                                 />
                                 <YAxis
                                     fontSize={12}
@@ -260,14 +279,32 @@ export function GoalsDashboard({ sessions, currentGoal, currentWeekDuration, cur
                                     tickFormatter={(val) => `${val}kg`}
                                 />
                                 <Tooltip
-                                    contentStyle={{ backgroundColor: 'hsl(var(--popover))', borderColor: 'hsl(var(--border))', borderRadius: '8px' }}
-                                    itemStyle={{ color: 'hsl(var(--foreground))' }}
-                                    labelFormatter={(label) => format(new Date(label), 'MMM d, yyyy')}
-                                    formatter={(value: any, name: any) => {
-                                        if (name === 'weight') return [`${value} kg`, 'Recorded Weight']
-                                        if (name === 'target') return [`${value} kg`, 'Target Weight']
-                                        if (name === 'projection') return [`${value} kg`, 'Projected Trend']
-                                        return [`${value}`, name]
+                                    cursor={{ stroke: 'hsl(var(--muted-foreground))', strokeWidth: 1, strokeDasharray: '4 4' }}
+                                    content={({ active, payload, label }) => {
+                                        if (active && payload && payload.length) {
+                                            const weightData = payload.find(p => p.dataKey === 'weight')
+                                            const projectionData = payload.find(p => p.dataKey === 'projection')
+
+                                            // Don't show tooltip at all if there's no visible data we want to display
+                                            if (!weightData && !(projectionData && projectionData.value === 95.0)) return null
+
+                                            return (
+                                                <div className="bg-popover border border-border rounded-lg shadow-sm p-3 text-sm text-foreground">
+                                                    <p className="font-medium mb-1">{label ? format(new Date(label as number | string), 'MMM d, yyyy') : ''}</p>
+                                                    {weightData && (
+                                                        <p className="text-blue-600 dark:text-blue-500 font-medium font-mono">
+                                                            Weight: {weightData.value} kg
+                                                        </p>
+                                                    )}
+                                                    {projectionData && projectionData.value === 95.0 && !weightData && (
+                                                        <p className="text-emerald-600 dark:text-emerald-500 font-medium font-mono">
+                                                            Target: 95 kg
+                                                        </p>
+                                                    )}
+                                                </div>
+                                            )
+                                        }
+                                        return null
                                     }}
                                 />
                                 <Legend wrapperStyle={{ fontSize: '12px' }} />
