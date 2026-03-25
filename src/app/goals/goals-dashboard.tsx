@@ -6,7 +6,10 @@ import { parseISO, getDayOfYear, isLeapYear, format, startOfMonth, addMonths } f
 import { ResponsiveContainer, LineChart, Line, XAxis, YAxis, Tooltip, Legend, CartesianGrid } from 'recharts'
 import { Progress } from "@/components/ui/progress"
 
-export function GoalsDashboard({ sessions, currentGoal, currentWeekDuration, currentWeekLoad, weightLogs }: any) {
+import { AlertCircle } from 'lucide-react'
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
+
+export function GoalsDashboard({ sessions, currentGoal, currentWeekDuration, currentWeekLoad, weightLogs, hasSickDayThisWeek }: any) {
 
     const cumulativeData = useMemo(() => {
         // Determine the current calendar year and the 3 preceding ones
@@ -27,7 +30,7 @@ export function GoalsDashboard({ sessions, currentGoal, currentWeekDuration, cur
 
                 if (!dailyMatrix[doy][dayStr]) dailyMatrix[doy][dayStr] = 0
                 // Convert duration directly to hours for the graph
-                dailyMatrix[doy][dayStr] += (s.duration_minutes / 60)
+                dailyMatrix[doy][dayStr] += ((s.duration_minutes || 0) / 60)
             }
         })
 
@@ -178,6 +181,16 @@ export function GoalsDashboard({ sessions, currentGoal, currentWeekDuration, cur
 
     return (
         <div className="space-y-6">
+            {hasSickDayThisWeek && (
+                <Alert variant="default" className="bg-amber-50 dark:bg-amber-950/30 border-amber-200 dark:border-amber-900 text-amber-800 dark:text-amber-300">
+                    <AlertCircle className="h-4 w-4" color="currentColor" />
+                    <AlertTitle>Sick Day Logged</AlertTitle>
+                    <AlertDescription>
+                        You have logged a sick day this week. It is not expected for you to meet your weekly duration and load goals. Rest and recover! 
+                    </AlertDescription>
+                </Alert>
+            )}
+
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <Card>
                     <CardHeader className="pb-2">

@@ -36,6 +36,16 @@ export default async function GoalsPage() {
 
     const sessions = sessionsData || []
 
+    // Fetch activity types to identify the "Sick" activity
+    const { data: activityTypesData } = await supabase
+        .from('activity_types')
+        .select('*')
+        .eq('user_id', user.id)
+
+    const activityTypes = activityTypesData || []
+    const sickActivity = activityTypes.find(a => a.name.toLowerCase() === 'sick')
+    const sickActivityId = sickActivity?.id
+
     // Calculate current week metrics
     const startCW = startOfISOWeek(now)
     const endCW = endOfISOWeek(now)
@@ -45,8 +55,12 @@ export default async function GoalsPage() {
         return d >= startCW && d <= endCW
     })
 
-    const currentWeekDuration = currentWeekSessions.reduce((acc, s) => acc + s.duration_minutes, 0)
-    const currentWeekLoad = currentWeekSessions.reduce((acc, s) => acc + s.load, 0)
+    const currentWeekDuration = currentWeekSessions.reduce((acc, s) => acc + (s.duration_minutes || 0), 0)
+    const currentWeekLoad = currentWeekSessions.reduce((acc, s) => acc + (s.load || 0), 0)
+    
+    const hasSickDayThisWeek = sickActivityId 
+        ? currentWeekSessions.some(s => s.activity_type_id === sickActivityId)
+        : false
 
     // Check if current week's goal exists in DB
     let currentGoal = goals.find(g => g.year === currentYear && g.week === currentWeek)
@@ -70,7 +84,7 @@ export default async function GoalsPage() {
                 return d >= startLW && d <= endLW
             })
 
-            const lastWeekDuration = lastWeekSessions.reduce((acc, s) => acc + s.duration_minutes, 0)
+            const lastWeekDuration = lastWeekSessions.reduce((acc, s) => acc + (s.duration_minutes || 0), 0)
 
             if (lastWeekDuration >= lastGoal.duration_target_minutes) {
                 newDurationTarget = Math.round(lastGoal.duration_target_minutes * 1.10) // +10%
@@ -132,6 +146,7 @@ export default async function GoalsPage() {
                 currentWeekDuration={currentWeekDuration}
                 currentWeekLoad={currentWeekLoad}
                 weightLogs={weightLogs}
+                hasSickDayThisWeek={hasSickDayThisWeek}
             />
         </div>
     )

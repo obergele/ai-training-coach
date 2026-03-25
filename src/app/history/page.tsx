@@ -21,10 +21,16 @@ export default async function HistoryPage() {
         .order('date', { ascending: false })
         .order('time', { ascending: false })
 
+    // Fetch weekly goals
+    const { data: weeklyGoals } = await supabase
+        .from('weekly_goals')
+        .select('*')
+        .eq('user_id', userData.user.id)
+
     return (
         <div className="p-4 max-w-lg mx-auto pb-24">
             <h1 className="text-2xl font-bold mb-6 tracking-tight">History</h1>
-            <HistoryList sessions={sessions || []} />
+            <HistoryList sessions={sessions || []} weeklyGoals={weeklyGoals || []} />
         </div>
     )
 }

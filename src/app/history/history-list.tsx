@@ -23,10 +23,16 @@ interface GroupedSessions {
         weekRangeStr: string
         isCurrentWeek: boolean
         sessions: Session[]
+        weekYear: number
+        weekNum: number
+        duration: number
+        load: number
+        hasSick: boolean
+        status?: 'both' | 'either' | 'none' | 'unknown'
     }
 }
 
-export function HistoryList({ sessions }: { sessions: Session[] }) {
+export function HistoryList({ sessions, weeklyGoals = [] }: { sessions: Session[], weeklyGoals?: any[] }) {
     const [expandedWeeks, setExpandedWeeks] = useState<Record<string, boolean>>({})
     const [isLoaded, setIsLoaded] = useState(false)
 
@@ -47,12 +53,36 @@ export function HistoryList({ sessions }: { sessions: Session[] }) {
             acc[key] = {
                 weekRangeStr: `${format(start, 'MMM d')} - ${format(end, 'MMM d, yyyy')}`,
                 isCurrentWeek: key === currentWeekKey,
-                sessions: []
+                sessions: [],
+                weekYear,
+                weekNum,
+                duration: 0,
+                load: 0,
+                hasSick: false
             }
         }
         acc[key].sessions.push(session)
+        acc[key].duration += (session.duration_minutes || 0)
+        acc[key].load += (session.load || 0)
+        if (session.activity_type?.name?.toLowerCase() === 'sick') {
+            acc[key].hasSick = true
+        }
         return acc
     }, {} as GroupedSessions)
+
+    // Evaluate goals for each group
+    Object.values(groups).forEach(group => {
+        const goal = weeklyGoals.find(g => g.year === group.weekYear && g.week === group.weekNum)
+        if (goal) {
+            const metDur = group.duration >= goal.duration_target_minutes
+            const metLoad = group.load >= goal.load_target
+            if (metDur && metLoad) group.status = 'both'
+            else if (metDur || metLoad) group.status = 'either'
+            else group.status = 'none'
+        } else {
+            group.status = 'unknown' // No explicitly saved goal for this week
+        }
+    })
 
     // Sort groups by week descending
     const sortedKeys = Object.keys(groups).sort((a, b) => {
@@ -106,8 +136,14 @@ export function HistoryList({ sessions }: { sessions: Session[] }) {
                     >
                         <CollapsibleTrigger className="flex items-center justify-between w-full p-4 hover:bg-muted/50 transition-colors">
                             <div>
-                                <h3 className="text-left font-semibold">
+                                <h3 className="text-left font-semibold flex items-center">
                                     {group.isCurrentWeek ? 'This Week' : `Week ${key.split('-W')[1]}`}
+                                    <div className="flex gap-1 ml-3 items-center">
+                                        {group.status === 'both' && <div className="w-4 h-4 rounded bg-emerald-500 flex-shrink-0" title="Both goals met" />}
+                                        {group.status === 'either' && <div className="w-4 h-4 rounded bg-amber-500 flex-shrink-0" title="Either goal met" />}
+                                        {group.status === 'none' && <div className="w-4 h-4 rounded bg-red-500 flex-shrink-0" title="Neither goal met" />}
+                                        {group.hasSick && <div className="w-4 h-4 rounded bg-blue-500 flex-shrink-0" title="Sick day logged" />}
+                                    </div>
                                 </h3>
                                 <p className="text-xs text-muted-foreground">{group.weekRangeStr}</p>
                             </div>
@@ -129,11 +165,15 @@ export function HistoryList({ sessions }: { sessions: Session[] }) {
                                             <div className="text-sm text-muted-foreground">{format(parseISO(session.date), 'EEE, MMM d')}</div>
                                         </div>
                                         <div className="text-right">
-                                            <div className="font-medium text-sm">
-                                                {session.duration_minutes} min
-                                                {session.distance_km ? ` • ${session.distance_km} km` : ''}
-                                            </div>
-                                            <div className="text-xs text-muted-foreground">Load: {session.load}</div>
+                                            {session.activity_type?.name?.toLowerCase() !== 'sick' && (
+                                                <>
+                                                    <div className="font-medium text-sm">
+                                                        {session.duration_minutes} min
+                                                        {session.distance_km ? ` • ${session.distance_km} km` : ''}
+                                                    </div>
+                                                    <div className="text-xs text-muted-foreground">Load: {session.load}</div>
+                                                </>
+                                            )}
                                         </div>
                                     </Link>
                                 ))}

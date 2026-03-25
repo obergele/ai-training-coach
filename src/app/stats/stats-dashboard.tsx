@@ -13,7 +13,15 @@ type Session = {
     activity_type: { name: string }
 }
 
-export function StatsDashboard({ sessions }: { sessions: Session[] }) {
+type WeeklyStats = {
+    total: number
+    both: number
+    either: number
+    neither: number
+    sick: number
+}
+
+export function StatsDashboard({ sessions, weeklyStats }: { sessions: Session[], weeklyStats: WeeklyStats }) {
     const now = startOfDay(new Date())
     const sevenDaysAgo = subDays(now, 7)
     const thirtyDaysAgo = subDays(now, 30)
@@ -23,11 +31,11 @@ export function StatsDashboard({ sessions }: { sessions: Session[] }) {
         sessions.forEach(s => {
             const d = parseISO(s.date)
             if (isAfter(d, thirtyDaysAgo) || isSameDay(d, thirtyDaysAgo)) {
-                mDur += s.duration_minutes
-                mLoad += s.load
+                mDur += (s.duration_minutes || 0)
+                mLoad += (s.load || 0)
                 if (isAfter(d, sevenDaysAgo) || isSameDay(d, sevenDaysAgo)) {
-                    wDur += s.duration_minutes
-                    wLoad += s.load
+                    wDur += (s.duration_minutes || 0)
+                    wLoad += (s.load || 0)
                 }
             }
         })
@@ -38,14 +46,16 @@ export function StatsDashboard({ sessions }: { sessions: Session[] }) {
         const stats: Record<string, { duration: number, count: number }> = {}
         sessions.forEach(s => {
             const name = s.activity_type?.name || 'Unknown'
+            
             if (!stats[name]) {
                 stats[name] = { duration: 0, count: 0 }
             }
-            stats[name].duration += s.duration_minutes
+            stats[name].duration += (s.duration_minutes || 0)
             stats[name].count += 1
         })
 
         const durationData = Object.entries(stats)
+            .filter(([name]) => name.toLowerCase() !== 'sick')
             .map(([name, data]) => ({ name, value: Math.round(data.duration / 60 * 10) / 10 })) // Convert to hours for better display
             .sort((a, b) => b.value - a.value)
 
@@ -69,9 +79,9 @@ export function StatsDashboard({ sessions }: { sessions: Session[] }) {
             sessions.forEach(s => {
                 const d = parseISO(s.date)
                 if ((isAfter(d, start28) || isSameDay(d, start28)) && (d <= day || isSameDay(d, day))) {
-                    load28 += s.load
+                    load28 += (s.load || 0)
                     if (isAfter(d, start7) || isSameDay(d, start7)) {
-                        load7 += s.load
+                        load7 += (s.load || 0)
                     }
                 }
             })
@@ -129,6 +139,56 @@ export function StatsDashboard({ sessions }: { sessions: Session[] }) {
                     </CardContent>
                 </Card>
             </div>
+
+            {weeklyStats && weeklyStats.total > 0 && (
+                <Card>
+                    <CardHeader className="pb-2">
+                        <CardTitle className="text-base text-muted-foreground">Year-to-Date Weekly Goals</CardTitle>
+                    </CardHeader>
+                    <CardContent>
+                        <div className="grid grid-cols-2 md:grid-cols-4 gap-4 pt-2">
+                            <div className="flex justify-between items-end border-b pb-2">
+                                <div>
+                                    <p className="text-xs text-muted-foreground font-medium uppercase tracking-wider mb-1">Both Met</p>
+                                    <span className="text-2xl font-bold text-emerald-600 dark:text-emerald-500">{weeklyStats.both}</span>
+                                    <span className="text-sm font-medium text-emerald-600/70 ml-1">wks</span>
+                                </div>
+                                <span className="font-semibold text-emerald-600 dark:text-emerald-500">{Math.round((weeklyStats.both / weeklyStats.total) * 100)}%</span>
+                            </div>
+
+                            <div className="flex justify-between items-end border-b pb-2">
+                                <div>
+                                    <p className="text-xs text-muted-foreground font-medium uppercase tracking-wider mb-1">Either Met</p>
+                                    <span className="text-2xl font-bold text-amber-500">{weeklyStats.either}</span>
+                                    <span className="text-sm font-medium text-amber-500/70 ml-1">wks</span>
+                                </div>
+                                <span className="font-semibold text-amber-500">{Math.round((weeklyStats.either / weeklyStats.total) * 100)}%</span>
+                            </div>
+
+                            <div className="flex justify-between items-end border-b pb-2">
+                                <div>
+                                    <p className="text-xs text-muted-foreground font-medium uppercase tracking-wider mb-1">Neither Met</p>
+                                    <span className="text-2xl font-bold text-red-500">{weeklyStats.neither}</span>
+                                    <span className="text-sm font-medium text-red-500/70 ml-1">wks</span>
+                                </div>
+                                <span className="font-semibold text-red-500">{Math.round((weeklyStats.neither / weeklyStats.total) * 100)}%</span>
+                            </div>
+
+                            <div className="flex justify-between items-end border-b pb-2">
+                                <div>
+                                    <p className="text-xs text-muted-foreground font-medium uppercase tracking-wider mb-1">Had Sick Day</p>
+                                    <span className="text-2xl font-bold text-blue-500">{weeklyStats.sick}</span>
+                                    <span className="text-sm font-medium text-blue-500/70 ml-1">wks</span>
+                                </div>
+                                <span className="font-semibold text-blue-500">{Math.round((weeklyStats.sick / weeklyStats.total) * 100)}%</span>
+                            </div>
+                        </div>
+                        <div className="mt-4 text-xs text-muted-foreground">
+                            Based on {weeklyStats.total} total weeks with recorded goals this year.
+                        </div>
+                    </CardContent>
+                </Card>
+            )}
 
             <Card>
                 <CardHeader>

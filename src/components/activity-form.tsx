@@ -10,25 +10,42 @@ import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { useRouter } from 'next/navigation'
 
-const formSchema = z.object({
-    id: z.string().optional(),
-    activity_type_id: z.string().min(1, 'Required'),
-    date: z.string().min(1, 'Required'),
-    time: z.string().min(1, 'Required'),
-    duration_minutes: z.coerce.number().min(1, 'Must be > 0'),
-    distance_km: z.union([z.coerce.number().min(0, 'Must be positive'), z.literal('')]).optional().transform(v => v === '' ? undefined : v),
-    aerobic_te: z.union([z.coerce.number().min(0).max(5).step(0.1), z.literal('')]).optional().transform(v => v === '' ? undefined : v),
-    anaerobic_te: z.union([z.coerce.number().min(0).max(5).step(0.1), z.literal('')]).optional().transform(v => v === '' ? undefined : v),
-    load: z.coerce.number().min(0, 'Required'),
-})
-
-export type SessionFormData = z.infer<typeof formSchema>
-
 export type ActivityType = {
     id: string
     name: string
     has_distance: boolean
 }
+
+const getFormSchema = (activityTypes: ActivityType[]) => z.object({
+    id: z.string().optional(),
+    activity_type_id: z.string().min(1, 'Required'),
+    date: z.string().min(1, 'Required'),
+    time: z.string().optional(),
+    duration_minutes: z.union([z.coerce.number().min(1, 'Must be > 0'), z.literal('')]).optional().transform(v => v === '' ? undefined : v),
+    distance_km: z.union([z.coerce.number().min(0, 'Must be positive'), z.literal('')]).optional().transform(v => v === '' ? undefined : v),
+    aerobic_te: z.union([z.coerce.number().min(0).max(5).step(0.1), z.literal('')]).optional().transform(v => v === '' ? undefined : v),
+    anaerobic_te: z.union([z.coerce.number().min(0).max(5).step(0.1), z.literal('')]).optional().transform(v => v === '' ? undefined : v),
+    load: z.union([z.coerce.number().min(0, 'Required'), z.literal('')]).optional().transform(v => v === '' ? undefined : v),
+}).superRefine((data, ctx) => {
+    const activity = activityTypes.find(a => a.id === data.activity_type_id)
+    const isSick = activity?.name.toLowerCase() === 'sick'
+    
+    if (!isSick) {
+        if (!data.time) {
+            ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'Required', path: ['time'] })
+        }
+        if (data.duration_minutes === undefined) {
+             ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'Must be > 0', path: ['duration_minutes'] })
+        }
+        if (data.load === undefined) {
+             ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'Required', path: ['load'] })
+        }
+    }
+})
+
+// Use a static version of the schema just to infer the type
+const staticSchemaForInference = getFormSchema([])
+export type SessionFormData = z.infer<typeof staticSchemaForInference>
 
 interface ActivityFormProps {
     activityTypes: ActivityType[]
@@ -44,7 +61,7 @@ export function ActivityForm({ activityTypes, initialData, onSubmitAction }: Act
     const defaultTime = new Date().toTimeString().substring(0, 5)
 
     const form = useForm<SessionFormData>({
-        resolver: zodResolver(formSchema) as any,
+        resolver: zodResolver(getFormSchema(activityTypes)) as any,
         defaultValues: {
             activity_type_id: initialData?.activity_type_id || '',
             date: initialData?.date || defaultDate,
@@ -59,12 +76,20 @@ export function ActivityForm({ activityTypes, initialData, onSubmitAction }: Act
 
     const selectedActivityId = form.watch('activity_type_id')
     const selectedActivity = activityTypes.find(a => a.id === selectedActivityId)
+    const isSick = selectedActivity?.name.toLowerCase() === 'sick'
 
     function onSubmit(values: SessionFormData) {
         startTransition(async () => {
-            // clear distance if not applicable
             if (selectedActivity && !selectedActivity.has_distance) {
                 values.distance_km = undefined
+            }
+            if (isSick) {
+                values.time = undefined
+                values.duration_minutes = undefined
+                values.distance_km = undefined
+                values.aerobic_te = undefined
+                values.anaerobic_te = undefined
+                values.load = undefined
             }
 
             const res = await onSubmitAction(values)
@@ -105,7 +130,7 @@ export function ActivityForm({ activityTypes, initialData, onSubmitAction }: Act
                     )}
                 />
 
-                <div className="grid grid-cols-2 gap-4">
+                <div className={isSick ? "" : "grid grid-cols-2 gap-4"}>
                     <FormField
                         control={form.control}
                         name="date"
@@ -120,45 +145,15 @@ export function ActivityForm({ activityTypes, initialData, onSubmitAction }: Act
                         )}
                     />
 
-                    <FormField
-                        control={form.control}
-                        name="time"
-                        render={({ field }) => (
-                            <FormItem>
-                                <FormLabel>Time</FormLabel>
-                                <FormControl>
-                                    <Input type="time" {...field} />
-                                </FormControl>
-                                <FormMessage />
-                            </FormItem>
-                        )}
-                    />
-                </div>
-
-                <div className="grid grid-cols-2 gap-4">
-                    <FormField
-                        control={form.control}
-                        name="duration_minutes"
-                        render={({ field }) => (
-                            <FormItem>
-                                <FormLabel>Duration (min)</FormLabel>
-                                <FormControl>
-                                    <Input type="number" step="1" inputMode="numeric" {...field} />
-                                </FormControl>
-                                <FormMessage />
-                            </FormItem>
-                        )}
-                    />
-
-                    {selectedActivity?.has_distance && (
+                    {!isSick && (
                         <FormField
                             control={form.control}
-                            name="distance_km"
+                            name="time"
                             render={({ field }) => (
                                 <FormItem>
-                                    <FormLabel>Distance (km)</FormLabel>
+                                    <FormLabel>Time</FormLabel>
                                     <FormControl>
-                                        <Input type="number" step="0.01" inputMode="decimal" {...field} />
+                                        <Input type="time" {...field} />
                                     </FormControl>
                                     <FormMessage />
                                 </FormItem>
@@ -167,49 +162,85 @@ export function ActivityForm({ activityTypes, initialData, onSubmitAction }: Act
                     )}
                 </div>
 
-                <div className="grid grid-cols-2 gap-4 border-t pt-4">
-                    <FormField
-                        control={form.control}
-                        name="aerobic_te"
-                        render={({ field }) => (
-                            <FormItem>
-                                <FormLabel>Aerobic TE (0-5)</FormLabel>
-                                <FormControl>
-                                    <Input type="number" step="0.1" max="5.0" min="0.0" inputMode="decimal" {...field} />
-                                </FormControl>
-                                <FormMessage />
-                            </FormItem>
-                        )}
-                    />
+                {!isSick && (
+                    <>
+                        <div className="grid grid-cols-2 gap-4">
+                            <FormField
+                                control={form.control}
+                                name="duration_minutes"
+                                render={({ field }) => (
+                                    <FormItem>
+                                        <FormLabel>Duration (min)</FormLabel>
+                                        <FormControl>
+                                            <Input type="number" step="1" inputMode="numeric" {...field} />
+                                        </FormControl>
+                                        <FormMessage />
+                                    </FormItem>
+                                )}
+                            />
 
-                    <FormField
-                        control={form.control}
-                        name="anaerobic_te"
-                        render={({ field }) => (
-                            <FormItem>
-                                <FormLabel>Anaerobic TE (0-5)</FormLabel>
-                                <FormControl>
-                                    <Input type="number" step="0.1" max="5.0" min="0.0" inputMode="decimal" {...field} />
-                                </FormControl>
-                                <FormMessage />
-                            </FormItem>
-                        )}
-                    />
-                </div>
+                            {selectedActivity?.has_distance && (
+                                <FormField
+                                    control={form.control}
+                                    name="distance_km"
+                                    render={({ field }) => (
+                                        <FormItem>
+                                            <FormLabel>Distance (km)</FormLabel>
+                                            <FormControl>
+                                                <Input type="number" step="0.01" inputMode="decimal" {...field} />
+                                            </FormControl>
+                                            <FormMessage />
+                                        </FormItem>
+                                    )}
+                                />
+                            )}
+                        </div>
 
-                <FormField
-                    control={form.control}
-                    name="load"
-                    render={({ field }) => (
-                        <FormItem>
-                            <FormLabel>Load</FormLabel>
-                            <FormControl>
-                                <Input type="number" step="1" inputMode="numeric" {...field} />
-                            </FormControl>
-                            <FormMessage />
-                        </FormItem>
-                    )}
-                />
+                        <div className="grid grid-cols-2 gap-4 border-t pt-4">
+                            <FormField
+                                control={form.control}
+                                name="aerobic_te"
+                                render={({ field }) => (
+                                    <FormItem>
+                                        <FormLabel>Aerobic TE (0-5)</FormLabel>
+                                        <FormControl>
+                                            <Input type="number" step="0.1" max="5.0" min="0.0" inputMode="decimal" {...field} />
+                                        </FormControl>
+                                        <FormMessage />
+                                    </FormItem>
+                                )}
+                            />
+
+                            <FormField
+                                control={form.control}
+                                name="anaerobic_te"
+                                render={({ field }) => (
+                                    <FormItem>
+                                        <FormLabel>Anaerobic TE (0-5)</FormLabel>
+                                        <FormControl>
+                                            <Input type="number" step="0.1" max="5.0" min="0.0" inputMode="decimal" {...field} />
+                                        </FormControl>
+                                        <FormMessage />
+                                    </FormItem>
+                                )}
+                            />
+                        </div>
+
+                        <FormField
+                            control={form.control}
+                            name="load"
+                            render={({ field }) => (
+                                <FormItem>
+                                    <FormLabel>Load</FormLabel>
+                                    <FormControl>
+                                        <Input type="number" step="1" inputMode="numeric" {...field} />
+                                    </FormControl>
+                                    <FormMessage />
+                                </FormItem>
+                            )}
+                        />
+                    </>
+                )}
 
                 <Button type="submit" className="w-full mt-4" disabled={isPending}>
                     {isPending ? 'Saving...' : 'Save Session'}
