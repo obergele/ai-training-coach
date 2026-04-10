@@ -124,3 +124,381 @@
     @apply bg-background text-foreground;
   }
 }
+
+/* ═══════════════════════════════════════════════
+   Gym Workout Page
+   ═══════════════════════════════════════════════ */
+
+/* Page layout */
+.gym-page {
+  min-height: 100svh;
+  background: var(--background);
+  padding: 1.25rem 1rem 6rem;
+  max-width: 38rem;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+}
+
+/* Header */
+.gym-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+.gym-page-title {
+  font-size: 1.5rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+  color: var(--foreground);
+}
+.gym-page-sub {
+  font-size: 0.8125rem;
+  color: var(--muted-foreground);
+  margin-top: 0.2rem;
+}
+.gym-queue-pill {
+  flex-shrink: 0;
+  font-size: 0.75rem;
+  font-weight: 600;
+  padding: 0.3rem 0.85rem;
+  border-radius: 9999px;
+  background: oklch(1 0 0 / 6%);
+  border: 1px solid oklch(1 0 0 / 12%);
+  color: var(--muted-foreground);
+  white-space: nowrap;
+}
+
+/* ── Warmup Block ── */
+.gym-warmup-block {
+  border-radius: 1.25rem;
+  border: 1px solid oklch(0.8 0.18 50 / 30%);
+  background: linear-gradient(135deg, oklch(0.6 0.17 45 / 15%) 0%, oklch(0.55 0.2 25 / 8%) 100%);
+  overflow: hidden;
+  animation: gym-fade-in 0.35s ease;
+}
+.gym-warmup-inner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.9rem;
+  padding: 1.25rem 1.25rem 1rem;
+}
+.gym-warmup-title {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  align-self: flex-start;
+}
+.gym-warmup-emoji { font-size: 1.75rem; line-height: 1; }
+.gym-warmup-heading {
+  font-size: 1rem;
+  font-weight: 700;
+  color: var(--foreground);
+}
+.gym-warmup-sub {
+  font-size: 0.75rem;
+  color: var(--muted-foreground);
+}
+
+/* Circular timer */
+.gym-timer-ring-wrap {
+  position: relative;
+  width: 7.5rem;
+  height: 7.5rem;
+}
+.gym-timer-svg {
+  width: 100%;
+  height: 100%;
+}
+.gym-timer-track { color: oklch(1 0 0 / 8%); }
+.gym-timer-arc { color: oklch(0.7 0.18 50); }
+.gym-timer-arc-done { color: oklch(0.65 0.18 145); }
+.gym-timer-center {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.gym-timer-digits {
+  font-size: 1.6rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--foreground);
+}
+.gym-timer-digits-done { color: oklch(0.65 0.18 145); }
+
+/* Warmup controls */
+.gym-warmup-controls {
+  display: flex;
+  gap: 0.6rem;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+.gym-warmup-done-msg {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: oklch(0.65 0.18 145);
+}
+.gym-skip-btn {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  font-size: 0.75rem;
+  color: var(--muted-foreground);
+  padding: 0.35rem 0.75rem;
+  border-radius: 9999px;
+  border: 1px solid oklch(1 0 0 / 10%);
+  background: transparent;
+  cursor: pointer;
+  transition: color 0.15s, background 0.15s;
+}
+.gym-skip-btn:hover {
+  color: var(--foreground);
+  background: oklch(1 0 0 / 6%);
+}
+
+/* Buttons */
+.gym-btn-primary {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.55rem 1.25rem;
+  border-radius: 9999px;
+  font-size: 0.875rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s, transform 0.1s;
+  background: oklch(0.55 0.22 265);
+  color: #fff;
+  box-shadow: 0 4px 14px oklch(0.55 0.22 265 / 35%);
+}
+.gym-btn-primary:hover { background: oklch(0.6 0.22 265); }
+.gym-btn-primary:active { transform: scale(0.97); }
+.gym-btn-pause {
+  background: oklch(1 0 0 / 10%);
+  color: var(--foreground);
+  box-shadow: none;
+}
+.gym-btn-pause:hover { background: oklch(1 0 0 / 16%); }
+.gym-btn-ghost {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.5rem 1rem;
+  border-radius: 9999px;
+  font-size: 0.8125rem;
+  cursor: pointer;
+  transition: color 0.15s, background 0.15s;
+  color: var(--muted-foreground);
+  background: transparent;
+}
+.gym-btn-ghost:hover { color: var(--foreground); background: oklch(1 0 0 / 6%); }
+
+/* ── Exercise Cards ── */
+.gym-cards-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+}
+
+.gym-card {
+  border-radius: 1.25rem;
+  border-width: 1px;
+  border-style: solid;
+  padding: 1.1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  animation: gym-slide-in 0.3s ease;
+  animation-fill-mode: both;
+}
+
+@keyframes gym-slide-in {
+  from { opacity: 0; transform: translateY(14px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+@keyframes gym-fade-in {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+
+/* Card header */
+.gym-card-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+.gym-card-title-wrap {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.65rem;
+}
+.gym-card-num {
+  flex-shrink: 0;
+  width: 1.6rem;
+  height: 1.6rem;
+  border-radius: 50%;
+  background: oklch(1 0 0 / 8%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: var(--muted-foreground);
+  margin-top: 0.1rem;
+}
+.gym-card-name {
+  font-size: 1.0625rem;
+  font-weight: 700;
+  color: var(--foreground);
+  line-height: 1.25;
+}
+.gym-card-last {
+  font-size: 0.7rem;
+  color: var(--muted-foreground);
+  margin-top: 0.15rem;
+}
+.gym-card-never { color: oklch(0.7 0.18 50 / 80%); }
+
+.gym-type-badge {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-size: 0.7rem;
+  font-weight: 600;
+  padding: 0.2rem 0.55rem;
+  border-radius: 9999px;
+  white-space: nowrap;
+}
+
+/* Fields row */
+.gym-fields {
+  display: flex;
+  gap: 0.6rem;
+  align-items: flex-end;
+  flex-wrap: wrap;
+}
+.gym-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  flex: 1;
+  min-width: 4.5rem;
+}
+.gym-field-wide { flex: 2; }
+.gym-field-label {
+  font-size: 0.7rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted-foreground);
+}
+.gym-input {
+  width: 100%;
+  padding: 0.55rem 0.65rem;
+  border-radius: 0.6rem;
+  border: 1px solid oklch(1 0 0 / 15%);
+  background: oklch(1 0 0 / 5%);
+  color: var(--foreground);
+  font-size: 1.0625rem;
+  font-weight: 600;
+  text-align: center;
+  transition: border-color 0.15s, background 0.15s;
+  -moz-appearance: textfield;
+  outline: none;
+}
+.gym-input::-webkit-inner-spin-button,
+.gym-input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.gym-input:focus {
+  border-color: oklch(0.65 0.2 265 / 70%);
+  background: oklch(1 0 0 / 8%);
+}
+
+/* Done button */
+.gym-done-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  width: 100%;
+  padding: 0.75rem 1rem;
+  border-radius: 0.9rem;
+  font-size: 0.9375rem;
+  font-weight: 700;
+  color: #fff;
+  cursor: pointer;
+  transition: opacity 0.15s, transform 0.1s, filter 0.15s;
+  box-shadow: 0 4px 18px oklch(0 0 0 / 20%);
+}
+.gym-done-btn:hover:not(:disabled) { opacity: 0.9; transform: translateY(-1px); }
+.gym-done-btn:active:not(:disabled) { transform: scale(0.98); }
+.gym-done-btn:disabled { cursor: default; }
+.gym-done-btn-saved {
+  background: oklch(0.5 0.18 145) !important;
+  box-shadow: 0 4px 14px oklch(0.5 0.18 145 / 30%);
+}
+
+/* Spinner */
+.gym-spinner {
+  width: 1.1rem;
+  height: 1.1rem;
+  border: 2px solid oklch(1 0 0 / 30%);
+  border-top-color: #fff;
+  border-radius: 50%;
+  animation: gym-spin 0.65s linear infinite;
+  display: inline-block;
+}
+@keyframes gym-spin { to { transform: rotate(360deg); } }
+
+/* ── Queue preview ── */
+.gym-queue-preview {
+  border-radius: 1rem;
+  border: 1px solid oklch(1 0 0 / 8%);
+  background: oklch(1 0 0 / 3%);
+  padding: 0.9rem 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+.gym-queue-label {
+  font-size: 0.7rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+  color: var(--muted-foreground);
+}
+.gym-queue-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+.gym-queue-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+.gym-queue-name {
+  font-size: 0.8125rem;
+  color: var(--foreground);
+}
+.gym-queue-date {
+  font-size: 0.7rem;
+  color: var(--muted-foreground);
+}
+.gym-queue-more {
+  font-size: 0.75rem;
+  color: var(--muted-foreground);
+  padding-top: 0.2rem;
+}
