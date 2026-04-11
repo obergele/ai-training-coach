@@ -43,10 +43,11 @@ export default async function GymPage() {
 
     const hasLoggedToday = (todayLogs?.length ?? 0) > 0
 
-    // Fetch all exercises
+    // Fetch active exercises only
     const { data: exercises } = await supabase
         .from('gym_exercises')
         .select('*')
+        .eq('active', true)
         .order('sort_order')
 
     // Fetch latest log per exercise for this user (for rotation ordering + prefill)
