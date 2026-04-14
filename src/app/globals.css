@@ -502,3 +502,63 @@
   color: var(--muted-foreground);
   padding-top: 0.2rem;
 }
+
+/* ── Compact Card Timer ── */
+.gym-card-timer {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.55rem 0.75rem;
+  border-radius: 0.65rem;
+  background: oklch(1 0 0 / 5%);
+  border: 1px solid oklch(1 0 0 / 10%);
+}
+.gym-card-timer-svg {
+  width: 2.25rem;
+  height: 2.25rem;
+  flex-shrink: 0;
+}
+.gym-card-timer-track { color: oklch(1 0 0 / 10%); }
+.gym-card-timer-arc   { color: oklch(0.65 0.2 265); }
+.gym-card-timer-arc-done { color: oklch(0.65 0.18 145); }
+
+.gym-card-timer-digits {
+  font-size: 1.25rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--foreground);
+  min-width: 2.8rem;
+  flex-shrink: 0;
+}
+.gym-card-timer-digits-done { color: oklch(0.65 0.18 145); }
+
+/* Push buttons to the right */
+.gym-card-timer-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2rem;
+  height: 2rem;
+  border-radius: 50%;
+  cursor: pointer;
+  transition: background 0.15s, transform 0.1s;
+  flex-shrink: 0;
+}
+.gym-card-timer-btn:last-child { margin-left: auto; }
+.gym-card-timer-btn-play {
+  background: oklch(0.55 0.22 265);
+  color: #fff;
+  box-shadow: 0 2px 8px oklch(0.55 0.22 265 / 40%);
+}
+.gym-card-timer-btn-play:hover { background: oklch(0.6 0.22 265); }
+.gym-card-timer-btn-pause {
+  background: oklch(1 0 0 / 12%);
+  color: var(--foreground);
+}
+.gym-card-timer-btn-pause:hover { background: oklch(1 0 0 / 20%); }
+.gym-card-timer-btn-reset {
+  color: var(--muted-foreground);
+  background: transparent;
+}
+.gym-card-timer-btn-reset:hover { color: var(--foreground); background: oklch(1 0 0 / 8%); }
+.gym-card-timer-btn:active { transform: scale(0.92); }
