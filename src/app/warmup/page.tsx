@@ -109,7 +109,7 @@ const SECTIONS: Section[] = [
       {
         id: 'kneeling-shoulder-drops',
         label: 'Kneeling Shoulder Drops',
-        subtitle: '5 reps per side',
+        subtitle: '5 reps',
         kind: { type: 'checkbox' },
       },
       {
