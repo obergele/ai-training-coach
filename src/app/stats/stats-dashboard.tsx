@@ -320,11 +320,18 @@ export function StatsDashboard({ sessions, weeklyStats, weightLogs }: { sessions
                                     itemSorter={(item) => item.dataKey === 'Muscle Mass' ? 0 : 1}
                                 />
                                 <Legend
-                                    wrapperStyle={{ fontSize: '12px' }}
-                                    payload={[
-                                        { value: 'Muscle Mass', type: 'line', color: '#2563eb', id: 'Muscle Mass' },
-                                        { value: 'Body Fat',    type: 'line', color: '#f97316', id: 'Body Fat' },
-                                    ]}
+                                    content={() => (
+                                        <div style={{ display: 'flex', gap: '16px', justifyContent: 'center', fontSize: '12px', marginTop: '4px' }}>
+                                            <span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                                                <svg width="12" height="12"><circle cx="6" cy="6" r="5" fill="#2563eb" /></svg>
+                                                Muscle Mass
+                                            </span>
+                                            <span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                                                <svg width="12" height="12"><circle cx="6" cy="6" r="5" fill="#f97316" /></svg>
+                                                Body Fat
+                                            </span>
+                                        </div>
+                                    )}
                                 />
                                 <Line
                                     type="monotone"
