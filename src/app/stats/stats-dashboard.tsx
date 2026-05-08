@@ -110,16 +110,20 @@ export function StatsDashboard({ sessions, weeklyStats, weightLogs }: { sessions
             }))
     }, [weightLogs])
 
-    const bodyCompositionDomain = useMemo(() => {
-        const values: number[] = []
-        bodyCompositionData.forEach(d => {
-            if (d['Muscle Mass'] !== undefined) values.push(d['Muscle Mass'])
-            if (d['Body Fat'] !== undefined) values.push(d['Body Fat'])
-        })
-        if (values.length === 0) return ['auto', 'auto'] as const
-        const min = Math.floor(Math.min(...values) - 2)
-        const max = Math.ceil(Math.max(...values) + 2)
-        return [min, max] as [number, number]
+    const muscleMassDomain = useMemo((): [number, number] | ['auto', 'auto'] => {
+        const values = bodyCompositionData
+            .map(d => d['Muscle Mass'])
+            .filter((v): v is number => v !== undefined)
+        if (values.length === 0) return ['auto', 'auto']
+        return [Math.floor(Math.min(...values) - 1), Math.ceil(Math.max(...values) + 1)]
+    }, [bodyCompositionData])
+
+    const bodyFatDomain = useMemo((): [number, number] | ['auto', 'auto'] => {
+        const values = bodyCompositionData
+            .map(d => d['Body Fat'])
+            .filter((v): v is number => v !== undefined)
+        if (values.length === 0) return ['auto', 'auto']
+        return [Math.floor(Math.min(...values) - 1), Math.ceil(Math.max(...values) + 1)]
     }, [bodyCompositionData])
 
     const COLORS = ['#2563eb', '#16a34a', '#d97706', '#dc2626', '#9333ea', '#0891b2', '#475569']
@@ -298,7 +302,7 @@ export function StatsDashboard({ sessions, weeklyStats, weightLogs }: { sessions
                     </CardHeader>
                     <CardContent className="h-64 px-2">
                         <ResponsiveContainer width="100%" height="100%">
-                            <LineChart data={bodyCompositionData} margin={{ top: 5, right: 10, left: -20, bottom: 0 }}>
+                            <LineChart data={bodyCompositionData} margin={{ top: 5, right: 45, left: -20, bottom: 0 }}>
                                 <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#333" />
                                 <XAxis
                                     dataKey="dateStr"
@@ -311,7 +315,8 @@ export function StatsDashboard({ sessions, weeklyStats, weightLogs }: { sessions
                                         return i % step === 0 ? bodyCompositionData[i]?.dateStr ?? '' : ''
                                     }}
                                 />
-                                <YAxis fontSize={12} tickLine={false} axisLine={false} unit=" kg" domain={bodyCompositionDomain} />
+                                <YAxis yAxisId="left"  fontSize={12} tickLine={false} axisLine={false} unit=" kg" domain={muscleMassDomain} />
+                                <YAxis yAxisId="right" fontSize={12} tickLine={false} axisLine={false} unit=" kg" domain={bodyFatDomain} orientation="right" />
                                 <Tooltip
                                     contentStyle={{ backgroundColor: 'hsl(var(--popover))', borderColor: 'hsl(var(--border))', borderRadius: '8px' }}
                                     itemStyle={{ color: 'hsl(var(--foreground))' }}
@@ -334,6 +339,7 @@ export function StatsDashboard({ sessions, weeklyStats, weightLogs }: { sessions
                                     )}
                                 />
                                 <Line
+                                    yAxisId="left"
                                     type="monotone"
                                     dataKey="Muscle Mass"
                                     stroke="#2563eb"
@@ -343,6 +349,7 @@ export function StatsDashboard({ sessions, weeklyStats, weightLogs }: { sessions
                                     connectNulls
                                 />
                                 <Line
+                                    yAxisId="right"
                                     type="monotone"
                                     dataKey="Body Fat"
                                     stroke="#f97316"
