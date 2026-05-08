@@ -101,10 +101,20 @@ export default async function StatsPage() {
         sick: sickCount
     }
 
+    // Fetch all weight logs (no date filter – we want the full history for the body composition chart)
+    const { data: weightLogsData } = await supabase
+        .from('weight_logs')
+        .select('date, muscle_mass_kg, body_fat_mass_kg')
+        .eq('user_id', userData.user.id)
+        .not('muscle_mass_kg', 'is', null)
+        .order('date', { ascending: true })
+
+    const weightLogs = weightLogsData || []
+
     return (
         <div className="p-4 max-w-lg mx-auto pb-24 space-y-6">
             <h1 className="text-2xl font-bold tracking-tight">Analytics</h1>
-            <StatsDashboard sessions={sess} weeklyStats={weeklyStats} />
+            <StatsDashboard sessions={sess} weeklyStats={weeklyStats} weightLogs={weightLogs} />
         </div>
     )
 }

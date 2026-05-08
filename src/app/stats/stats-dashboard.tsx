@@ -13,6 +13,12 @@ type Session = {
     activity_type: { name: string }
 }
 
+type WeightLog = {
+    date: string
+    muscle_mass_kg: number | null
+    body_fat_mass_kg: number | null
+}
+
 type WeeklyStats = {
     total: number
     both: number
@@ -21,7 +27,7 @@ type WeeklyStats = {
     sick: number
 }
 
-export function StatsDashboard({ sessions, weeklyStats }: { sessions: Session[], weeklyStats: WeeklyStats }) {
+export function StatsDashboard({ sessions, weeklyStats, weightLogs }: { sessions: Session[], weeklyStats: WeeklyStats, weightLogs: WeightLog[] }) {
     const now = startOfDay(new Date())
     const sevenDaysAgo = subDays(now, 7)
     const thirtyDaysAgo = subDays(now, 30)
@@ -93,6 +99,28 @@ export function StatsDashboard({ sessions, weeklyStats }: { sessions: Session[],
             }
         })
     }, [sessions, now, thirtyDaysAgo])
+
+    const bodyCompositionData = useMemo(() => {
+        return weightLogs
+            .filter(w => w.muscle_mass_kg !== null || w.body_fat_mass_kg !== null)
+            .map(w => ({
+                dateStr: format(parseISO(w.date), 'MMM d, yyyy'),
+                'Muscle Mass': w.muscle_mass_kg !== null ? w.muscle_mass_kg : undefined,
+                'Body Fat':   w.body_fat_mass_kg !== null ? w.body_fat_mass_kg : undefined,
+            }))
+    }, [weightLogs])
+
+    const bodyCompositionDomain = useMemo(() => {
+        const values: number[] = []
+        bodyCompositionData.forEach(d => {
+            if (d['Muscle Mass'] !== undefined) values.push(d['Muscle Mass'])
+            if (d['Body Fat'] !== undefined) values.push(d['Body Fat'])
+        })
+        if (values.length === 0) return ['auto', 'auto'] as const
+        const min = Math.floor(Math.min(...values) - 2)
+        const max = Math.ceil(Math.max(...values) + 2)
+        return [min, max] as [number, number]
+    }, [bodyCompositionData])
 
     const COLORS = ['#2563eb', '#16a34a', '#d97706', '#dc2626', '#9333ea', '#0891b2', '#475569']
 
@@ -262,6 +290,65 @@ export function StatsDashboard({ sessions, weeklyStats }: { sessions: Session[],
                     </CardContent>
                 </Card>
             </div>
+
+            {bodyCompositionData.length > 0 && (
+                <Card>
+                    <CardHeader>
+                        <CardTitle className="text-base">Body Composition</CardTitle>
+                    </CardHeader>
+                    <CardContent className="h-64 px-2">
+                        <ResponsiveContainer width="100%" height="100%">
+                            <LineChart data={bodyCompositionData} margin={{ top: 5, right: 10, left: -20, bottom: 0 }}>
+                                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#333" />
+                                <XAxis
+                                    dataKey="dateStr"
+                                    fontSize={12}
+                                    tickLine={false}
+                                    axisLine={false}
+                                    tickFormatter={(_val, i) => {
+                                        // Show a tick every ~6 data points so labels don't crowd
+                                        const step = Math.max(1, Math.ceil(bodyCompositionData.length / 5))
+                                        return i % step === 0 ? bodyCompositionData[i]?.dateStr ?? '' : ''
+                                    }}
+                                />
+                                <YAxis fontSize={12} tickLine={false} axisLine={false} unit=" kg" domain={bodyCompositionDomain} />
+                                <Tooltip
+                                    contentStyle={{ backgroundColor: 'hsl(var(--popover))', borderColor: 'hsl(var(--border))', borderRadius: '8px' }}
+                                    itemStyle={{ color: 'hsl(var(--foreground))' }}
+                                    labelStyle={{ color: 'hsl(var(--foreground))', marginBottom: '4px', fontWeight: 'bold' }}
+                                    formatter={(value: number, name: string) => [`${value} kg`, name]}
+                                    itemSorter={(item) => item.dataKey === 'Muscle Mass' ? 0 : 1}
+                                />
+                                <Legend
+                                    wrapperStyle={{ fontSize: '12px' }}
+                                    payload={[
+                                        { value: 'Muscle Mass', type: 'line', color: '#2563eb', id: 'Muscle Mass' },
+                                        { value: 'Body Fat',    type: 'line', color: '#f97316', id: 'Body Fat' },
+                                    ]}
+                                />
+                                <Line
+                                    type="monotone"
+                                    dataKey="Muscle Mass"
+                                    stroke="#2563eb"
+                                    strokeWidth={2}
+                                    dot={{ r: 3, fill: '#2563eb' }}
+                                    activeDot={{ r: 5 }}
+                                    connectNulls
+                                />
+                                <Line
+                                    type="monotone"
+                                    dataKey="Body Fat"
+                                    stroke="#f97316"
+                                    strokeWidth={2}
+                                    dot={{ r: 3, fill: '#f97316' }}
+                                    activeDot={{ r: 5 }}
+                                    connectNulls
+                                />
+                            </LineChart>
+                        </ResponsiveContainer>
+                    </CardContent>
+                </Card>
+            )}
         </div>
     )
 }
