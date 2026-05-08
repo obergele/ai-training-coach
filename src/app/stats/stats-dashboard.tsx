@@ -316,7 +316,7 @@ export function StatsDashboard({ sessions, weeklyStats, weightLogs }: { sessions
                                     contentStyle={{ backgroundColor: 'hsl(var(--popover))', borderColor: 'hsl(var(--border))', borderRadius: '8px' }}
                                     itemStyle={{ color: 'hsl(var(--foreground))' }}
                                     labelStyle={{ color: 'hsl(var(--foreground))', marginBottom: '4px', fontWeight: 'bold' }}
-                                    formatter={(value: number | undefined, name: string) => [value !== undefined ? `${value} kg` : '—', name]}
+                                    formatter={(value, name) => [value != null ? `${value} kg` : '—', name ?? '']}
                                     itemSorter={(item) => item.dataKey === 'Muscle Mass' ? 0 : 1}
                                 />
                                 <Legend
