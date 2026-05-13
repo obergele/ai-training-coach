@@ -52,7 +52,7 @@ export function StatsDashboard({ sessions, weeklyStats, weightLogs }: { sessions
         const stats: Record<string, { duration: number, count: number }> = {}
         sessions.forEach(s => {
             const name = s.activity_type?.name || 'Unknown'
-            
+
             if (!stats[name]) {
                 stats[name] = { duration: 0, count: 0 }
             }
@@ -104,26 +104,46 @@ export function StatsDashboard({ sessions, weeklyStats, weightLogs }: { sessions
         return weightLogs
             .filter(w => w.muscle_mass_kg !== null || w.body_fat_mass_kg !== null)
             .map(w => ({
+                ts: parseISO(w.date).getTime(),
                 dateStr: format(parseISO(w.date), 'MMM d, yyyy'),
                 'Muscle Mass': w.muscle_mass_kg !== null ? w.muscle_mass_kg : undefined,
-                'Body Fat':   w.body_fat_mass_kg !== null ? w.body_fat_mass_kg : undefined,
+                'Body Fat': w.body_fat_mass_kg !== null ? w.body_fat_mass_kg : undefined,
             }))
     }, [weightLogs])
 
-    const muscleMassDomain = useMemo((): [number, number] | ['auto', 'auto'] => {
-        const values = bodyCompositionData
-            .map(d => d['Muscle Mass'])
-            .filter((v): v is number => v !== undefined)
-        if (values.length === 0) return ['auto', 'auto']
-        return [Math.floor(Math.min(...values) - 1), Math.ceil(Math.max(...values) + 1)]
-    }, [bodyCompositionData])
-
-    const bodyFatDomain = useMemo((): [number, number] | ['auto', 'auto'] => {
-        const values = bodyCompositionData
-            .map(d => d['Body Fat'])
-            .filter((v): v is number => v !== undefined)
-        if (values.length === 0) return ['auto', 'auto']
-        return [Math.floor(Math.min(...values) - 1), Math.ceil(Math.max(...values) + 1)]
+    // Build equal-span domains for both axes so visual scale is comparable,
+    // and generate 1 kg integer tick arrays for grid lines.
+    const bodyCompositionAxes = useMemo(() => {
+        const mmVals = bodyCompositionData.map(d => d['Muscle Mass']).filter((v): v is number => v !== undefined)
+        const bfVals = bodyCompositionData.map(d => d['Body Fat']).filter((v): v is number => v !== undefined)
+        if (mmVals.length === 0 && bfVals.length === 0) {
+            return { muscleDomain: ['auto', 'auto'] as const, fatDomain: ['auto', 'auto'] as const, muscleTicks: [], fatTicks: [] }
+        }
+        // Tight raw ranges
+        const mmMin = mmVals.length ? Math.min(...mmVals) : 0
+        const mmMax = mmVals.length ? Math.max(...mmVals) : 0
+        const bfMin = bfVals.length ? Math.min(...bfVals) : 0
+        const bfMax = bfVals.length ? Math.max(...bfVals) : 0
+        // Use the larger raw span, then expand both to that span
+        const mmSpan = mmMax - mmMin
+        const bfSpan = bfMax - bfMin
+        const sharedSpan = Math.max(mmSpan, bfSpan, 2) // at least 2 kg visible
+        // Centre each domain on their midpoint
+        const mmMid = (mmMin + mmMax) / 2
+        const bfMid = (bfMin + bfMax) / 2
+        const half = sharedSpan / 2 + 0.5 // +0.5 padding on each side
+        const mmDomMin = Math.floor(mmMid - half)
+        const mmDomMax = Math.ceil(mmMid + half)
+        const bfDomMin = Math.floor(bfMid - half)
+        const bfDomMax = Math.ceil(bfMid + half)
+        // 1 kg integer ticks
+        const range = (lo: number, hi: number) => Array.from({ length: hi - lo + 1 }, (_, i) => lo + i)
+        return {
+            muscleDomain: [mmDomMin, mmDomMax] as [number, number],
+            fatDomain: [bfDomMin, bfDomMax] as [number, number],
+            muscleTicks: range(mmDomMin, mmDomMax),
+            fatTicks: range(bfDomMin, bfDomMax),
+        }
     }, [bodyCompositionData])
 
     const COLORS = ['#2563eb', '#16a34a', '#d97706', '#dc2626', '#9333ea', '#0891b2', '#475569']
@@ -302,25 +322,45 @@ export function StatsDashboard({ sessions, weeklyStats, weightLogs }: { sessions
                     </CardHeader>
                     <CardContent className="h-64 px-2">
                         <ResponsiveContainer width="100%" height="100%">
-                            <LineChart data={bodyCompositionData} margin={{ top: 5, right: 45, left: -20, bottom: 0 }}>
+                            <LineChart data={bodyCompositionData} margin={{ top: 5, right: 5, left: 5, bottom: 0 }}>
                                 <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#333" />
                                 <XAxis
-                                    dataKey="dateStr"
+                                    dataKey="ts"
+                                    scale="time"
+                                    type="number"
+                                    domain={[
+                                        bodyCompositionData[0]?.ts ?? 'dataMin',
+                                        bodyCompositionData[bodyCompositionData.length - 1]?.ts ?? 'dataMax',
+                                    ]}
+                                    padding={{ left: 0, right: 0 }}
                                     fontSize={12}
                                     tickLine={false}
                                     axisLine={false}
-                                    tickFormatter={(_val, i) => {
-                                        // Show a tick every ~6 data points so labels don't crowd
+                                    tickFormatter={(ts: number) => format(new Date(ts), 'MMM d, yyyy')}
+                                    ticks={(() => {
+                                        if (bodyCompositionData.length === 0) return []
+                                        // Pick ~5 evenly spaced ticks snapped to actual data points
                                         const step = Math.max(1, Math.ceil(bodyCompositionData.length / 5))
-                                        return i % step === 0 ? bodyCompositionData[i]?.dateStr ?? '' : ''
-                                    }}
+                                        return bodyCompositionData
+                                            .filter((_, i) => i % step === 0)
+                                            .map(d => d.ts)
+                                    })()}
                                 />
-                                <YAxis yAxisId="left"  fontSize={12} tickLine={false} axisLine={false} unit=" kg" domain={muscleMassDomain} />
-                                <YAxis yAxisId="right" fontSize={12} tickLine={false} axisLine={false} unit=" kg" domain={bodyFatDomain} orientation="right" />
+                                <YAxis yAxisId="left" fontSize={11} tickLine={false} axisLine={false} unit=" kg"
+                                    domain={bodyCompositionAxes.muscleDomain}
+                                    ticks={bodyCompositionAxes.muscleTicks}
+                                />
+                                <YAxis yAxisId="right" fontSize={11} tickLine={false} axisLine={false} unit=" kg"
+                                    domain={bodyCompositionAxes.fatDomain}
+                                    ticks={bodyCompositionAxes.fatTicks}
+                                    orientation="right"
+                                    width={52}
+                                />
                                 <Tooltip
                                     contentStyle={{ backgroundColor: 'hsl(var(--popover))', borderColor: 'hsl(var(--border))', borderRadius: '8px' }}
                                     itemStyle={{ color: 'hsl(var(--foreground))' }}
                                     labelStyle={{ color: 'hsl(var(--foreground))', marginBottom: '4px', fontWeight: 'bold' }}
+                                    labelFormatter={(ts) => format(new Date(Number(ts)), 'MMM d, yyyy')}
                                     formatter={(value, name) => [value != null ? `${value} kg` : '—', name ?? '']}
                                     itemSorter={(item) => item.dataKey === 'Muscle Mass' ? 0 : 1}
                                 />
