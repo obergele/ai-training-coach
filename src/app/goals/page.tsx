@@ -57,8 +57,8 @@ export default async function GoalsPage() {
 
     const currentWeekDuration = currentWeekSessions.reduce((acc, s) => acc + (s.duration_minutes || 0), 0)
     const currentWeekLoad = currentWeekSessions.reduce((acc, s) => acc + (s.load || 0), 0)
-    
-    const hasSickDayThisWeek = sickActivityId 
+
+    const hasSickDayThisWeek = sickActivityId
         ? currentWeekSessions.some(s => s.activity_type_id === sickActivityId)
         : false
 
@@ -66,7 +66,7 @@ export default async function GoalsPage() {
     let currentGoal = goals.find(g => g.year === currentYear && g.week === currentWeek)
 
     if (!currentGoal) {
-        // We need to generate a new goal for this week based on last week
+        // We need to generate a new goals for this week based on last week
         const lastWeekDate = subWeeks(now, 1)
         const lastYear = getISOWeekYear(lastWeekDate)
         const lastWeek = getISOWeek(lastWeekDate)
@@ -74,8 +74,9 @@ export default async function GoalsPage() {
         const lastGoal = goals.find(g => g.year === lastYear && g.week === lastWeek)
         let newDurationTarget = 210 // baseline
 
+        let newLoadTarget: number | null = null
+
         if (lastGoal) {
-            // Did they hit it?
             const startLW = startOfISOWeek(lastWeekDate)
             const endLW = endOfISOWeek(lastWeekDate)
 
@@ -85,20 +86,33 @@ export default async function GoalsPage() {
             })
 
             const lastWeekDuration = lastWeekSessions.reduce((acc, s) => acc + (s.duration_minutes || 0), 0)
+            const lastWeekLoad = lastWeekSessions.reduce((acc, s) => acc + (s.load || 0), 0)
 
+            // Did they hit the duration goal?
             if (lastWeekDuration >= lastGoal.duration_target_minutes) {
                 newDurationTarget = Math.round(lastGoal.duration_target_minutes * 1.10) // +10%
             } else {
                 newDurationTarget = Math.round(lastGoal.duration_target_minutes * 0.95) // -5%
             }
+
+            // Did they hit the load goal?
+            if (lastGoal.load_target != null) {
+                if (lastWeekLoad >= lastGoal.load_target) {
+                    newLoadTarget = Math.round(lastGoal.load_target * 1.10) // +10%
+                } else {
+                    newLoadTarget = Math.round(lastGoal.load_target * 0.95) // -5%
+                }
+            }
         }
 
-        // Clamp dynamically computed goals between 210 and 420 mins
+        // Clamp dynamically computed duration goals between 210 and 420 mins
         if (newDurationTarget < 210) newDurationTarget = 210
         if (newDurationTarget > 420) newDurationTarget = 420
 
-        // Calculate load target tied to duration: Load = dur * 0.0889 * exp(0.7902 * 3.0 avg TE)
-        const newLoadTarget = Math.round(newDurationTarget * 0.0889 * Math.exp(0.7902 * 3.0))
+        // Fall back to formula-derived load if no last goal existed or load_target was null
+        if (newLoadTarget === null) {
+            newLoadTarget = Math.round(newDurationTarget * 0.0889 * Math.exp(0.7902 * 3.0))
+        }
 
         const newGoalObj = {
             user_id: user.id,
