@@ -309,7 +309,7 @@ export function GoalsDashboard({ sessions, currentGoal, currentWeekDuration, cur
                                             const projectionData = payload.find(p => p.dataKey === 'projection')
 
                                             // Don't show tooltip at all if there's no visible data we want to display
-                                            if (!weightData && !(projectionData && projectionData.value === 95.0)) return null
+                                            if (!weightData && !projectionData) return null
 
                                             return (
                                                 <div className="bg-popover border border-border rounded-lg shadow-sm p-3 text-sm text-foreground">
@@ -319,9 +319,9 @@ export function GoalsDashboard({ sessions, currentGoal, currentWeekDuration, cur
                                                             Weight: {weightData.value} kg
                                                         </p>
                                                     )}
-                                                    {projectionData && projectionData.value === 95.0 && !weightData && (
+                                                    {projectionData && !weightData && (
                                                         <p className="text-emerald-600 dark:text-emerald-500 font-medium font-mono">
-                                                            Target: 95 kg
+                                                            {Number(projectionData.value) === 95.0 ? 'Target' : 'Projected'}: {projectionData.value} kg
                                                         </p>
                                                     )}
                                                 </div>
