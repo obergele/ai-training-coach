@@ -3,7 +3,7 @@
 import { useMemo } from 'react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { parseISO, subDays, isAfter, startOfDay, format, eachDayOfInterval, isSameDay } from 'date-fns'
-import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, LineChart, Line, Legend, CartesianGrid } from 'recharts'
+import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, LineChart, Line, Legend, CartesianGrid, ComposedChart, Cell, ReferenceLine } from 'recharts'
 
 type Session = {
     id: string
@@ -100,51 +100,74 @@ export function StatsDashboard({ sessions, weeklyStats, weightLogs }: { sessions
         })
     }, [sessions, now, thirtyDaysAgo])
 
-    const bodyCompositionData = useMemo(() => {
-        return weightLogs
-            .filter(w => w.muscle_mass_kg !== null || w.body_fat_mass_kg !== null)
+    const muscleMassChartData = useMemo(() => {
+        const filtered = weightLogs
+            .filter(w => w.muscle_mass_kg !== null)
             .map(w => ({
                 ts: parseISO(w.date).getTime(),
                 dateStr: format(parseISO(w.date), 'MMM d, yyyy'),
-                'Muscle Mass': w.muscle_mass_kg !== null ? w.muscle_mass_kg : undefined,
-                'Body Fat': w.body_fat_mass_kg !== null ? w.body_fat_mass_kg : undefined,
+                value: w.muscle_mass_kg as number,
             }))
+        // Calculate percentage change from previous measurement
+        return filtered.map((d, i) => {
+            let pctChange: number | undefined = undefined
+            if (i > 0) {
+                const prev = filtered[i - 1].value
+                if (prev !== 0) {
+                    pctChange = Math.round(((d.value - prev) / prev) * 1000) / 10
+                }
+            }
+            return { ...d, pctChange }
+        })
     }, [weightLogs])
 
-    // Build equal-span domains for both axes so visual scale is comparable,
-    // and generate 1 kg integer tick arrays for grid lines.
-    const bodyCompositionAxes = useMemo(() => {
-        const mmVals = bodyCompositionData.map(d => d['Muscle Mass']).filter((v): v is number => v !== undefined)
-        const bfVals = bodyCompositionData.map(d => d['Body Fat']).filter((v): v is number => v !== undefined)
-        if (mmVals.length === 0 && bfVals.length === 0) {
-            return { muscleDomain: ['auto', 'auto'] as const, fatDomain: ['auto', 'auto'] as const, muscleTicks: [], fatTicks: [] }
-        }
-        // Tight raw ranges
-        const mmMin = mmVals.length ? Math.min(...mmVals) : 0
-        const mmMax = mmVals.length ? Math.max(...mmVals) : 0
-        const bfMin = bfVals.length ? Math.min(...bfVals) : 0
-        const bfMax = bfVals.length ? Math.max(...bfVals) : 0
-        // Use the larger raw span, then expand both to that span
-        const mmSpan = mmMax - mmMin
-        const bfSpan = bfMax - bfMin
-        const sharedSpan = Math.max(mmSpan, bfSpan, 2) // at least 2 kg visible
-        // Centre each domain on their midpoint
-        const mmMid = (mmMin + mmMax) / 2
-        const bfMid = (bfMin + bfMax) / 2
-        const half = sharedSpan / 2 + 0.5 // +0.5 padding on each side
-        const mmDomMin = Math.floor(mmMid - half)
-        const mmDomMax = Math.ceil(mmMid + half)
-        const bfDomMin = Math.floor(bfMid - half)
-        const bfDomMax = Math.ceil(bfMid + half)
-        // 1 kg integer ticks
-        const range = (lo: number, hi: number) => Array.from({ length: hi - lo + 1 }, (_, i) => lo + i)
-        return {
-            muscleDomain: [mmDomMin, mmDomMax] as [number, number],
-            fatDomain: [bfDomMin, bfDomMax] as [number, number],
-            muscleTicks: range(mmDomMin, mmDomMax),
-            fatTicks: range(bfDomMin, bfDomMax),
-        }
-    }, [bodyCompositionData])
+    const bodyFatChartData = useMemo(() => {
+        const filtered = weightLogs
+            .filter(w => w.body_fat_mass_kg !== null)
+            .map(w => ({
+                ts: parseISO(w.date).getTime(),
+                dateStr: format(parseISO(w.date), 'MMM d, yyyy'),
+                value: w.body_fat_mass_kg as number,
+            }))
+        return filtered.map((d, i) => {
+            let pctChange: number | undefined = undefined
+            if (i > 0) {
+                const prev = filtered[i - 1].value
+                if (prev !== 0) {
+                    pctChange = Math.round(((d.value - prev) / prev) * 1000) / 10
+                }
+            }
+            return { ...d, pctChange }
+        })
+    }, [weightLogs])
+
+    // Helper to build axis domain with 0.5 kg padding
+    const buildAxisDomain = (data: { value: number }[]): [number, number] => {
+        if (data.length === 0) return [0, 10]
+        const vals = data.map(d => d.value)
+        const min = Math.min(...vals)
+        const max = Math.max(...vals)
+        const span = Math.max(max - min, 2)
+        const mid = (min + max) / 2
+        const half = span / 2 + 0.5
+        return [Math.floor(mid - half), Math.ceil(mid + half)]
+    }
+
+    const buildTicks = (domain: [number, number]) =>
+        Array.from({ length: domain[1] - domain[0] + 1 }, (_, i) => domain[0] + i)
+
+    const muscleDomain = useMemo(() => buildAxisDomain(muscleMassChartData), [muscleMassChartData])
+    const bodyFatDomain = useMemo(() => buildAxisDomain(bodyFatChartData), [bodyFatChartData])
+    const muscleTicks = useMemo(() => buildTicks(muscleDomain), [muscleDomain])
+    const bodyFatTicks = useMemo(() => buildTicks(bodyFatDomain), [bodyFatDomain])
+
+    // Percentage change axis domain – symmetric around 0
+    const pctDomain = (data: { pctChange?: number }[]): [number, number] => {
+        const vals = data.map(d => d.pctChange).filter((v): v is number => v !== undefined)
+        if (vals.length === 0) return [-1, 1]
+        const absMax = Math.max(Math.ceil(Math.max(...vals.map(Math.abs))), 1)
+        return [-absMax, absMax]
+    }
 
     const COLORS = ['#2563eb', '#16a34a', '#d97706', '#dc2626', '#9333ea', '#0891b2', '#475569']
 
@@ -315,65 +338,77 @@ export function StatsDashboard({ sessions, weeklyStats, weightLogs }: { sessions
                 </Card>
             </div>
 
-            {bodyCompositionData.length > 0 && (
+            {muscleMassChartData.length > 0 && (
                 <Card>
                     <CardHeader>
-                        <CardTitle className="text-base">Body Composition</CardTitle>
+                        <CardTitle className="text-base">Muscle Mass</CardTitle>
                     </CardHeader>
-                    <CardContent className="h-64 px-2">
+                    <CardContent className="h-72 px-2">
                         <ResponsiveContainer width="100%" height="100%">
-                            <LineChart data={bodyCompositionData} margin={{ top: 5, right: 5, left: 5, bottom: 0 }}>
+                            <ComposedChart data={muscleMassChartData} margin={{ top: 5, right: 10, left: 5, bottom: 0 }}>
                                 <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#333" />
                                 <XAxis
                                     dataKey="ts"
                                     scale="time"
                                     type="number"
                                     domain={[
-                                        bodyCompositionData[0]?.ts ?? 'dataMin',
-                                        bodyCompositionData[bodyCompositionData.length - 1]?.ts ?? 'dataMax',
+                                        muscleMassChartData[0]?.ts ?? 'dataMin',
+                                        muscleMassChartData[muscleMassChartData.length - 1]?.ts ?? 'dataMax',
                                     ]}
-                                    padding={{ left: 0, right: 0 }}
+                                    padding={{ left: 20, right: 20 }}
                                     fontSize={12}
                                     tickLine={false}
                                     axisLine={false}
                                     tickFormatter={(ts: number) => format(new Date(ts), 'MMM d, yyyy')}
                                     ticks={(() => {
-                                        if (bodyCompositionData.length === 0) return []
-                                        // Pick ~5 evenly spaced ticks snapped to actual data points
-                                        const step = Math.max(1, Math.ceil(bodyCompositionData.length / 5))
-                                        return bodyCompositionData
+                                        if (muscleMassChartData.length === 0) return []
+                                        const step = Math.max(1, Math.ceil(muscleMassChartData.length / 5))
+                                        return muscleMassChartData
                                             .filter((_, i) => i % step === 0)
                                             .map(d => d.ts)
                                     })()}
                                 />
-                                <YAxis yAxisId="left" fontSize={11} tickLine={false} axisLine={false} unit=" kg"
-                                    domain={bodyCompositionAxes.muscleDomain}
-                                    ticks={bodyCompositionAxes.muscleTicks}
+                                <YAxis
+                                    yAxisId="left"
+                                    fontSize={11}
+                                    tickLine={false}
+                                    axisLine={false}
+                                    unit=" kg"
+                                    domain={muscleDomain}
+                                    ticks={muscleTicks}
                                 />
-                                <YAxis yAxisId="right" fontSize={11} tickLine={false} axisLine={false} unit=" kg"
-                                    domain={bodyCompositionAxes.fatDomain}
-                                    ticks={bodyCompositionAxes.fatTicks}
+                                <YAxis
+                                    yAxisId="right"
+                                    fontSize={11}
+                                    tickLine={false}
+                                    axisLine={false}
+                                    unit="%"
                                     orientation="right"
-                                    width={52}
+                                    width={48}
+                                    domain={pctDomain(muscleMassChartData)}
                                 />
+                                <ReferenceLine yAxisId="right" y={0} stroke="#555" strokeDasharray="3 3" />
                                 <Tooltip
                                     contentStyle={{ backgroundColor: 'hsl(var(--popover))', borderColor: 'hsl(var(--border))', borderRadius: '8px' }}
                                     itemStyle={{ color: 'hsl(var(--foreground))' }}
                                     labelStyle={{ color: 'hsl(var(--foreground))', marginBottom: '4px', fontWeight: 'bold' }}
                                     labelFormatter={(ts) => format(new Date(Number(ts)), 'MMM d, yyyy')}
-                                    formatter={(value, name) => [value != null ? `${value} kg` : '—', name ?? '']}
-                                    itemSorter={(item) => item.dataKey === 'Muscle Mass' ? 0 : 1}
+                                    formatter={(value: number | undefined, name?: string) => {
+                                        if (name === 'value') return [value != null ? `${value} kg` : '—', 'Muscle Mass']
+                                        if (name === 'pctChange') return [value != null ? `${value}%` : '—', '% Change']
+                                        return [value, name]
+                                    }}
                                 />
                                 <Legend
                                     content={() => (
                                         <div style={{ display: 'flex', gap: '16px', justifyContent: 'center', fontSize: '12px', marginTop: '4px' }}>
                                             <span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                                                 <svg width="12" height="12"><circle cx="6" cy="6" r="5" fill="#2563eb" /></svg>
-                                                Muscle Mass
+                                                Muscle Mass (kg)
                                             </span>
                                             <span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                                                <svg width="12" height="12"><circle cx="6" cy="6" r="5" fill="#f97316" /></svg>
-                                                Body Fat
+                                                <svg width="12" height="4"><rect width="12" height="4" rx="1" fill="#22c55e" /></svg>
+                                                % Change
                                             </span>
                                         </div>
                                     )}
@@ -381,24 +416,123 @@ export function StatsDashboard({ sessions, weeklyStats, weightLogs }: { sessions
                                 <Line
                                     yAxisId="left"
                                     type="monotone"
-                                    dataKey="Muscle Mass"
+                                    dataKey="value"
+                                    name="value"
                                     stroke="#2563eb"
                                     strokeWidth={2}
                                     dot={{ r: 3, fill: '#2563eb' }}
                                     activeDot={{ r: 5 }}
                                     connectNulls
                                 />
-                                <Line
+                                <Bar yAxisId="right" dataKey="pctChange" name="pctChange" barSize={12} radius={[2, 2, 0, 0]} opacity={0.7}>
+                                    {muscleMassChartData.map((entry, index) => (
+                                        <Cell
+                                            key={`mm-cell-${index}`}
+                                            fill={entry.pctChange != null && entry.pctChange >= 0 ? '#22c55e' : '#ef4444'}
+                                        />
+                                    ))}
+                                </Bar>
+                            </ComposedChart>
+                        </ResponsiveContainer>
+                    </CardContent>
+                </Card>
+            )}
+
+            {bodyFatChartData.length > 0 && (
+                <Card>
+                    <CardHeader>
+                        <CardTitle className="text-base">Body Fat</CardTitle>
+                    </CardHeader>
+                    <CardContent className="h-72 px-2">
+                        <ResponsiveContainer width="100%" height="100%">
+                            <ComposedChart data={bodyFatChartData} margin={{ top: 5, right: 10, left: 5, bottom: 0 }}>
+                                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#333" />
+                                <XAxis
+                                    dataKey="ts"
+                                    scale="time"
+                                    type="number"
+                                    domain={[
+                                        bodyFatChartData[0]?.ts ?? 'dataMin',
+                                        bodyFatChartData[bodyFatChartData.length - 1]?.ts ?? 'dataMax',
+                                    ]}
+                                    padding={{ left: 20, right: 20 }}
+                                    fontSize={12}
+                                    tickLine={false}
+                                    axisLine={false}
+                                    tickFormatter={(ts: number) => format(new Date(ts), 'MMM d, yyyy')}
+                                    ticks={(() => {
+                                        if (bodyFatChartData.length === 0) return []
+                                        const step = Math.max(1, Math.ceil(bodyFatChartData.length / 5))
+                                        return bodyFatChartData
+                                            .filter((_, i) => i % step === 0)
+                                            .map(d => d.ts)
+                                    })()}
+                                />
+                                <YAxis
+                                    yAxisId="left"
+                                    fontSize={11}
+                                    tickLine={false}
+                                    axisLine={false}
+                                    unit=" kg"
+                                    domain={bodyFatDomain}
+                                    ticks={bodyFatTicks}
+                                />
+                                <YAxis
                                     yAxisId="right"
+                                    fontSize={11}
+                                    tickLine={false}
+                                    axisLine={false}
+                                    unit="%"
+                                    orientation="right"
+                                    width={48}
+                                    domain={pctDomain(bodyFatChartData)}
+                                />
+                                <ReferenceLine yAxisId="right" y={0} stroke="#555" strokeDasharray="3 3" />
+                                <Tooltip
+                                    contentStyle={{ backgroundColor: 'hsl(var(--popover))', borderColor: 'hsl(var(--border))', borderRadius: '8px' }}
+                                    itemStyle={{ color: 'hsl(var(--foreground))' }}
+                                    labelStyle={{ color: 'hsl(var(--foreground))', marginBottom: '4px', fontWeight: 'bold' }}
+                                    labelFormatter={(ts) => format(new Date(Number(ts)), 'MMM d, yyyy')}
+                                    formatter={(value: number | undefined, name?: string) => {
+                                        if (name === 'value') return [value != null ? `${value} kg` : '—', 'Body Fat']
+                                        if (name === 'pctChange') return [value != null ? `${value}%` : '—', '% Change']
+                                        return [value, name]
+                                    }}
+                                />
+                                <Legend
+                                    content={() => (
+                                        <div style={{ display: 'flex', gap: '16px', justifyContent: 'center', fontSize: '12px', marginTop: '4px' }}>
+                                            <span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                                                <svg width="12" height="12"><circle cx="6" cy="6" r="5" fill="#f97316" /></svg>
+                                                Body Fat (kg)
+                                            </span>
+                                            <span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                                                <svg width="12" height="4"><rect width="12" height="4" rx="1" fill="#22c55e" /></svg>
+                                                % Change
+                                            </span>
+                                        </div>
+                                    )}
+                                />
+                                <Line
+                                    yAxisId="left"
                                     type="monotone"
-                                    dataKey="Body Fat"
+                                    dataKey="value"
+                                    name="value"
                                     stroke="#f97316"
                                     strokeWidth={2}
                                     dot={{ r: 3, fill: '#f97316' }}
                                     activeDot={{ r: 5 }}
                                     connectNulls
                                 />
-                            </LineChart>
+                                <Bar yAxisId="right" dataKey="pctChange" name="pctChange" barSize={12} radius={[2, 2, 0, 0]} opacity={0.7}>
+                                    {bodyFatChartData.map((entry, index) => (
+                                        <Cell
+                                            key={`bf-cell-${index}`}
+                                            fill={entry.pctChange != null && entry.pctChange <= 0 ? '#22c55e' : '#ef4444'}
+                                        />
+                                    ))}
+                                </Bar>
+                            </ComposedChart>
                         </ResponsiveContainer>
                     </CardContent>
                 </Card>

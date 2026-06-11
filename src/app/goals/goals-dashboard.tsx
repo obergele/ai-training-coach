@@ -203,6 +203,11 @@ export function GoalsDashboard({ sessions, currentGoal, currentWeekDuration, cur
                             <span className="font-medium text-muted-foreground">{durationPct}%</span>
                         </div>
                         <Progress value={durationPct} className="h-2" />
+                        {durationPct < 100 && (
+                            <p className="text-xs text-muted-foreground mt-2 text-right">
+                                {customTimeFormatter(currentGoal.duration_target_minutes - currentWeekDuration)} remaining
+                            </p>
+                        )}
                     </CardContent>
                 </Card>
 
@@ -217,6 +222,11 @@ export function GoalsDashboard({ sessions, currentGoal, currentWeekDuration, cur
                             <span className="font-medium text-muted-foreground">{loadPct}%</span>
                         </div>
                         <Progress value={loadPct} className="h-2" />
+                        {loadPct < 100 && (
+                            <p className="text-xs text-muted-foreground mt-2 text-right">
+                                {currentGoal.load_target - currentWeekLoad} remaining
+                            </p>
+                        )}
                     </CardContent>
                 </Card>
             </div>
