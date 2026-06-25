@@ -1,0 +1,58 @@
+import { createClient } from '@/utils/supabase/server'
+import { redirect } from 'next/navigation'
+import { WeeklyPlanner } from './weekly-planner'
+import { savePlan, clearPlan } from './actions'
+
+export default async function PlanPage() {
+    const supabase = await createClient()
+    const { data: userData } = await supabase.auth.getUser()
+
+    if (!userData?.user) {
+        redirect('/login')
+    }
+
+    const userId = userData.user.id
+
+    const { data: activityTypes } = await supabase
+        .from('activity_types')
+        .select('id, name')
+        .eq('user_id', userId)
+        .order('name')
+
+    // History feeds the scheduler's weekday/time preferences (last 6 months).
+    const sixMonthsAgo = new Date()
+    sixMonthsAgo.setMonth(sixMonthsAgo.getMonth() - 6)
+
+    const { data: history } = await supabase
+        .from('sessions')
+        .select('activity_type_id, date, time')
+        .eq('user_id', userId)
+        .gte('date', sixMonthsAgo.toISOString().split('T')[0])
+        .order('date', { ascending: false })
+
+    const todayStr = new Date().toISOString().split('T')[0]
+
+    const { data: existingPlan } = await supabase
+        .from('planned_sessions')
+        .select('activity_type_id, planned_date, planned_time')
+        .eq('user_id', userId)
+        .gte('planned_date', todayStr)
+        .order('planned_date')
+
+    return (
+        <div className="p-4 max-w-lg mx-auto pb-24 space-y-6">
+            <h1 className="text-2xl font-bold tracking-tight">Weekly Planner</h1>
+            <WeeklyPlanner
+                activityTypes={activityTypes || []}
+                history={history || []}
+                existingPlan={(existingPlan || []).map(p => ({
+                    activityTypeId: p.activity_type_id,
+                    date: p.planned_date,
+                    time: p.planned_time,
+                }))}
+                onSaveAction={savePlan}
+                onClearAction={clearPlan}
+            />
+        </div>
+    )
+}

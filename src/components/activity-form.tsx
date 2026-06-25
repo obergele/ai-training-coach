@@ -60,6 +60,12 @@ export function ActivityForm({ activityTypes, initialData, onSubmitAction }: Act
     const defaultDate = new Date().toISOString().split('T')[0]
     const defaultTime = new Date().toTimeString().substring(0, 5)
 
+    // The zod schema transforms numeric fields (number | '' → number | undefined), so the
+    // react-hook-form input type and zodResolver output type don't line up. RHF's three-generic
+    // form doesn't propagate cleanly through shadcn's <FormField>, so we keep the form typed to the
+    // output and use empty-string placeholders for the numeric inputs. The `any` casts below are an
+    // unavoidable react-hook-form + zod transform typing limitation (see AGENTS.md any exception).
+    /* eslint-disable @typescript-eslint/no-explicit-any */
     const form = useForm<SessionFormData>({
         resolver: zodResolver(getFormSchema(activityTypes)) as any,
         defaultValues: {
@@ -73,6 +79,7 @@ export function ActivityForm({ activityTypes, initialData, onSubmitAction }: Act
             load: initialData?.load || '' as any,
         },
     })
+    /* eslint-enable @typescript-eslint/no-explicit-any */
 
     const selectedActivityId = form.watch('activity_type_id')
     const selectedActivity = activityTypes.find(a => a.id === selectedActivityId)

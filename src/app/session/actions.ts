@@ -4,7 +4,18 @@ import { createClient } from '@/utils/supabase/server'
 import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
 
-export async function updateSession(id: string, data: any) {
+type SessionInput = {
+    activity_type_id: string
+    date: string
+    time?: string
+    duration_minutes?: number
+    distance_km?: number | null
+    aerobic_te?: number | null
+    anaerobic_te?: number | null
+    load?: number
+}
+
+export async function updateSession(id: string, data: SessionInput) {
     const supabase = await createClient()
     const { data: userData } = await supabase.auth.getUser()
     if (!userData?.user) return { error: 'Not authenticated' }

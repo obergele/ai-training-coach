@@ -37,13 +37,16 @@ function CardTimer({ durationSeconds }: { durationSeconds: number }) {
     const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null)
     const dingFired = useRef(false)
 
-    // Sync with external field value changes
+    // Sync with external field value changes: intentionally re-sync timer state
+    // when the duration prop changes (synchronizing with an external value).
+    /* eslint-disable react-hooks/set-state-in-effect */
     useEffect(() => {
         if (intervalRef.current) clearInterval(intervalRef.current)
         setRunning(false)
         setRemaining(durationSeconds)
         dingFired.current = false
     }, [durationSeconds])
+    /* eslint-enable react-hooks/set-state-in-effect */
 
     // Cleanup on unmount
     useEffect(() => () => { if (intervalRef.current) clearInterval(intervalRef.current) }, [])
@@ -296,11 +299,14 @@ function ExerciseCard({ exercise: ex, index, onComplete }: ExerciseCardProps) {
     const [saved, setSaved] = useState(false)
     const accent = CARD_ACCENT_COLORS[index % CARD_ACCENT_COLORS.length]
 
-    // Reset fields when exercise changes
+    // Reset fields when exercise changes: intentionally re-sync local field state
+    // to the new exercise prop.
+    /* eslint-disable react-hooks/set-state-in-effect */
     useEffect(() => {
         setFields(makeDefaultFields(ex))
         setSaved(false)
     }, [ex.id])
+    /* eslint-enable react-hooks/set-state-in-effect */
 
     const setField = (name: keyof CardFields) => (e: React.ChangeEvent<HTMLInputElement>) =>
         setFields((prev) => ({ ...prev, [name]: e.target.value }))

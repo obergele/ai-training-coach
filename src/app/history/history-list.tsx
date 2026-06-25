@@ -32,7 +32,14 @@ interface GroupedSessions {
     }
 }
 
-export function HistoryList({ sessions, weeklyGoals = [] }: { sessions: Session[], weeklyGoals?: any[] }) {
+type WeeklyGoal = {
+    year: number
+    week: number
+    duration_target_minutes: number
+    load_target: number
+}
+
+export function HistoryList({ sessions, weeklyGoals = [] }: { sessions: Session[], weeklyGoals?: WeeklyGoal[] }) {
     const [expandedWeeks, setExpandedWeeks] = useState<Record<string, boolean>>({})
     const [isLoaded, setIsLoaded] = useState(false)
 
@@ -89,7 +96,9 @@ export function HistoryList({ sessions, weeklyGoals = [] }: { sessions: Session[
         return b.localeCompare(a)
     })
 
-    // Load from localStorage
+    // Load from localStorage on mount: intentionally initializes state from an
+    // external store (localStorage), which can't run during render due to SSR.
+    /* eslint-disable react-hooks/set-state-in-effect */
     useEffect(() => {
         const saved = localStorage.getItem('expandedWeeks')
         if (saved) {
@@ -104,6 +113,7 @@ export function HistoryList({ sessions, weeklyGoals = [] }: { sessions: Session[
         }
         setIsLoaded(true)
     }, [currentWeekKey]) // Note: removed sortedKeys from dependencies to avoid re-triggering
+    /* eslint-enable react-hooks/set-state-in-effect */
 
     useEffect(() => {
         if (isLoaded) {

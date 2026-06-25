@@ -3,6 +3,15 @@ import { redirect } from 'next/navigation'
 import { GoalsDashboard } from './goals-dashboard'
 import { getISOWeek, getISOWeekYear, subWeeks, startOfISOWeek, endOfISOWeek } from 'date-fns'
 
+type WeeklyGoal = {
+    id?: string
+    user_id: string
+    year: number
+    week: number
+    duration_target_minutes: number
+    load_target: number
+}
+
 export default async function GoalsPage() {
     const supabase = await createClient()
     const { data: { user } } = await supabase.auth.getUser()
@@ -23,7 +32,7 @@ export default async function GoalsPage() {
         .order('year', { ascending: false })
         .order('week', { ascending: false })
 
-    let goals = goalsData || []
+    let goals: WeeklyGoal[] = goalsData || []
 
     // Fetch sessions for the last 3 years to build charts and check last week's performance
     const threeYearsAgoDate = new Date(now.getFullYear() - 3, 0, 1).toISOString()
@@ -133,7 +142,7 @@ export default async function GoalsPage() {
             currentGoal = insertedGoal
         } else {
             // Handle race condition or RLS issue gracefully by returning the calculated goal temporarily to the UI
-            currentGoal = { ...newGoalObj, id: 'temp' } as any
+            currentGoal = { ...newGoalObj, id: 'temp' }
             goals = [currentGoal, ...goals]
         }
     }
@@ -156,7 +165,7 @@ export default async function GoalsPage() {
             <h1 className="text-2xl font-bold tracking-tight">Goals</h1>
             <GoalsDashboard
                 sessions={sessions}
-                currentGoal={currentGoal as any}
+                currentGoal={currentGoal!}
                 currentWeekDuration={currentWeekDuration}
                 currentWeekLoad={currentWeekLoad}
                 weightLogs={weightLogs}

@@ -3,7 +3,25 @@
 import { createClient } from '@/utils/supabase/server'
 import { revalidatePath } from 'next/cache'
 
-export async function addSession(data: any) {
+type SessionInput = {
+    activity_type_id: string
+    date: string
+    time?: string
+    duration_minutes?: number
+    distance_km?: number | null
+    aerobic_te?: number | null
+    anaerobic_te?: number | null
+    load?: number
+}
+
+type WeightLogInput = {
+    date: string
+    weight_kg: number
+    muscle_mass_kg?: number | null
+    body_fat_mass_kg?: number | null
+}
+
+export async function addSession(data: SessionInput) {
     const supabase = await createClient()
     const { data: userData } = await supabase.auth.getUser()
     if (!userData?.user) return { error: 'Not authenticated' }
@@ -27,7 +45,7 @@ export async function addSession(data: any) {
     return { success: true }
 }
 
-export async function addWeightLog(data: any) {
+export async function addWeightLog(data: WeightLogInput) {
     const supabase = await createClient()
     const { data: userData } = await supabase.auth.getUser()
     if (!userData?.user) return { error: 'Not authenticated' }
