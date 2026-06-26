@@ -1,0 +1,232 @@
+# Project Rules
+
+Last updated: 2026-06-26
+
+## Mobile UI First
+
+All UI work must be designed and implemented **mobile-first**. This means:
+
+- Design for small screens first, then scale up to larger screens using Tailwind responsive prefixes (`sm:`, `md:`, `lg:`).
+- Test all UI changes on a mobile viewport before desktop.
+- The app uses `<BottomNav>` for navigation — keep it accessible on small screens.
+- Touch targets must be at least 44×44 px.
+- Avoid horizontal overflow on mobile.
+
+---
+
+## Stack
+
+- **Build**: Next.js 16, TypeScript (strict)
+- **Frontend**: React 19, Next.js App Router (`src/app/`)
+- **UI**: Tailwind CSS 4, shadcn-ui (default style, CSS variables, `@/components/ui/`)
+- **Backend**: Supabase (auth, Postgres + RLS, `@supabase/ssr`)
+- **Hosting**: Vercel
+- **Forms**: React Hook Form + Zod
+- **Other key deps**: date-fns, recharts, lucide-react, xlsx, radix-ui
+
+Do not add new dependencies without explaining why they are needed and confirming no existing dependency covers the use case.
+
+---
+
+## Project Structure
+
+```
+src/
+├── app/
+│   ├── (auth)/                # Auth route group (login, signup)
+│   │   ├── layout.tsx
+│   │   ├── login/page.tsx
+│   │   └── signup/page.tsx
+│   ├── goals/                 # Goals tracking
+│   ├── gym/                   # Gym workout logging
+│   ├── history/               # Workout history
+│   ├── log/                   # Activity logging (default landing page)
+│   ├── session/[id]/          # Individual session detail
+│   ├── stats/                 # Statistics and charts
+│   ├── warmup/                # Warmup routines
+│   ├── api/                   # Next.js API routes
+│   ├── layout.tsx             # Root layout (fonts, BottomNav, global styles)
+│   └── page.tsx               # Root → redirects to /log
+├── components/
+│   ├── ui/                    # shadcn-ui primitives (do not edit directly)
+│   ├── activity-form.tsx      # Form for logging activities
+│   ├── bottom-nav.tsx         # Mobile bottom navigation
+│   ├── submit-button.tsx      # Form submit button with pending state
+│   └── weight-form.tsx        # Weight tracking form
+├── lib/
+│   └── utils.ts               # cn() helper via tailwind-merge/clsx
+├── middleware.ts               # Supabase session refresh middleware
+└── utils/
+    └── supabase/
+        ├── client.ts           # Browser Supabase client (createBrowserClient)
+        ├── middleware.ts       # Session update helper for Next.js middleware
+        └── server.ts           # Server-side Supabase client (createServerClient)
+supabase/
+├── migrations/                # SQL migration files (timestamped)
+docs/ai/                       # AI agent prompts, templates, run logs
+```
+
+### Naming Conventions
+
+| What | Convention | Example |
+|---|---|---|
+| Pages | `page.tsx` in route directory | `app/log/page.tsx`, `app/history/page.tsx` |
+| Feature components | kebab-case `.tsx` | `activity-form.tsx`, `bottom-nav.tsx` |
+| Server Actions | grouped in `actions.ts` | `app/log/actions.ts`, `app/gym/actions.ts` |
+| Utils / business logic | camelCase `.ts` | `utils/supabase/client.ts` |
+| Migrations | `YYYYMMDDHHMMSS_description.sql` | `20260303000000_init.sql` |
+| API routes | `route.ts` in `app/api/` | `app/api/import/route.ts` |
+
+### Import Alias
+
+Use `@/` for all imports from `src/`. Configured in `tsconfig.json`.
+
+```ts
+import { createClient } from "@/utils/supabase/client";
+import { cn } from "@/lib/utils";
+```
+
+---
+
+## General Rules
+
+- Use TypeScript strictly. No `any` unless suppressing a third-party type issue, with a comment explaining why.
+- Prefer small, focused components. A component file over ~300 lines should be split.
+- Keep business logic in Server Actions (`actions.ts`) or `src/utils/`, not inline in components.
+- Use existing components and patterns before adding new ones.
+- Do not refactor unrelated code during feature work or bug fixes.
+- All user-facing text is in **English**.
+
+---
+
+## State Management
+
+- **Auth state**: Managed by Supabase middleware (`src/middleware.ts`) and server-side clients. Use `createServerClient` from `@supabase/ssr` in Server Components and Server Actions to verify auth.
+- **Server state / mutations**: Use Next.js **Server Actions** (files named `actions.ts` with `"use server"` directive). Prefer Server Actions over API routes for form submissions and mutations.
+- **Form state**: React Hook Form + Zod validation.
+- **Local component state**: `useState` / `useReducer` for UI-only state.
+- Do not add global state libraries (Zustand, Redux, TanStack React Query). Next.js Server Components + Server Actions handle most data-fetching needs.
+
+---
+
+## Routing
+
+Next.js App Router (`src/app/`). File-system based routing.
+
+- **Auth-protected routes**: Auth is checked server-side via middleware (`src/middleware.ts`) and/or inside Server Components using `createServerClient`. Unauthenticated users are redirected to `/login`.
+- **Public routes**: `(auth)` route group for login/signup.
+- **Dynamic routes**: Use `[param]` directory naming (e.g., `session/[id]/`).
+- **Route groups**: Use `(groupName)` for layout isolation without affecting the URL.
+
+### Routes
+
+| Path | Purpose |
+|---|---|
+| `/log` | Log a workout session (default landing page) |
+| `/gym` | Gym workout logging |
+| `/warmup` | Warmup routines |
+| `/history` | Workout history list |
+| `/session/[id]` | Individual session detail and management |
+| `/goals` | Goals dashboard |
+| `/stats` | Statistics and charts |
+| `/login` | Login |
+| `/signup` | Sign up |
+
+---
+
+## Supabase Rules
+
+### Client
+
+- **Browser client**: `src/utils/supabase/client.ts` using `createBrowserClient` from `@supabase/ssr` — for Client Components.
+- **Server client**: `src/utils/supabase/server.ts` using `createServerClient` from `@supabase/ssr` — for Server Components, Server Actions, and API routes.
+- **Middleware client**: `src/utils/supabase/middleware.ts` — for session refresh in Next.js middleware.
+- **Never use or expose the service role key in frontend or Server Action code.**
+- Environment variables use `NEXT_PUBLIC_` prefix (not `VITE_`).
+
+### Row-Level Security (RLS)
+
+All tables have RLS enabled. The app has a single user role — all RLS policies are ownership-based:
+
+- **Ownership-based access**: Users can only read/write their own rows.
+- Policies follow the pattern: `USING (auth.uid() = user_id)` / `WITH CHECK (auth.uid() = user_id)`.
+
+When modifying the schema:
+
+1. **Always create a new migration file** in `supabase/migrations/` with a descriptive name.
+2. **Add RLS policies** to any new table. Never create a table without RLS.
+3. **Document the RLS policy intent** in a SQL comment at the top of the migration.
+4. **Test the migration** locally before committing.
+
+### Database Writes
+
+All database writes must:
+- Be done in Server Actions when possible (not client-side).
+- Include error handling (check for `error` in the Supabase response).
+- Use the correct server or browser client depending on context.
+
+---
+
+## Error Handling
+
+- **User-facing errors**: Show specific, actionable messages in English. Use toast notifications where appropriate.
+- **Server Action errors**: Return structured error objects from Server Actions. Handle them in the calling component.
+- **Database errors**: Always check `{ data, error }` from Supabase. Never ignore the `error` field.
+- **Console logging**: Use `console.error()` for unexpected errors. Do not log sensitive data (tokens, passwords, PII).
+
+---
+
+## Security Rules
+
+### Sensitive Data
+
+The following data is sensitive and must never be logged, exposed in error messages, or sent to client-side analytics:
+
+- User email addresses (PII)
+- Supabase access tokens and session data
+- Service role keys, API keys
+
+### Input Handling
+
+- **User input in database queries**: Always use Supabase's parameterized query builder (`.eq()`, `.insert()`, etc.). Never use string interpolation for query values.
+- **Zod validation**: Use Zod schemas for all form inputs before submitting to the database.
+
+### Auth
+
+- Auth is enforced by Next.js middleware (`src/middleware.ts`), which refreshes sessions on every request.
+- Server Components and Server Actions must use `createServerClient` to verify the user is authenticated before accessing data.
+
+---
+
+## Testing Rules
+
+- **No test runner is currently configured.** If adding tests, use Vitest with jsdom and `@testing-library/react`.
+- **Business logic should have unit tests** once a test runner is in place.
+- **Test location**: Place test files next to the source file. Use `*.test.ts(x)` extension.
+- Run tests with: `npm run test` (not yet configured in `package.json`).
+
+---
+
+## Environment Variables
+
+Required variables (set in `.env.local`, never commit this file):
+
+| Variable | Purpose |
+|---|---|
+| `NEXT_PUBLIC_SUPABASE_URL` | Supabase project URL |
+| `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Supabase anon/public key |
+
+Variables prefixed with `NEXT_PUBLIC_` are exposed to the browser. Never put secret keys in `NEXT_PUBLIC_`-prefixed variables.
+
+---
+
+## Definition of Done
+
+A task is complete only when:
+
+- Lint passes (`npm run lint`).
+- Build passes (`npm run build`).
+- Tests pass (`npm run test`) if a test runner is configured.
+- The implementation matches the feature spec or bug report.
+- UI is verified on a mobile viewport first.
+- Reviewer (human or AI reviewer agent) has checked the final diff.

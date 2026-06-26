@@ -9,7 +9,21 @@ import { Progress } from "@/components/ui/progress"
 import { AlertCircle } from 'lucide-react'
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 
-export function GoalsDashboard({ sessions, currentGoal, currentWeekDuration, currentWeekLoad, weightLogs, hasSickDayThisWeek }: any) {
+type GoalSession = { date: string; duration_minutes?: number | null }
+type WeightLog = { date: string; weight_kg: number | string }
+type WeeklyGoal = { duration_target_minutes: number; load_target: number }
+type WeightPoint = { timestamp: number; target: number; weight?: number; projection?: number }
+
+interface GoalsDashboardProps {
+    sessions: GoalSession[]
+    currentGoal: WeeklyGoal
+    currentWeekDuration: number
+    currentWeekLoad: number
+    weightLogs: WeightLog[]
+    hasSickDayThisWeek: boolean
+}
+
+export function GoalsDashboard({ sessions, currentGoal, currentWeekDuration, currentWeekLoad, weightLogs, hasSickDayThisWeek }: GoalsDashboardProps) {
 
     const cumulativeData = useMemo(() => {
         // Determine the current calendar year and the 3 preceding ones
@@ -21,7 +35,7 @@ export function GoalsDashboard({ sessions, currentGoal, currentWeekDuration, cur
         const dailyMatrix: Record<string, number>[] = Array.from({ length: 367 }, () => ({}))
 
         // Populate daily duration increments
-        sessions.forEach((s: any) => {
+        sessions.forEach((s) => {
             const d = parseISO(s.date)
             const y = d.getFullYear()
             if (yearsAllowed.includes(y)) {
@@ -42,7 +56,7 @@ export function GoalsDashboard({ sessions, currentGoal, currentWeekDuration, cur
         const currentYearDOY = getDayOfYear(new Date())
 
         for (let i = 1; i <= 366; i++) {
-            const dataPoint: Record<string, any> = { dayOfYear: i }
+            const dataPoint: Record<string, number> = { dayOfYear: i }
 
             yearsAllowed.forEach(y => {
                 const yStr = y.toString()
@@ -70,7 +84,7 @@ export function GoalsDashboard({ sessions, currentGoal, currentWeekDuration, cur
     const weightChartData = useMemo(() => {
         if (!weightLogs || weightLogs.length === 0) return []
 
-        return weightLogs.map((log: any) => ({
+        return weightLogs.map((log) => ({
             timestamp: new Date(log.date).getTime(),
             weight: Number(log.weight_kg),
             target: 95.0
@@ -81,7 +95,7 @@ export function GoalsDashboard({ sessions, currentGoal, currentWeekDuration, cur
         if (weightChartData.length === 0) return []
 
         // clone the array to mutate
-        const merged: any[] = weightChartData.map((d: any) => ({ ...d }))
+        const merged: WeightPoint[] = weightChartData.map((d) => ({ ...d }))
 
         if (merged.length < 2) return merged
 
@@ -89,7 +103,7 @@ export function GoalsDashboard({ sessions, currentGoal, currentWeekDuration, cur
         let latestObj = merged[0]
 
         for (const log of merged) {
-            if (log.weight > maxWeightObj.weight) {
+            if (log.weight! > maxWeightObj.weight!) {
                 maxWeightObj = log
             }
             if (log.timestamp > latestObj.timestamp) {
@@ -100,18 +114,18 @@ export function GoalsDashboard({ sessions, currentGoal, currentWeekDuration, cur
         // If the latest weight is strictly less than the highest (visible) weight
         // AND the latest weight happened after the highest weight
         // AND the latest weight isn't already below the target
-        if (latestObj.weight < maxWeightObj.weight && latestObj.timestamp > maxWeightObj.timestamp && latestObj.weight > 95.0) {
+        if (latestObj.weight! < maxWeightObj.weight! && latestObj.timestamp > maxWeightObj.timestamp && latestObj.weight! > 95.0) {
             const timeDiffDays = (latestObj.timestamp - maxWeightObj.timestamp) / (1000 * 60 * 60 * 24)
-            const dailyLoss = (maxWeightObj.weight - latestObj.weight) / timeDiffDays
+            const dailyLoss = (maxWeightObj.weight! - latestObj.weight!) / timeDiffDays
 
             // Project 6 months (approx 182.5 days) forward
-            let projectedWeight = latestObj.weight - (dailyLoss * 182.5)
+            let projectedWeight = latestObj.weight! - (dailyLoss * 182.5)
             let projectedTimestamp = latestObj.timestamp + (182.5 * 24 * 60 * 60 * 1000)
 
             // Clamp the projection so it stops exactly when it reaches the 95.0kg target
             if (projectedWeight < 95.0) {
                 // Calculate the exact number of days it takes to reach 95.0kg
-                const weightToLose = latestObj.weight - 95.0
+                const weightToLose = latestObj.weight! - 95.0
                 const daysToTarget = weightToLose / dailyLoss
 
                 projectedWeight = 95.0
@@ -119,8 +133,8 @@ export function GoalsDashboard({ sessions, currentGoal, currentWeekDuration, cur
             }
 
             // Add the projection anchors to the existing data points
-            maxWeightObj.projection = maxWeightObj.weight
-            latestObj.projection = latestObj.weight
+            maxWeightObj.projection = maxWeightObj.weight!
+            latestObj.projection = latestObj.weight!
 
             // Push the future data point where it hits the target (or 6 months max)
             merged.push({
@@ -130,7 +144,7 @@ export function GoalsDashboard({ sessions, currentGoal, currentWeekDuration, cur
             })
         }
 
-        return merged.sort((a: any, b: any) => a.timestamp - b.timestamp)
+        return merged.sort((a, b) => a.timestamp - b.timestamp)
     }, [weightChartData])
 
     // Generate Month Ticks (1st of each month) for the continuous XAxis

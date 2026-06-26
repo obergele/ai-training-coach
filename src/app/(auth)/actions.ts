@@ -4,7 +4,10 @@ import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
 import { createClient } from '@/utils/supabase/server'
 
-export async function seedActivities(supabase: any, userId: string) {
+type SupabaseClient = Awaited<ReturnType<typeof createClient>>
+type AuthState = { error?: string } | null
+
+export async function seedActivities(supabase: SupabaseClient, userId: string) {
     // Check if user already has activities
     const { data: existing } = await supabase
         .from('activity_types')
@@ -26,7 +29,7 @@ export async function seedActivities(supabase: any, userId: string) {
     }
 }
 
-export async function login(prevState: any, formData: FormData) {
+export async function login(prevState: AuthState, formData: FormData) {
     const supabase = await createClient()
 
     // type-casting here for convenience
@@ -50,7 +53,7 @@ export async function login(prevState: any, formData: FormData) {
     redirect('/log')
 }
 
-export async function signup(prevState: any, formData: FormData) {
+export async function signup(prevState: AuthState, formData: FormData) {
     const supabase = await createClient()
 
     const data = {

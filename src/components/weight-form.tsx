@@ -34,7 +34,14 @@ const formSchema = z.object({
 
 type WeightFormValues = z.infer<typeof formSchema>
 
-export function WeightForm({ onSubmitAction, defaultValues }: { onSubmitAction: (data: any) => Promise<{ error?: string, success?: boolean }>, defaultValues?: any }) {
+type WeightLogInput = {
+    date: string
+    weight_kg: number
+    muscle_mass_kg?: number | null
+    body_fat_mass_kg?: number | null
+}
+
+export function WeightForm({ onSubmitAction, defaultValues }: { onSubmitAction: (data: WeightLogInput) => Promise<{ error?: string, success?: boolean }>, defaultValues?: Partial<WeightLogInput> }) {
     const [isSubmitting, setIsSubmitting] = useState(false)
     const [submitError, setSubmitError] = useState<string | null>(null)
     const [submitSuccess, setSubmitSuccess] = useState(false)

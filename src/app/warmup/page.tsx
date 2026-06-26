@@ -233,8 +233,10 @@ function SidePlankTimer({
   const onDoneRef = useRef(onDone)
   useEffect(() => { onDoneRef.current = onDone }, [onDone])
 
-  // runPhase lives in a ref so setTimeout callbacks always see the latest version
+  // runPhase lives in a ref so setTimeout callbacks always see the latest version.
+  // Intentionally reassigned during render to capture the latest closure.
   const runPhaseRef = useRef<(p: Phase, dur: number) => void>(undefined)
+  /* eslint-disable-next-line react-hooks/refs */
   runPhaseRef.current = (p: Phase, dur: number) => {
     if (intervalRef.current) {
       clearInterval(intervalRef.current)
@@ -519,7 +521,9 @@ export default function WarmupPage() {
   const doneCount = Object.values(checked).filter(Boolean).length
   const progressPct = Math.round((doneCount / TOTAL) * 100)
 
-  // Auto-open the next section when the current one is fully done
+  // Auto-open the next section when the current one is fully done: intentionally
+  // derives collapsed state from the latest `checked` state.
+  /* eslint-disable react-hooks/set-state-in-effect */
   useEffect(() => {
     for (let i = 0; i < SECTIONS.length - 1; i++) {
       const section = SECTIONS[i]
@@ -534,6 +538,7 @@ export default function WarmupPage() {
       }
     }
   }, [checked])
+  /* eslint-enable react-hooks/set-state-in-effect */
 
   const resetAll = () => {
     setChecked({})

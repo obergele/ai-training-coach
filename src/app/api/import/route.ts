@@ -37,7 +37,7 @@ export async function GET() {
         const sessionsToInsert = []
         const unknownTypes = new Set<string>()
 
-        for (const row of data as any[]) {
+        for (const row of data as Record<string, string>[]) {
             const rawActivity = row['Activity Type']
             const rawDate = row['Date']
             const rawDistance = row['Distance']
@@ -57,12 +57,12 @@ export async function GET() {
             else if (lowerActivity === 'strength training') mappedName = 'Gym'
 
             // Find or create the activity type
-            let activityType = types.find(t => t.name.toLowerCase() === mappedName.toLowerCase())
+            const activityType = types.find(t => t.name.toLowerCase() === mappedName.toLowerCase())
             if (!activityType) {
                 // If it's still not found after our manual mapping, we ignore it per user request
                 continue
             }
-            let typeId = activityType.id
+            const typeId = activityType.id
 
             // Parse Date and Time of Day
             const [dateStr, timeStr] = String(rawDate).split(' ')
@@ -139,7 +139,7 @@ export async function GET() {
             }
 
             // Parse Anaerobic TE (defaults to 0 for Excel imports since it's missing)
-            let anaerobic_te = 0
+            const anaerobic_te = 0
 
             // Accurate Load Calculation trained on user data points
             const dur = duration_minutes
@@ -149,7 +149,7 @@ export async function GET() {
             // The previous polynomial overfit and produced negative numbers for long steady-state workouts (e.g. 2+ hrs Tennis).
             // This new exponential model is mathematically strictly positive and accurately mimics 
             // the actual physiology of EPOC accumulation (Load = Duration * weight^Intensity).
-            let loadRaw = dur * 0.0889 * Math.exp(0.7902 * ae + 0.0045 * an)
+            const loadRaw = dur * 0.0889 * Math.exp(0.7902 * ae + 0.0045 * an)
 
             let load = Math.max(0, Math.round(loadRaw))
             if (isNaN(load)) load = 0
@@ -185,7 +185,8 @@ export async function GET() {
             message: `Successfully imported ${sessionsToInsert.length} activities!`
         })
 
-    } catch (e: any) {
-        return NextResponse.json({ error: e.message, stack: e.stack }, { status: 500 })
+    } catch (e) {
+        const error = e instanceof Error ? e : new Error(String(e))
+        return NextResponse.json({ error: error.message, stack: error.stack }, { status: 500 })
     }
 }
