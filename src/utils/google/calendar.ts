@@ -54,7 +54,9 @@ export async function fetchBusyIntervals(
     })
 
     if (!response.ok) {
-        throw new Error(`Failed to fetch Google Calendar events (status ${response.status}).`)
+        const body = await response.json().catch(() => null)
+        const detail = body?.error?.message ?? body?.error ?? `status ${response.status}`
+        throw new Error(`Failed to fetch Google Calendar events: ${detail}`)
     }
 
     const data = await response.json()
