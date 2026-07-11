@@ -1,6 +1,6 @@
 'use client'
 
-import { useMemo, useState, useTransition } from 'react'
+import { useEffect, useMemo, useState, useTransition } from 'react'
 import { addDays, format, startOfDay } from 'date-fns'
 import { Trash2, CalendarDays } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -21,7 +21,11 @@ import {
     type EffortRequest,
     type HistorySession,
     type PlannedSlot,
+    type Timeframe,
 } from '@/utils/planner/schedule'
+import type { ActionResult } from './action-types'
+import { GoogleCalendarCard } from './google-calendar-card'
+import { PushToGoogleButton } from './push-to-google-button'
 
 type ActivityType = { id: string; name: string }
 
@@ -29,8 +33,18 @@ interface WeeklyPlannerProps {
     activityTypes: ActivityType[]
     history: HistorySession[]
     existingPlan: PlannedSlot[]
-    onSaveAction: (slots: PlannedSlot[]) => Promise<{ error?: string; success?: boolean }>
-    onClearAction: () => Promise<{ error?: string; success?: boolean }>
+    onSaveAction: (slots: PlannedSlot[]) => Promise<ActionResult>
+    onClearAction: () => Promise<ActionResult>
+    googleConnected: boolean
+    timeframe: Timeframe
+    onSaveTimeframeAction: (timeframe: Timeframe) => Promise<ActionResult>
+    onPushToGoogleAction: (
+        slots: PlannedSlot[],
+    ) => Promise<ActionResult & { pushedCount?: number; skippedCount?: number }>
+    onScheduleWithGoogleAction?: (
+        efforts: EffortRequest[],
+    ) => Promise<ActionResult & { slots?: PlannedSlot[] }>
+    onDisconnectGoogleAction?: () => Promise<ActionResult>
 }
 
 export function WeeklyPlanner({
@@ -39,6 +53,12 @@ export function WeeklyPlanner({
     existingPlan,
     onSaveAction,
     onClearAction,
+    googleConnected,
+    timeframe,
+    onSaveTimeframeAction,
+    onPushToGoogleAction,
+    onScheduleWithGoogleAction,
+    onDisconnectGoogleAction,
 }: WeeklyPlannerProps) {
     const [efforts, setEfforts] = useState<EffortRequest[]>([])
     const [activityId, setActivityId] = useState('')
@@ -46,6 +66,13 @@ export function WeeklyPlanner({
     const [schedule, setSchedule] = useState<PlannedSlot[]>(existingPlan)
     const [error, setError] = useState<string | null>(null)
     const [isPending, startTransition] = useTransition()
+
+    // The server has no timezone of its own; let it know ours via a cookie so
+    // Google Calendar-aware scheduling reasons about the right local day/clock.
+    useEffect(() => {
+        const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone
+        document.cookie = `tz=${encodeURIComponent(timeZone)}; path=/; max-age=31536000; samesite=lax`
+    }, [])
 
     const nameById = useMemo(() => {
         const map = new Map<string, string>()
@@ -91,6 +118,19 @@ export function WeeklyPlanner({
             setError(result.error)
             return
         }
+
+        if (googleConnected && onScheduleWithGoogleAction) {
+            startTransition(async () => {
+                const res = await onScheduleWithGoogleAction(efforts)
+                if (res?.error) {
+                    setError(res.error)
+                    return
+                }
+                if (res?.slots) setSchedule(res.slots)
+            })
+            return
+        }
+
         const slots = buildWeeklySchedule(efforts, history, startOfDay(new Date()))
         setSchedule(slots)
         startTransition(async () => {
@@ -123,6 +163,13 @@ export function WeeklyPlanner({
 
     return (
         <div className="space-y-6">
+            <GoogleCalendarCard
+                googleConnected={googleConnected}
+                timeframe={timeframe}
+                onSaveTimeframeAction={onSaveTimeframeAction}
+                onDisconnectGoogleAction={onDisconnectGoogleAction}
+            />
+
             {/* Effort builder */}
             <Card>
                 <CardHeader>
@@ -261,10 +308,14 @@ export function WeeklyPlanner({
                                                 className="flex items-center justify-between text-sm"
                                             >
                                                 <span>{nameById.get(slot.activityTypeId) ?? 'Unknown'}</span>
-                                                {slot.time && (
-                                                    <span className="text-muted-foreground">
-                                                        {slot.time.slice(0, 5)}
-                                                    </span>
+                                                {slot.unplaceable ? (
+                                                    <span className="text-destructive">No free slot</span>
+                                                ) : (
+                                                    slot.time && (
+                                                        <span className="text-muted-foreground">
+                                                            {slot.time.slice(0, 5)}
+                                                        </span>
+                                                    )
                                                 )}
                                             </li>
                                         ))}
@@ -281,6 +332,10 @@ export function WeeklyPlanner({
                             No plan yet. Add efforts above and tap Schedule.
                         </CardContent>
                     </Card>
+                )}
+
+                {googleConnected && hasSchedule && (
+                    <PushToGoogleButton schedule={schedule} onPushToGoogleAction={onPushToGoogleAction} />
                 )}
             </div>
         </div>

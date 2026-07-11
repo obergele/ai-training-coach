@@ -1,7 +1,8 @@
 import { createClient } from '@/utils/supabase/server'
 import { redirect } from 'next/navigation'
 import { WeeklyPlanner } from './weekly-planner'
-import { savePlan, clearPlan } from './actions'
+import { savePlan, clearPlan, saveTimeframe } from './actions'
+import { scheduleWithGoogle, pushPlanToGoogle, disconnectGoogle } from './google-actions'
 
 export default async function PlanPage() {
     const supabase = await createClient()
@@ -39,6 +40,18 @@ export default async function PlanPage() {
         .gte('planned_date', todayStr)
         .order('planned_date')
 
+    const { data: credentials } = await supabase
+        .from('google_calendar_credentials')
+        .select('user_id')
+        .eq('user_id', userId)
+        .maybeSingle()
+
+    const { data: settings } = await supabase
+        .from('planner_settings')
+        .select('timeframe_start, timeframe_end')
+        .eq('user_id', userId)
+        .maybeSingle()
+
     return (
         <div className="p-4 max-w-lg mx-auto pb-24 space-y-6">
             <h1 className="text-2xl font-bold tracking-tight">Weekly Planner</h1>
@@ -52,6 +65,15 @@ export default async function PlanPage() {
                 }))}
                 onSaveAction={savePlan}
                 onClearAction={clearPlan}
+                googleConnected={Boolean(credentials)}
+                timeframe={{
+                    startTime: (settings?.timeframe_start ?? '09:00:00').slice(0, 5),
+                    endTime: (settings?.timeframe_end ?? '22:00:00').slice(0, 5),
+                }}
+                onSaveTimeframeAction={saveTimeframe}
+                onPushToGoogleAction={pushPlanToGoogle}
+                onScheduleWithGoogleAction={scheduleWithGoogle}
+                onDisconnectGoogleAction={disconnectGoogle}
             />
         </div>
     )
