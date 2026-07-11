@@ -43,6 +43,7 @@ interface WeeklyPlannerProps {
     ) => Promise<ActionResult & { pushedCount?: number; skippedCount?: number }>
     onScheduleWithGoogleAction?: (
         efforts: EffortRequest[],
+        start: 'today' | 'tomorrow',
     ) => Promise<ActionResult & { slots?: PlannedSlot[] }>
     onDisconnectGoogleAction?: () => Promise<ActionResult>
 }
@@ -63,9 +64,14 @@ export function WeeklyPlanner({
     const [efforts, setEfforts] = useState<EffortRequest[]>([])
     const [activityId, setActivityId] = useState('')
     const [count, setCount] = useState(1)
+    const [start, setStart] = useState<'today' | 'tomorrow'>('today')
     const [schedule, setSchedule] = useState<PlannedSlot[]>(existingPlan)
     const [error, setError] = useState<string | null>(null)
     const [isPending, startTransition] = useTransition()
+
+    // The chosen first day of the plan (today or tomorrow), used both to build
+    // the schedule and to frame the 7-day display window.
+    const weekStart = start === 'tomorrow' ? addDays(startOfDay(new Date()), 1) : startOfDay(new Date())
 
     // The server has no timezone of its own; let it know ours via a cookie so
     // Google Calendar-aware scheduling reasons about the right local day/clock.
@@ -121,7 +127,7 @@ export function WeeklyPlanner({
 
         if (googleConnected && onScheduleWithGoogleAction) {
             startTransition(async () => {
-                const res = await onScheduleWithGoogleAction(efforts)
+                const res = await onScheduleWithGoogleAction(efforts, start)
                 if (res?.error) {
                     setError(res.error)
                     return
@@ -131,7 +137,7 @@ export function WeeklyPlanner({
             return
         }
 
-        const slots = buildWeeklySchedule(efforts, history, startOfDay(new Date()))
+        const slots = buildWeeklySchedule(efforts, history, weekStart)
         setSchedule(slots)
         startTransition(async () => {
             const res = await onSaveAction(slots)
@@ -149,7 +155,6 @@ export function WeeklyPlanner({
         })
     }
 
-    const weekStart = startOfDay(new Date())
     const days = Array.from({ length: 7 }, (_, offset) => {
         const date = addDays(weekStart, offset)
         const dateStr = format(date, 'yyyy-MM-dd')
@@ -263,6 +268,30 @@ export function WeeklyPlanner({
                     </p>
 
                     {error && <p className="text-sm font-medium text-destructive">{error}</p>}
+
+                    <div className="space-y-1.5">
+                        <Label>Start the plan</Label>
+                        <div className="grid grid-cols-2 gap-2">
+                            <Button
+                                type="button"
+                                variant={start === 'today' ? 'default' : 'outline'}
+                                aria-pressed={start === 'today'}
+                                className="h-11"
+                                onClick={() => setStart('today')}
+                            >
+                                Today
+                            </Button>
+                            <Button
+                                type="button"
+                                variant={start === 'tomorrow' ? 'default' : 'outline'}
+                                aria-pressed={start === 'tomorrow'}
+                                className="h-11"
+                                onClick={() => setStart('tomorrow')}
+                            >
+                                Tomorrow
+                            </Button>
+                        </div>
+                    </div>
 
                     <Button
                         type="button"

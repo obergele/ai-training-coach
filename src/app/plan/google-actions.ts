@@ -89,16 +89,17 @@ function toNaiveLocal(interval: BusyInterval, timeZone: string): BusyInterval {
     }
 }
 
-/** Fetches the next 7 days of Google Calendar busy intervals, in the naive local frame. */
+/** Fetches Google Calendar busy intervals in `[rangeStart, rangeEnd)`, in the naive local frame. */
 async function fetchNaiveBusyIntervals(
     accessToken: string,
-    weekStart: Date,
+    rangeStart: Date,
+    rangeEnd: Date,
     timeZone: string,
 ): Promise<BusyInterval[]> {
     const googleBusy = await fetchBusyIntervals(
         accessToken,
-        fromZonedTime(weekStart, timeZone).toISOString(),
-        fromZonedTime(addDays(weekStart, 7), timeZone).toISOString(),
+        fromZonedTime(rangeStart, timeZone).toISOString(),
+        fromZonedTime(rangeEnd, timeZone).toISOString(),
     )
     return googleBusy.map(interval => toNaiveLocal(interval, timeZone))
 }
@@ -125,7 +126,10 @@ export async function disconnectGoogle() {
  * calendar for the next 7 days, avoids all timed (non-all-day) conflicts, and
  * saves the resulting plan.
  */
-export async function scheduleWithGoogle(efforts: EffortRequest[]) {
+export async function scheduleWithGoogle(
+    efforts: EffortRequest[],
+    start: 'today' | 'tomorrow' = 'today',
+) {
     const timeZone = await getUserTimeZone()
     const supabase = await createClient()
     const { data: userData } = await supabase.auth.getUser()
@@ -164,12 +168,19 @@ export async function scheduleWithGoogle(efforts: EffortRequest[]) {
     const sessionDurationMinutes = settings?.session_duration_minutes ?? DEFAULT_SESSION_DURATION_MINUTES
 
     // All scheduling math happens in the user's local calendar day/clock, not
-    // the server's. `weekStart` is "today" as seen in the user's timezone.
-    const weekStart = startOfDay(toZonedTime(new Date(), timeZone))
+    // the server's. `weekStart` is "today" (or "tomorrow", per the user's
+    // choice) as seen in the user's timezone.
+    const baseDay = startOfDay(toZonedTime(new Date(), timeZone))
+    const weekStart = start === 'tomorrow' ? addDays(baseDay, 1) : baseDay
 
     let busyIntervals: BusyInterval[]
     try {
-        busyIntervals = await fetchNaiveBusyIntervals(accessToken, weekStart, timeZone)
+        busyIntervals = await fetchNaiveBusyIntervals(
+            accessToken,
+            weekStart,
+            addDays(weekStart, 7),
+            timeZone,
+        )
     } catch (err) {
         console.error('Google Calendar fetch error:', err instanceof Error ? err.message : err)
         return { error: 'Failed to read Google Calendar events.' }
@@ -179,7 +190,7 @@ export async function scheduleWithGoogle(efforts: EffortRequest[]) {
     sixMonthsAgo.setMonth(sixMonthsAgo.getMonth() - 6)
     const { data: history, error: historyError } = await supabase
         .from('sessions')
-        .select('activity_type_id, date, time')
+        .select('activity_type_id, date, time, duration_minutes, load')
         .eq('user_id', userId)
         .gte('date', sixMonthsAgo.toISOString().split('T')[0])
 
@@ -239,7 +250,7 @@ export async function pushPlanToGoogle(slots: PlannedSlot[]) {
 
     const { data: rows, error: rowsError } = await supabase
         .from('planned_sessions')
-        .select('id, activity_type_id, planned_date, planned_time, google_event_id')
+        .select('id, activity_type_id, planned_date, planned_time, duration_minutes, google_event_id')
         .eq('user_id', userId)
         .gte('planned_date', todayStr)
         .order('planned_date')
@@ -268,11 +279,17 @@ export async function pushPlanToGoogle(slots: PlannedSlot[]) {
 
     if (settingsError) return { error: settingsError.message }
 
-    const durationMinutes = settings?.session_duration_minutes ?? DEFAULT_SESSION_DURATION_MINUTES
+    const defaultDuration = settings?.session_duration_minutes ?? DEFAULT_SESSION_DURATION_MINUTES
+
+    // Verify against the calendar over the plan's own date span (which may start
+    // tomorrow), not a fixed 7-day window from today.
+    const plannedDates = rows.map(row => row.planned_date as string).sort()
+    const rangeStart = parseISO(plannedDates[0])
+    const rangeEnd = addDays(parseISO(plannedDates[plannedDates.length - 1]), 1)
 
     let freshBusy: BusyInterval[]
     try {
-        freshBusy = await fetchNaiveBusyIntervals(accessToken, weekStart, timeZone)
+        freshBusy = await fetchNaiveBusyIntervals(accessToken, rangeStart, rangeEnd, timeZone)
     } catch (err) {
         console.error('Google Calendar fetch error:', err instanceof Error ? err.message : err)
         return { error: 'Failed to verify Google Calendar events before adding your plan.' }
@@ -288,8 +305,9 @@ export async function pushPlanToGoogle(slots: PlannedSlot[]) {
             continue
         }
 
+        const rowDuration = (row.duration_minutes as number | null) ?? defaultDuration
         const naiveStart = `${row.planned_date}T${row.planned_time}`
-        const naiveEnd = format(addMinutes(parseISO(naiveStart), durationMinutes), "yyyy-MM-dd'T'HH:mm:ss")
+        const naiveEnd = format(addMinutes(parseISO(naiveStart), rowDuration), "yyyy-MM-dd'T'HH:mm:ss")
         const candidateStart = parseISO(naiveStart)
         const candidateEnd = parseISO(naiveEnd)
 
