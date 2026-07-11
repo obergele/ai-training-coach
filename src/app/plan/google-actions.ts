@@ -170,7 +170,8 @@ export async function scheduleWithGoogle(efforts: EffortRequest[]) {
     let busyIntervals: BusyInterval[]
     try {
         busyIntervals = await fetchNaiveBusyIntervals(accessToken, weekStart, timeZone)
-    } catch {
+    } catch (err) {
+        console.error('Google Calendar fetch error:', err instanceof Error ? err.message : err)
         return { error: 'Failed to read Google Calendar events.' }
     }
 
@@ -272,7 +273,8 @@ export async function pushPlanToGoogle(slots: PlannedSlot[]) {
     let freshBusy: BusyInterval[]
     try {
         freshBusy = await fetchNaiveBusyIntervals(accessToken, weekStart, timeZone)
-    } catch {
+    } catch (err) {
+        console.error('Google Calendar fetch error:', err instanceof Error ? err.message : err)
         return { error: 'Failed to verify Google Calendar events before adding your plan.' }
     }
 
