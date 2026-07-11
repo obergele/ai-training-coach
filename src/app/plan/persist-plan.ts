@@ -54,6 +54,7 @@ export async function persistPlanRows(
         activity_type_id: slot.activityTypeId,
         planned_date: slot.date,
         planned_time: slot.time,
+        duration_minutes: slot.durationMinutes ?? null,
     }))
 
     const { error: insertError } = await supabase.from('planned_sessions').insert(rows)

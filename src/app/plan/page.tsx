@@ -26,7 +26,7 @@ export default async function PlanPage() {
 
     const { data: history } = await supabase
         .from('sessions')
-        .select('activity_type_id, date, time')
+        .select('activity_type_id, date, time, duration_minutes, load')
         .eq('user_id', userId)
         .gte('date', sixMonthsAgo.toISOString().split('T')[0])
         .order('date', { ascending: false })
