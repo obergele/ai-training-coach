@@ -47,6 +47,35 @@ describe('buildWeeklySchedule', () => {
         expect(days.size).toBe(3)
     })
 
+    it('spreads different activities across empty days before doubling up (no history)', () => {
+        const requests: EffortRequest[] = [
+            { activityTypeId: 'run', count: 2 },
+            { activityTypeId: 'tennis', count: 1 },
+        ]
+        const slots = buildWeeklySchedule(requests, [], weekStart)
+        // Three sessions, seven empty days: every session should be on its own day.
+        expect(new Set(slots.map(s => s.date)).size).toBe(3)
+    })
+
+    it('prefers an empty day over another activity\'s preferred weekday', () => {
+        // Both activities were historically performed on the same weekday as
+        // weekStart. The first takes that day; the second must move to an empty
+        // day rather than stack onto the shared favorite.
+        const sameWeekday = getDay(weekStart)
+        const history: HistorySession[] = ['run', 'gym'].flatMap(id => [
+            { activity_type_id: id, date: fmt(subDays(weekStart, 7)), time: '07:00' },
+            { activity_type_id: id, date: fmt(subDays(weekStart, 14)), time: '07:00' },
+        ])
+        const requests: EffortRequest[] = [
+            { activityTypeId: 'run', count: 1 },
+            { activityTypeId: 'gym', count: 1 },
+        ]
+        const slots = buildWeeklySchedule(requests, history, weekStart)
+        expect(new Set(slots.map(s => s.date)).size).toBe(2)
+        // One of them still lands on the shared preferred weekday.
+        expect(slots.some(s => getDay(parseISO(s.date)) === sameWeekday)).toBe(true)
+    })
+
     it('never schedules the same activity twice on the same day', () => {
         const requests: EffortRequest[] = [{ activityTypeId: 'run', count: 7 }]
         const slots = buildWeeklySchedule(requests, [], weekStart)
@@ -279,6 +308,22 @@ describe('buildWeeklySchedule with calendar constraints', () => {
         expect(slots.every(s => s.date === fmt(weekStart))).toBe(true)
         const times = slots.map(s => s.time).sort()
         expect(times).toEqual(['09:00', '10:00'])
+    })
+
+    it('spreads different activities onto empty days when the calendar leaves them free', () => {
+        const requests: EffortRequest[] = [
+            { activityTypeId: 'run', count: 1 },
+            { activityTypeId: 'gym', count: 1 },
+        ]
+        const slots = buildWeeklySchedule(requests, [], weekStart, {
+            timeframe,
+            sessionDurationMinutes: 60,
+            busyIntervals: [],
+        })
+        expect(slots).toHaveLength(2)
+        expect(slots.every(s => !s.unplaceable)).toBe(true)
+        // Two free activities, seven empty days: they must not share a day.
+        expect(new Set(slots.map(s => s.date)).size).toBe(2)
     })
 
     it('remains backward compatible: omitting calendarOptions keeps history-based/null time behavior', () => {
