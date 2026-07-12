@@ -223,7 +223,9 @@ export function findFreeStart(
  * efforts. Each activity is biased toward the weekday it was historically
  * performed on and placed at (or nearest to) its most common historical time.
  * The same activity is never scheduled twice on one day; different activities
- * may share a day. Activities are classified heavy/light from their historical
+ * are spread across empty days before any day is reused (an empty day outranks
+ * even a preferred weekday), and only share a day once every day already holds a
+ * session or no emptier day has a free slot. Activities are classified heavy/light from their historical
  * `load`: two heavy activities are never scheduled on the same day, and heavy
  * days are spaced apart across the week when the window allows. Deterministic
  * for identical inputs.
@@ -274,6 +276,13 @@ export function buildWeeklySchedule(
     // Days that already hold a heavy session, so no two heavy activities share a
     // day and heavy days can be spaced apart.
     const heavyDays = new Set<string>()
+    // How many sessions (any activity) are already placed on each day. Ranking
+    // prefers the emptiest day so different activities spread across empty days
+    // before doubling up. This is the top sort key: it outranks the weekday
+    // bias, so an empty day is filled before a busy weekday is reused — but it
+    // stays soft (calendar placement still falls through to a fuller day when no
+    // emptier one has a free slot).
+    const dayLoad = new Map<string, number>()
 
     // A day is penalized for heavy placement when it's immediately adjacent
     // (±1 day) to an existing heavy day, spacing hard sessions out. This is a
@@ -320,6 +329,10 @@ export function buildWeeklySchedule(
             if (pool.length === 0) break
 
             const ranked = [...pool].sort((a, b) => {
+                // Prefer the emptiest day so different activities fill empty days
+                // before stacking onto one already-used day.
+                const loadDiff = (dayLoad.get(a.dateStr) ?? 0) - (dayLoad.get(b.dateStr) ?? 0)
+                if (loadDiff !== 0) return loadDiff
                 const scoreDiff = (scores.get(b.weekday) ?? 0) - (scores.get(a.weekday) ?? 0)
                 if (scoreDiff !== 0) return scoreDiff
                 if (heavy) {
@@ -333,6 +346,7 @@ export function buildWeeklySchedule(
                 const day = ranked[0]
                 usedDays.add(day.dateStr)
                 if (heavy) heavyDays.add(day.dateStr)
+                dayLoad.set(day.dateStr, (dayLoad.get(day.dateStr) ?? 0) + 1)
                 slots.push({
                     activityTypeId: request.activityTypeId,
                     date: day.dateStr,
@@ -361,6 +375,7 @@ export function buildWeeklySchedule(
             }
 
             if (heavy) heavyDays.add(chosenDay.dateStr)
+            dayLoad.set(chosenDay.dateStr, (dayLoad.get(chosenDay.dateStr) ?? 0) + 1)
             const time = findFreeStart(chosenDay.date, timeframe, duration!, busy, historyTime)!
             slots.push({
                 activityTypeId: request.activityTypeId,
