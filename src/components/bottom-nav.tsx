@@ -20,17 +20,22 @@ export function BottomNav() {
         { href: '/goals', label: 'Goals', icon: Target },
         { href: '/plan', label: 'Plan', icon: CalendarDays },
         { href: '/warmup', label: 'Warmup', icon: Dumbbell },
-        { href: '/gym', label: 'Gym', icon: Weight },
+        { href: '/workout', label: 'Workout', icon: Weight },
     ]
 
     return (
         <nav className="fixed bottom-0 left-0 right-0 z-50 flex h-16 border-t bg-background/80 backdrop-blur-md">
             {links.map(({ href, label, icon: Icon }) => {
-                const isActive = pathname === href
+                // The Workout tab covers the selector, its nested routes, and
+                // the gym page (reached via the selector).
+                const isActive = href === '/workout'
+                    ? pathname === '/workout' || pathname.startsWith('/workout/') || pathname === '/gym'
+                    : pathname === href
                 return (
                     <Link
                         key={href}
                         href={href}
+                        aria-current={isActive ? 'page' : undefined}
                         className={cn(
                             "flex flex-1 flex-col items-center justify-center gap-1 text-xs font-medium transition-colors",
                             isActive ? "text-primary" : "text-muted-foreground hover:text-primary"
