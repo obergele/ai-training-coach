@@ -1,5 +1,6 @@
 import { redirect } from 'next/navigation'
 import { createClient } from '@/utils/supabase/server'
+import { orderGymExercises, daysBetweenDates } from '@/utils/gym/rotation'
 import { GymWorkout } from './GymWorkout'
 
 export const metadata = {
@@ -78,18 +79,22 @@ export default async function GymPage() {
         }
     })
 
-    // Sort: never-done first, then by oldest completion
-    exercisesWithLastLog.sort((a, b) => {
-        if (!a.last_completed_at && !b.last_completed_at) return a.sort_order - b.sort_order
-        if (!a.last_completed_at) return -1
-        if (!b.last_completed_at) return 1
-        return new Date(a.last_completed_at).getTime() - new Date(b.last_completed_at).getTime()
-    })
+    // Rotation order: never-done first, then oldest completion date first,
+    // with same-date exercises shuffled on every load.
+    const orderedExercises = orderGymExercises(exercisesWithLastLog)
+
+    // allLogs is sorted by completed_at descending, so the first row is the
+    // most recent gym session overall.
+    const latestLog = allLogs?.[0] ?? null
+    const daysSinceLastSession = latestLog
+        ? daysBetweenDates(latestLog.completed_at, new Date().toISOString())
+        : null
 
     return (
         <GymWorkout
-            initialExercises={exercisesWithLastLog}
+            initialExercises={orderedExercises}
             hasLoggedToday={hasLoggedToday}
+            daysSinceLastSession={daysSinceLastSession}
         />
     )
 }
