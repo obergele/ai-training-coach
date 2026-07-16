@@ -160,6 +160,13 @@
   color: var(--muted-foreground);
   margin-top: 0.2rem;
 }
+.gym-header-pills {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.35rem;
+}
 .gym-queue-pill {
   flex-shrink: 0;
   font-size: 0.75rem;
@@ -169,6 +176,16 @@
   background: oklch(1 0 0 / 6%);
   border: 1px solid oklch(1 0 0 / 12%);
   color: var(--muted-foreground);
+  white-space: nowrap;
+}
+.gym-days-pill {
+  font-size: 0.75rem;
+  font-weight: 600;
+  padding: 0.3rem 0.85rem;
+  border-radius: 9999px;
+  background: linear-gradient(135deg, oklch(0.6 0.17 45 / 15%) 0%, oklch(0.55 0.2 25 / 8%) 100%);
+  border: 1px solid oklch(0.8 0.18 50 / 30%);
+  color: var(--foreground);
   white-space: nowrap;
 }
 
@@ -460,48 +477,6 @@
   display: inline-block;
 }
 @keyframes gym-spin { to { transform: rotate(360deg); } }
-
-/* ── Queue preview ── */
-.gym-queue-preview {
-  border-radius: 1rem;
-  border: 1px solid oklch(1 0 0 / 8%);
-  background: oklch(1 0 0 / 3%);
-  padding: 0.9rem 1rem;
-  display: flex;
-  flex-direction: column;
-  gap: 0.55rem;
-}
-.gym-queue-label {
-  font-size: 0.7rem;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.07em;
-  color: var(--muted-foreground);
-}
-.gym-queue-list {
-  display: flex;
-  flex-direction: column;
-  gap: 0.35rem;
-}
-.gym-queue-item {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
-}
-.gym-queue-name {
-  font-size: 0.8125rem;
-  color: var(--foreground);
-}
-.gym-queue-date {
-  font-size: 0.7rem;
-  color: var(--muted-foreground);
-}
-.gym-queue-more {
-  font-size: 0.75rem;
-  color: var(--muted-foreground);
-  padding-top: 0.2rem;
-}
 
 /* ── Compact Card Timer ── */
 .gym-card-timer {

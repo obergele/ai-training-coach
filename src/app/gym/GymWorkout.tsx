@@ -304,9 +304,17 @@ function ExerciseCard({ exercise: ex, index, onComplete }: ExerciseCardProps) {
 interface GymWorkoutProps {
     initialExercises: GymExercise[]
     hasLoggedToday: boolean
+    daysSinceLastSession: number | null
 }
 
-export function GymWorkout({ initialExercises, hasLoggedToday }: GymWorkoutProps) {
+function daysSinceLabel(days: number | null): string {
+    if (days === null) return 'First session 🎉'
+    if (days === 0) return 'Trained today ✅'
+    if (days === 1) return '1 day since last session'
+    return `${days} days since last session`
+}
+
+export function GymWorkout({ initialExercises, hasLoggedToday, daysSinceLastSession }: GymWorkoutProps) {
     const [queue, setQueue] = useState<GymExercise[]>(initialExercises)
     const [warmupVisible, setWarmupVisible] = useState(!hasLoggedToday)
     // We show 3 cards from the front of the queue
@@ -360,8 +368,13 @@ export function GymWorkout({ initialExercises, hasLoggedToday }: GymWorkoutProps
                     <h1 className="gym-page-title">💪 Gym Workout</h1>
                     <p className="gym-page-sub">Complete exercises below — cards rotate automatically</p>
                 </div>
-                <div className="gym-queue-pill">
-                    {queue.length} exercises
+                <div className="gym-header-pills">
+                    <div className="gym-days-pill">
+                        {daysSinceLabel(daysSinceLastSession)}
+                    </div>
+                    <div className="gym-queue-pill">
+                        {queue.length} exercises
+                    </div>
                 </div>
             </header>
 
@@ -384,27 +397,6 @@ export function GymWorkout({ initialExercises, hasLoggedToday }: GymWorkoutProps
                 ))}
             </section>
 
-            {/* Queue preview */}
-            {queue.length > 3 && (
-                <section className="gym-queue-preview" aria-label="Exercise queue">
-                    <p className="gym-queue-label">Up next</p>
-                    <div className="gym-queue-list">
-                        {queue.slice(3, 7).map((ex) => (
-                            <div key={ex.id} className="gym-queue-item">
-                                <span className="gym-queue-name">{ex.name}</span>
-                                {ex.last_completed_at && (
-                                    <span className="gym-queue-date">
-                                        {new Date(ex.last_completed_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}
-                                    </span>
-                                )}
-                            </div>
-                        ))}
-                        {queue.length > 7 && (
-                            <p className="gym-queue-more">+{queue.length - 7} more</p>
-                        )}
-                    </div>
-                </section>
-            )}
         </div>
     )
 }
