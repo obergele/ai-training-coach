@@ -3,14 +3,15 @@ import { render, screen, within, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { HomeWorkout, type HomeExercise } from './home-workout'
 
-// Contract under test (not yet implemented) — completion flow:
+// Contract under test — completion flow:
 // Tapping a card's "Mark Complete" button calls `onLogExerciseAction` with
-// the card's current input values, then redraws ALL visible cards with a
-// fresh random pick from `pool` that excludes the just-completed exercise
-// whenever the pool is large enough (see pickRandomExercises contract in
-// src/utils/workout/random.test.ts). On `{ error }` the component shows a
-// role="alert" message matching /failed/i and keeps the current cards.
-// Repeated taps while a save is in flight are ignored.
+// the card's current input values, drops the completed exercise out of the
+// pool for the rest of the day, and redraws ALL visible cards from the
+// remaining (not-yet-completed) exercises. Completed exercises never
+// reappear; when none remain, a message matching /all exercises completed/i
+// replaces the cards. On `{ error }` the component shows a role="alert"
+// message matching /failed/i, keeps the current cards, and does not advance
+// the counter. Repeated taps while a save is in flight are ignored.
 // Full prop/type contract: see home-workout.test.tsx.
 
 function makeExercise(
@@ -160,13 +161,11 @@ describe('HomeWorkout - redraw after completion', () => {
         expect(screen.getAllByRole('article')).toHaveLength(3)
     })
 
-    it('still shows three cards when the pool has exactly three exercises', async () => {
+    it('drops the completed exercise for the day, even when the pool has exactly three', async () => {
         const user = userEvent.setup()
         const onLogExerciseAction = vi
             .fn()
             .mockResolvedValue({ completed_at: '2026-07-15T10:00:00.000Z' })
-        // Exclusion is impossible here (3 of 3), so the whole pool is redrawn
-        // and the completed exercise may legitimately reappear.
         render(
             <HomeWorkout
                 pool={[alpha, bravo, charlie]}
@@ -179,12 +178,75 @@ describe('HomeWorkout - redraw after completion', () => {
         await user.click(within(card).getByRole('button', { name: /mark complete/i }))
 
         await waitFor(() => {
-            expect(onLogExerciseAction).toHaveBeenCalledTimes(1)
+            expect(
+                screen.queryByRole('article', { name: /alpha hold/i }),
+            ).not.toBeInTheDocument()
         })
-        expect(screen.getAllByRole('article')).toHaveLength(3)
-        expect(screen.getByRole('article', { name: /alpha hold/i })).toBeInTheDocument()
+        expect(screen.getAllByRole('article')).toHaveLength(2)
         expect(screen.getByRole('article', { name: /bravo slide/i })).toBeInTheDocument()
         expect(screen.getByRole('article', { name: /charlie plank/i })).toBeInTheDocument()
+    })
+
+    it('keeps completed exercises out across successive completions', async () => {
+        const user = userEvent.setup()
+        const onLogExerciseAction = vi
+            .fn()
+            .mockResolvedValue({ completed_at: '2026-07-15T10:00:00.000Z' })
+        render(
+            <HomeWorkout
+                pool={[alpha, bravo, charlie, delta]}
+                initialExercises={[alpha, bravo, charlie]}
+                onLogExerciseAction={onLogExerciseAction}
+            />,
+        )
+
+        const alphaCard = screen.getByRole('article', { name: /alpha hold/i })
+        await user.click(within(alphaCard).getByRole('button', { name: /mark complete/i }))
+        await waitFor(() => {
+            expect(
+                screen.queryByRole('article', { name: /alpha hold/i }),
+            ).not.toBeInTheDocument()
+        })
+
+        const bravoCard = screen.getByRole('article', { name: /bravo slide/i })
+        await user.click(within(bravoCard).getByRole('button', { name: /mark complete/i }))
+        await waitFor(() => {
+            expect(
+                screen.queryByRole('article', { name: /bravo slide/i }),
+            ).not.toBeInTheDocument()
+        })
+
+        // Only the two never-completed exercises remain drawable.
+        expect(screen.getAllByRole('article')).toHaveLength(2)
+        expect(screen.getByRole('article', { name: /charlie plank/i })).toBeInTheDocument()
+        expect(screen.getByRole('article', { name: /delta raise/i })).toBeInTheDocument()
+        expect(
+            screen.queryByRole('article', { name: /alpha hold/i }),
+        ).not.toBeInTheDocument()
+    })
+
+    it('shows the all-done state after the last remaining exercise is completed', async () => {
+        const user = userEvent.setup()
+        const onLogExerciseAction = vi
+            .fn()
+            .mockResolvedValue({ completed_at: '2026-07-15T10:00:00.000Z' })
+        render(
+            <HomeWorkout
+                pool={[alpha, bravo]}
+                initialExercises={[bravo]}
+                initialCompletedIds={['ex-alpha']}
+                onLogExerciseAction={onLogExerciseAction}
+            />,
+        )
+
+        const card = screen.getByRole('article', { name: /bravo slide/i })
+        await user.click(within(card).getByRole('button', { name: /mark complete/i }))
+
+        await waitFor(() => {
+            expect(screen.getByText(/all exercises completed/i)).toBeInTheDocument()
+        })
+        expect(screen.queryAllByRole('article')).toHaveLength(0)
+        expect(screen.getByText(/2\s*\/\s*2/)).toBeInTheDocument()
     })
 })
 
@@ -215,5 +277,8 @@ describe('HomeWorkout - save failure', () => {
         expect(
             screen.queryByRole('article', { name: /delta raise/i }),
         ).not.toBeInTheDocument()
+
+        // The counter does not advance on a failed save.
+        expect(screen.getByText(/0\s*\/\s*4/)).toBeInTheDocument()
     })
 })

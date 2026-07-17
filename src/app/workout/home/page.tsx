@@ -1,5 +1,6 @@
 import { redirect } from 'next/navigation'
 import { createClient } from '@/utils/supabase/server'
+import { isCompletedToday } from '@/utils/workout/daily'
 import { pickRandomExercises } from '@/utils/workout/random'
 import { logHomeExercise } from './actions'
 import { HomeWorkout, type HomeExercise } from './home-workout'
@@ -51,14 +52,23 @@ export default async function HomeWorkoutPage() {
         }
     })
 
+    // Exercises already logged today are out of the pool until tomorrow.
+    // Deriving the ids from the pool keeps the completed set a subset of the
+    // active exercises, so the counter can never exceed the total.
+    const completedTodayIds = pool
+        .filter((ex) => isCompletedToday(ex.last_completed_at))
+        .map((ex) => ex.id)
+    const remaining = pool.filter((ex) => !completedTodayIds.includes(ex.id))
+
     // Initial draw happens server-side so the client never randomizes during
     // render (no hydration mismatch).
-    const initialExercises = pickRandomExercises(pool, 3)
+    const initialExercises = pickRandomExercises(remaining, 3)
 
     return (
         <HomeWorkout
             pool={pool}
             initialExercises={initialExercises}
+            initialCompletedIds={completedTodayIds}
             onLogExerciseAction={logHomeExercise}
         />
     )

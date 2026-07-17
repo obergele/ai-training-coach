@@ -3,14 +3,18 @@ import { render, screen, within, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { HomeWorkout, type HomeExercise } from './home-workout'
 
-// Contract under test (not yet implemented):
+// Contract under test:
 // `HomeWorkout` (client component in src/app/workout/home/home-workout.tsx)
 // renders the bodyweight home workout. Props:
 //   - `pool: HomeExercise[]` — all active home exercises
 //   - `initialExercises: HomeExercise[]` — the server-side random draw (max 3)
+//   - `initialCompletedIds?: string[]` — exercises already completed today;
+//     they stay out of every draw and count toward the header counter
 //   - `onLogExerciseAction: (input: {
 //         exercise_id: string; sets: number; reps?: number; duration_seconds?: number
 //       }) => Promise<{ completed_at: string; error?: string }>`
+// The header shows a daily progress counter "<done> / <total> done today",
+// where total is the full pool size.
 // Rendering:
 //   - One <article> per drawn exercise, accessibly named by the exercise name
 //     (aria-label or aria-labelledby on the card).
@@ -80,6 +84,58 @@ describe('HomeWorkout - rendering the drawn cards', () => {
         expect(screen.getByText(/no exercises/i)).toBeInTheDocument()
         expect(screen.queryAllByRole('article')).toHaveLength(0)
         expect(screen.queryByRole('button', { name: /mark complete/i })).not.toBeInTheDocument()
+    })
+})
+
+describe('HomeWorkout - daily progress counter', () => {
+    const exercises = [
+        makeExercise({ id: 'ex-alpha', name: 'Alpha Hold' }),
+        makeExercise({ id: 'ex-bravo', name: 'Bravo Slide' }),
+        makeExercise({ id: 'ex-charlie', name: 'Charlie Plank' }),
+        makeExercise({ id: 'ex-delta', name: 'Delta Raise' }),
+    ]
+
+    it('shows zero completed out of the full pool initially', () => {
+        render(
+            <HomeWorkout
+                pool={exercises}
+                initialExercises={exercises.slice(0, 3)}
+                onLogExerciseAction={makeLogAction()}
+            />,
+        )
+
+        expect(screen.getByText(/0\s*\/\s*4/)).toBeInTheDocument()
+    })
+
+    it('counts exercises already completed today against the full pool size', () => {
+        render(
+            <HomeWorkout
+                pool={exercises}
+                initialExercises={exercises.slice(2)}
+                initialCompletedIds={['ex-alpha', 'ex-bravo']}
+                onLogExerciseAction={makeLogAction()}
+            />,
+        )
+
+        expect(screen.getByText(/2\s*\/\s*4/)).toBeInTheDocument()
+    })
+
+    it('increments when an exercise is completed', async () => {
+        const user = userEvent.setup()
+        render(
+            <HomeWorkout
+                pool={exercises}
+                initialExercises={exercises.slice(0, 3)}
+                onLogExerciseAction={makeLogAction()}
+            />,
+        )
+
+        const card = screen.getByRole('article', { name: /alpha hold/i })
+        await user.click(within(card).getByRole('button', { name: /mark complete/i }))
+
+        await waitFor(() => {
+            expect(screen.getByText(/1\s*\/\s*4/)).toBeInTheDocument()
+        })
     })
 })
 

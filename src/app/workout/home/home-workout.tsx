@@ -212,19 +212,31 @@ function HomeExerciseCard({ exercise: ex, index, onComplete }: HomeExerciseCardP
 interface HomeWorkoutProps {
     pool: HomeExercise[]
     initialExercises: HomeExercise[]
+    /** Ids of exercises already completed today (kept out of draws until tomorrow). */
+    initialCompletedIds?: string[]
     onLogExerciseAction: (input: LogHomeExerciseInput) => Promise<{
         completed_at: string
         error?: string
     }>
 }
 
-export function HomeWorkout({ pool, initialExercises, onLogExerciseAction }: HomeWorkoutProps) {
+export function HomeWorkout({
+    pool,
+    initialExercises,
+    initialCompletedIds = [],
+    onLogExerciseAction,
+}: HomeWorkoutProps) {
     const [exercisePool, setExercisePool] = useState<HomeExercise[]>(pool)
+    const [completedIds, setCompletedIds] = useState<Set<string>>(
+        () => new Set(initialCompletedIds),
+    )
     const [cards, setCards] = useState<HomeExercise[]>(initialExercises)
     // Bumped on every redraw so cards remount with fresh field state even
     // when the same exercise is drawn again (tiny pools).
     const [drawId, setDrawId] = useState(0)
     const [error, setError] = useState<string | null>(null)
+
+    const remaining = exercisePool.filter((e) => !completedIds.has(e.id))
 
     async function handleComplete(ex: HomeExercise, fields: CardFields): Promise<boolean> {
         const sets = parseInt(fields.sets) || ex.default_sets
@@ -250,9 +262,9 @@ export function HomeWorkout({ pool, initialExercises, onLogExerciseAction }: Hom
 
         setError(null)
 
-        // Refresh the completed exercise's last-log data, then redraw all
-        // cards at random, keeping the just-completed exercise out of the
-        // next round when the pool allows it.
+        // Refresh the completed exercise's last-log data, drop it out of the
+        // pool for the rest of the day, then redraw the cards from what's
+        // left.
         const updatedPool = exercisePool.map((e) =>
             e.id === ex.id
                 ? {
@@ -264,8 +276,11 @@ export function HomeWorkout({ pool, initialExercises, onLogExerciseAction }: Hom
                 }
                 : e,
         )
+        const nextCompletedIds = new Set(completedIds).add(ex.id)
+        const remainingAfter = updatedPool.filter((e) => !nextCompletedIds.has(e.id))
         setExercisePool(updatedPool)
-        setCards(pickRandomExercises(updatedPool, VISIBLE_CARDS, { excludeId: ex.id }))
+        setCompletedIds(nextCompletedIds)
+        setCards(pickRandomExercises(remainingAfter, VISIBLE_CARDS))
         setDrawId((d) => d + 1)
         return true
     }
@@ -279,7 +294,7 @@ export function HomeWorkout({ pool, initialExercises, onLogExerciseAction }: Hom
                     <p className="gym-page-sub">Bodyweight exercises — a fresh random three every round</p>
                 </div>
                 <div className="gym-queue-pill">
-                    {exercisePool.length} exercises
+                    {completedIds.size} / {exercisePool.length} done today
                 </div>
             </header>
 
@@ -290,7 +305,15 @@ export function HomeWorkout({ pool, initialExercises, onLogExerciseAction }: Hom
             )}
 
             {/* Exercise cards */}
-            {cards.length > 0 ? (
+            {exercisePool.length === 0 ? (
+                <p className="gym-page-sub">
+                    No exercises available yet. Check back once the exercise list is set up.
+                </p>
+            ) : remaining.length === 0 ? (
+                <p className="gym-page-sub">
+                    All exercises completed for today 🎉 Come back tomorrow for a fresh round.
+                </p>
+            ) : (
                 <section className="gym-cards-grid" aria-label="Exercise cards">
                     {cards.map((ex, i) => (
                         <HomeExerciseCard
@@ -301,10 +324,6 @@ export function HomeWorkout({ pool, initialExercises, onLogExerciseAction }: Hom
                         />
                     ))}
                 </section>
-            ) : (
-                <p className="gym-page-sub">
-                    No exercises available yet. Check back once the exercise list is set up.
-                </p>
             )}
         </div>
     )
