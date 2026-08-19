@@ -27,3 +27,32 @@ export type PlayerAccent = 'cyan' | 'lime'
  * this is NOT interchangeable with PlayerSlot. Owned by the design system.
  */
 export type PlayerSide = 'left' | 'right'
+
+/** 0 = Monday … 6 = Sunday. Matches the spec's M T W T F S S column order. */
+export type DayIndex = 0 | 1 | 2 | 3 | 4 | 5 | 6
+
+export type WeekOutcome = 'p1' | 'p2' | 'draw' | 'tie-condition' | 'in-progress'
+
+export type DayEntry = { day: DayIndex; categories: WorkoutCategory[] }
+
+export type PlayerWeek = {
+    slot: PlayerSlot
+    displayName: string
+    accent: PlayerAccent
+    days: DayEntry[] // always length 7; categories may be empty
+    points: number
+    runCount: number
+    gymCount: number
+    safetyNetSecured: boolean
+}
+
+export type WeekScore = {
+    competitionId: string
+    isoYear: number
+    isoWeek: number
+    weekStart: string // 'yyyy-MM-dd' in the competition timezone
+    timezone: string
+    p1: PlayerWeek
+    p2: PlayerWeek
+    outcome: WeekOutcome
+}
