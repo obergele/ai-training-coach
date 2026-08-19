@@ -1,5 +1,11 @@
 import { describe, it, expect } from 'vitest'
-import { resolveDisplayName, displayNameSchema, FALLBACK_DISPLAY_NAME, type Profile } from './profile'
+import {
+    resolveDisplayName,
+    displayNameOrFallback,
+    displayNameSchema,
+    FALLBACK_DISPLAY_NAME,
+    type Profile,
+} from './profile'
 
 function makeProfile(display_name: string): Profile {
     return { id: '11111111-1111-1111-1111-111111111111', display_name, created_at: '2026-08-19T00:00:00Z' }
@@ -50,5 +56,24 @@ describe('displayNameSchema', () => {
         const result = displayNameSchema.safeParse('  Otto  ')
         expect(result.success).toBe(true)
         if (result.success) expect(result.data).toBe('Otto')
+    })
+})
+
+describe('displayNameOrFallback', () => {
+    it('returns a trimmed name', () => {
+        expect(displayNameOrFallback('  Ada  ')).toBe('Ada')
+    })
+
+    it('falls back on an empty string', () => {
+        expect(displayNameOrFallback('')).toBe(FALLBACK_DISPLAY_NAME)
+    })
+
+    it('falls back on a whitespace-only name', () => {
+        expect(displayNameOrFallback('   ')).toBe(FALLBACK_DISPLAY_NAME)
+    })
+
+    it('falls back on null and undefined', () => {
+        expect(displayNameOrFallback(null)).toBe(FALLBACK_DISPLAY_NAME)
+        expect(displayNameOrFallback(undefined)).toBe(FALLBACK_DISPLAY_NAME)
     })
 })

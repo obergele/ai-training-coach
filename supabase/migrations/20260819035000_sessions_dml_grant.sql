@@ -1,0 +1,46 @@
+-- sessions predates the CLI workflow, exactly like activity_types did in
+-- 20260819020000_competition_foundation.sql: this project's local config
+-- leaves auto_expose_new_tables unset, so a table created before the CLI
+-- managed migrations carries no DML grant for any API role on a fresh local
+-- database. Production already holds these privileges for `authenticated` —
+-- the live app writes sessions, so it cannot not. `service_role`'s
+-- production ACL is unverified; see below for why the grant is acceptable
+-- either way.
+--
+-- Confirmed empirically against the live local database: pg_default_acl for
+-- public.sessions shows only Dxtm (TRUNCATE, REFERENCES, TRIGGER, MAINTAIN)
+-- for every API role on a fresh reset — no SELECT/INSERT/UPDATE/DELETE —
+-- which is why PostgREST answered 42501 for both authenticated and
+-- service_role until this grant runs. The migration that first needed it
+-- (20260819040000_competition_rpcs.sql and its integration tests) is the
+-- first local suite to write a sessions row through the API, which is what
+-- surfaced the gap.
+--
+-- The two grants below are NOT equivalent, and must not be read as one
+-- justification copy-pasted twice:
+--
+--   * authenticated has rolbypassrls = false, so every one of the four
+--     ownership policies on sessions (auth.uid() = user_id, on select/
+--     insert/update/delete) still applies after this grant. The ACL only
+--     reopens what those policies already allow; a member still cannot
+--     touch a row they don't own. This grant widens nothing beyond what
+--     RLS already scoped to the row's owner.
+--
+--   * service_role has rolbypassrls = true, so RLS policies are never
+--     evaluated for it at all — bypassing policy evaluation is the whole
+--     point of the role. For service_role, this table ACL is not a
+--     restatement of an existing restriction, it IS the only restriction:
+--     before this grant, service_role could not touch sessions at all
+--     (42501 on every DML statement); after it, service_role can read and
+--     write every user's sessions unconditionally, same as it already can
+--     on every other owner-scoped table in this schema. That is an
+--     intentional, narrow exception — service_role is a server-only key,
+--     used here by migrations, integration tests and future admin work,
+--     and it never reaches a browser — but call it what it is: a real
+--     widening of what that role could do, not a no-op.
+--
+-- Kept in its own migration, timestamped to apply before
+-- 20260819040000_competition_rpcs.sql, so this privilege-widening statement
+-- is auditable in isolation from the RPC definitions that depend on it.
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.sessions TO authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.sessions TO service_role;

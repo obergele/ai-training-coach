@@ -1,5 +1,5 @@
 import { differenceInCalendarDays, parseISO } from 'date-fns'
-import type { DayEntry, DayIndex, PlayerWeek, WeekOutcome, WorkoutCategory } from './types'
+import type { DayEntry, DayIndex, WeekOutcome, WorkoutCategory } from './types'
 
 /** One session row, already narrowed to what scoring needs. */
 export type SessionRow = { date: string; category: WorkoutCategory; scores_points: boolean }
@@ -26,12 +26,22 @@ export function isSafetyNetSecured(days: DayEntry[]): boolean {
 }
 
 /**
+ * The only part of a week's result that decides the outcome. PlayerWeek
+ * satisfies it structurally, so week screens pass their PlayerWeek unchanged
+ * while the year grid passes raw counts.
+ */
+export type OutcomeInput = { points: number; safetyNetSecured: boolean }
+
+/**
  * The tie condition outranks points, and it outranks them mid-week too: it can
  * only ever become true, so reporting it early can never be contradicted later.
  */
-export function resolveOutcome(p1: PlayerWeek, p2: PlayerWeek, isComplete: boolean): WeekOutcome {
+export function resolveOutcome(p1: OutcomeInput, p2: OutcomeInput, isComplete: boolean): WeekOutcome {
     if (p1.safetyNetSecured && p2.safetyNetSecured) return 'tie-condition'
     if (!isComplete) return 'in-progress'
+    // Both at zero is only reachable when neither player logged anything, so
+    // this is an unplayed week rather than a contested draw.
+    if (p1.points === 0 && p2.points === 0) return 'empty'
     if (p1.points > p2.points) return 'p1'
     if (p2.points > p1.points) return 'p2'
     return 'draw'
