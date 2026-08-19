@@ -262,9 +262,9 @@ why the year RPC returns those two counts rather than a full day breakdown.
 The first week of a competition is scored on fewer than seven days whenever `started_on`
 falls after Monday: the RPC floors on `s.date >= c.started_on` (a date), and this
 densification starts the grid at the ISO week *containing* `started_on`, not at the next
-full week. A competition starting on a Wednesday renders a full seven-day week box for its
-first week, scored from three days of eligible sessions. The week view and the year view
-agree on this — both derive from the same floor — so it is self-consistent and intended,
+full week. A competition starting on a Friday renders a full seven-day week box for
+its first week, scored from three days of eligible sessions — Friday, Saturday and
+Sunday. The week view and the year view agree on this — both derive from the same floor — so it is self-consistent and intended,
 not a bug to fix later.
 
 ### 5.3 The `resolveOutcome` change
