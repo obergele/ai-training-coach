@@ -28,7 +28,7 @@ Taken during brainstorming on 2026-08-19 and confirmed by the owner.
 | # | Decision | Rationale |
 |---|---|---|
 | D1 | Built by **two parallel workers** against a frozen contract, not one serial worker | The SQL and the TypeScript meet at a fixed row shape, and the wrapper is pure enough to test with no database at all. The index's "one worker" note protects review quality, which §6 preserves by keeping the whole security review in one pass over Worker A's output. |
-| D2 | `get_my_competition` returns **`is_me boolean`**, never `user_id` | The feature request contradicts itself: an acceptance criterion forbids returning `user_id` while the SQL surface lists it. `is_me` satisfies the criterion literally instead of arguing around it, and no uuid crosses the boundary at all. |
+| D2 | `get_my_competition` returns **`is_me boolean`**, never `user_id` | The feature request contradicts itself: an acceptance criterion forbids returning `user_id` while the SQL surface lists it. `is_me` satisfies the criterion literally instead of arguing around it, and no uuid crosses this RPC boundary. This is narrower than "no uuid crosses the boundary at all": Wave 1's `"Members can view co-members"` policy on `competition_members` already lets a member `select user_id` directly and read their opponent's raw uuid (`competition-rls.test.ts` asserts exactly that) — unchanged by this feature, and with no security consequence, since the uuid unlocks nothing and RLS still gates every row it could be used to look up. The FR's acceptance criterion is about this RPC's payload, and is met. |
 | D3 | `sessions.date` is taken at **face value** — no timezone conversion | The FR says to derive the day and ISO week "in the competition's timezone", but `sessions.date` is a bare `DATE` with no instant to shift. Converting it is a no-op at best and an off-by-one at worst. The stored date is already the wall-clock day the user picked. |
 | D4 | The competition timezone still governs **which week is current** | That *is* an instant question. `week.ts` already answers it, tested, and stays the only place it is answered. |
 | D5 | Migration is `20260819040000_competition_rpcs.sql` | The FR proposes `20260818030000`, which sorts *before* `20260819020000_competition_foundation.sql` — the migration that creates the tables these functions read. On a fresh `db reset` the functions would be created before their tables. Same defect Wave 1 found and fixed. |
@@ -258,6 +258,14 @@ returns 53 for both 2026 and 2020 — verified, not assumed.
 
 `p1Secured` / `p2Secured` come straight from `run_count >= 3 && gym_count >= 1`, which is
 why the year RPC returns those two counts rather than a full day breakdown.
+
+The first week of a competition is scored on fewer than seven days whenever `started_on`
+falls after Monday: the RPC floors on `s.date >= c.started_on` (a date), and this
+densification starts the grid at the ISO week *containing* `started_on`, not at the next
+full week. A competition starting on a Wednesday renders a full seven-day week box for its
+first week, scored from three days of eligible sessions. The week view and the year view
+agree on this — both derive from the same floor — so it is self-consistent and intended,
+not a bug to fix later.
 
 ### 5.3 The `resolveOutcome` change
 
