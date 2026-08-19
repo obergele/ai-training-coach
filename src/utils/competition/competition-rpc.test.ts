@@ -281,12 +281,22 @@ describe.skipIf(!stackIsUp)('competition RPCs', () => {
         })
 
         it('excludes a session whose activity type does not score', async () => {
-            const { data } = await week(memberA)
+            const { data, error } = await week(memberA)
 
-            // The Sick session sits on Tuesday for p1. Only p2 trained that day.
-            expect(
-                data!.filter((r: { slot: string; day_index: number }) => r.slot === 'p1' && r.day_index === 1),
-            ).toEqual([])
+            expect(error).toBeNull()
+            // The Sick session sits on Tuesday for p1 and must not appear.
+            // Assert p2's Tuesday row is present first — otherwise an empty
+            // payload (e.g. from a broken membership check) would satisfy the
+            // "p1 has no Tuesday row" assertion below just as well.
+            const p2Tuesday = data!.filter(
+                (r: { slot: string; day_index: number }) => r.slot === 'p2' && r.day_index === 1,
+            )
+            expect(p2Tuesday).toHaveLength(1)
+
+            const p1Tuesday = data!.filter(
+                (r: { slot: string; day_index: number }) => r.slot === 'p1' && r.day_index === 1,
+            )
+            expect(p1Tuesday).toEqual([])
         })
 
         it('returns zero rows and no error to a non-member', async () => {
@@ -355,6 +365,9 @@ describe.skipIf(!stackIsUp)('competition RPCs', () => {
         it('omits weeks with no activity rather than returning zeros', async () => {
             const { data } = await year(memberA)
 
+            // .every() on an empty array is vacuously true — assert there is
+            // at least one row before trusting that every row matches.
+            expect(data!.length).toBeGreaterThan(0)
             expect(data!.every((r: { iso_week: number }) => r.iso_week === ISO_WEEK)).toBe(true)
         })
 
