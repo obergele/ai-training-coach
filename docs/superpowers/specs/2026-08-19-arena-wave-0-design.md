@@ -216,6 +216,26 @@ export type PlayerSide = 'left' | 'right'
 
 `PlayerSide` is owned by 05 — it is a presentation concept arena-03 has no use for.
 
+#### Why `WorkoutCategory` is a closed set
+
+`public.activity_types` is per-user free text, and users do add their own rows. The fixed
+category union does not replace that table — arena-03 **annotates** it with
+`activity_types.category`, so each user keeps their own activity names and only the
+category ever crosses between users.
+
+The shared layer has to be closed rather than per-user for three reasons:
+
+1. **Scoring needs a shared vocabulary.** The safety net is "≥ 3 RUN and ≥ 1 GYM". A rule
+   binding both players cannot be evaluated if one logs "Run" and the other "Jog".
+2. **It sanitises user-authored strings.** Activity names are free text a user may make
+   personal — a rehab or medical label. Normalising to a category means the opponent never
+   receives a string the other user wrote. This is a privacy property, not tidiness.
+3. **Fixed width.** `OTHER` at 5 characters is what keeps the three-column Daily Showdown
+   grid from overflowing at 360 px.
+
+For arena-05 specifically the union is display-only, but it must stay closed so the
+fixed-width guarantee holds, and it must stay identical to arena-03's definition.
+
 ### 4.3 Components
 
 All under `src/components/arena/`. Every one is presentational: no Supabase import, no
@@ -416,6 +436,23 @@ Recorded deliberately. A reviewer should check these were intended, not treat th
    the four types already there.
 4. **Sign-out has no home anywhere in the app.** Out of scope per D3, and worth its own
    feature request before a second person has an account.
+5. **Defect found during design: a sick day would score a competition point.** The owner
+   has a `Sick` activity type, special-cased by name in `goals/page.tsx:55`,
+   `history-list.tsx:74` and `stats/page.tsx:45`, where logging one *excuses* the user from
+   their weekly goals. Under "one `sessions` row = one point" it falls through to
+   `category = 'OTHER'` and scores. arena-03's edge-case list records "unmapped → OTHER:
+   scores a point" without noticing it lands on `Sick`.
+
+   Recommended fix, owned by **arena-03**, not this branch: add
+   `activity_types.scores_points BOOLEAN NOT NULL DEFAULT true` and exclude non-scoring
+   rows when building `DayEntry`. A boolean is preferred over a `SICK` member of
+   `WorkoutCategory`: sickness is not a kind of workout, putting it in the union forces
+   every consumer to remember to filter it, and a flag generalises to future rest, injury
+   or physio types without touching the enum or arena-05.
+
+   Note also that the three existing call sites match on the literal string `'sick'`.
+   `scores_points` would be a better home for that logic, but changing them is outside
+   Wave 0's scope and is not proposed here.
 
 ## 10. Out of scope
 
