@@ -82,26 +82,45 @@ describe.skipIf(!stackIsUp)('profiles.tier privilege boundary', () => {
         expect(data!.tier).toBe('competitor')
     })
 
-    it('refuses a tier smuggled in through an insert', async () => {
-        // Reproduce the actual threat: a deleted profile row being re-created
-        // by its owner. A plain re-insert on top of the existing row would
-        // collide on the primary key regardless of the column grant, and the
-        // test would pass even if `tier` were writable — so the row has to be
-        // genuinely gone first, via a path that doesn't go through the API's
-        // own grants (see deleteProfileRowDirectly above).
-        deleteProfileRowDirectly(userId)
+    it(
+        'refuses a tier smuggled in through an insert',
+        async () => {
+            // Reproduce the actual threat: a deleted profile row being re-created
+            // by its owner. A plain re-insert on top of the existing row would
+            // collide on the primary key regardless of the column grant, and the
+            // test would pass even if `tier` were writable — so the row has to be
+            // genuinely gone first, via a path that doesn't go through the API's
+            // own grants (see deleteProfileRowDirectly above).
+            //
+            // The delete shells out to the Supabase CLI (~2s unloaded, more
+            // under the full suite's parallel load), so this test carries an
+            // explicit timeout well above vitest's 5000ms default. The restore
+            // runs in `finally` — an idempotent upsert — so no failure between
+            // the delete and the restore can leave the row missing for the
+            // tests that follow.
+            try {
+                deleteProfileRowDirectly(userId)
 
-        const { error } = await client.from('profiles').insert({ id: userId, tier: 'full' })
-        expect(error).not.toBeNull()
+                const { error } = await client.from('profiles').insert({ id: userId, tier: 'full' })
+                expect(error).not.toBeNull()
 
-        const { data: escalated } = await admin.from('profiles').select('id').eq('id', userId).eq('tier', 'full')
-        expect(escalated).toEqual([])
-
-        // Restore the fixture so later tests in this file still have a row to
-        // act on.
-        const { error: recreateError } = await admin.from('profiles').insert({ id: userId })
-        expect(recreateError).toBeNull()
-    })
+                const { data: escalated } = await admin
+                    .from('profiles')
+                    .select('id')
+                    .eq('id', userId)
+                    .eq('tier', 'full')
+                expect(escalated).toEqual([])
+            } finally {
+                // Restore the fixture so later tests in this file still have a
+                // row to act on, whether or not the assertions above passed.
+                const { error: restoreError } = await admin
+                    .from('profiles')
+                    .upsert({ id: userId }, { onConflict: 'id' })
+                expect(restoreError).toBeNull()
+            }
+        },
+        30000
+    )
 
     it('still lets a user update their own display name', async () => {
         const { error } = await client.from('profiles').update({ display_name: 'OTTO' }).eq('id', userId)
