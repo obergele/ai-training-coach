@@ -25,6 +25,14 @@ REVOKE INSERT, UPDATE ON public.profiles FROM authenticated;
 GRANT INSERT (id, display_name) ON public.profiles TO authenticated;
 GRANT UPDATE (display_name) ON public.profiles TO authenticated;
 
+-- No-op locally, where anon already holds no DML on profiles. Supabase's
+-- production default is GRANT ALL ON TABLES TO anon, authenticated,
+-- service_role, so if that applied when Wave 0 created this table, anon
+-- would still hold table-wide INSERT/UPDATE there without this line. Every
+-- policy on profiles requires auth.uid() = id, which anon can never satisfy,
+-- so this closes the column-grant guard rather than plugging a live hole.
+REVOKE INSERT, UPDATE ON public.profiles FROM anon;
+
 -- Defence in depth. A later migration that widens the grant would silently
 -- re-open the escalation path; this keeps it closed. auth.uid() is NULL for
 -- psql and the SQL editor — the only intended way to promote someone — so
