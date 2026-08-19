@@ -21,13 +21,20 @@ export async function updateDisplayName(
         return { error: parsed.error.issues[0].message }
     }
 
-    const { error } = await supabase
+    const { data, error } = await supabase
         .from('profiles')
         .update({ display_name: parsed.data })
         .eq('id', user.id)
+        .select('id')
+        .maybeSingle()
 
     if (error) {
         console.error('Failed to update display name:', error.message)
+        return { error: 'Could not save your display name. Please try again.' }
+    }
+
+    if (!data) {
+        console.error('Failed to update display name: no matching profile row')
         return { error: 'Could not save your display name. Please try again.' }
     }
 
