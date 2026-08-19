@@ -165,7 +165,7 @@ New migration. Two tables plus one column.
 | `competition_id` | `uuid NOT NULL` | references `competitions ON DELETE CASCADE` |
 | `user_id` | `uuid NOT NULL` | references `auth.users ON DELETE CASCADE` |
 | `slot` | `text NOT NULL` | CHECK in (`p1`, `p2`) |
-| `accent` | `text NOT NULL` | CHECK in (`cyan`, `orange`) |
+| `accent` | `text NOT NULL` | CHECK in (`cyan`, `lime`) |
 
 Constraints: `UNIQUE (competition_id, slot)`, `UNIQUE (competition_id, user_id)`,
 `UNIQUE (competition_id, accent)`.
