@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Generated Supabase CLI output (already gitignored, not project code).
+    "supabase/.temp/**",
   ]),
 ]);
 
