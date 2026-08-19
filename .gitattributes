@@ -1,0 +1,20 @@
+# Git stores text files with LF and checks them out with LF on every platform.
+#
+# Rationale: this repo is developed on Windows, where editors and some tooling
+# write CRLF by default. Mixed endings have produced spurious whole-file diffs
+# three separate times. Normalising here removes the class of problem rather
+# than relying on each contributor to remember to convert before staging.
+* text=auto eol=lf
+
+# Binary files: never touch these.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.webp binary
+*.woff binary
+*.woff2 binary
+*.ttf binary
+*.pdf binary
+*.xlsx binary
