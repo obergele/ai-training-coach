@@ -76,3 +76,64 @@ $fn$;
 -- the function callable by every role including anon.
 REVOKE EXECUTE ON FUNCTION public.get_my_competition() FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.get_my_competition() TO authenticated;
+
+DROP FUNCTION IF EXISTS public.get_competition_week(UUID, INT, INT);
+
+-- Aliased as atype, never at: AT is a SQL keyword (AT TIME ZONE).
+--
+-- sessions.date is a bare DATE. It carries no instant, so there is nothing to
+-- convert into the competition's timezone — it is already the wall-clock day
+-- the user picked when logging. Both players' dates are compared like for
+-- like. The competition timezone still decides which week is *current*, but
+-- that question is answered in week.ts, not here.
+CREATE OR REPLACE FUNCTION public.get_competition_week(
+    p_competition_id UUID,
+    p_iso_year INT,
+    p_iso_week INT
+)
+RETURNS TABLE (
+    slot TEXT,
+    day_index INT,
+    category TEXT,
+    workout_count INT
+)
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $fn$
+BEGIN
+    -- The authorization boundary. Everything past this point reads both
+    -- players' rows with RLS bypassed, so it stays the first statement.
+    IF NOT EXISTS (
+        SELECT 1
+        FROM public.competition_members m
+        WHERE m.competition_id = p_competition_id
+          AND m.user_id = auth.uid()
+    ) THEN
+        RETURN;
+    END IF;
+
+    -- Every column reference is alias-qualified on purpose: RETURNS TABLE
+    -- declares output parameters named slot, day_index, category and
+    -- workout_count, and in plpgsql an unqualified reference to one of those
+    -- raises "column reference is ambiguous" at call time, not at creation.
+    -- GROUP BY uses ordinals for the same reason.
+    RETURN QUERY
+    SELECT m.slot,
+           (EXTRACT(ISODOW FROM s.date)::INT - 1),
+           COALESCE(atype.category, 'OTHER'),
+           COUNT(*)::INT
+    FROM public.competition_members m
+    JOIN public.sessions s ON s.user_id = m.user_id
+    JOIN public.activity_types atype ON atype.id = s.activity_type_id
+    WHERE m.competition_id = p_competition_id
+      AND atype.scores_points
+      AND EXTRACT(ISOYEAR FROM s.date)::INT = p_iso_year
+      AND EXTRACT(WEEK FROM s.date)::INT = p_iso_week
+    GROUP BY 1, 2, 3;
+END;
+$fn$;
+
+REVOKE EXECUTE ON FUNCTION public.get_competition_week(UUID, INT, INT) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.get_competition_week(UUID, INT, INT) TO authenticated;

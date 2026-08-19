@@ -162,4 +162,76 @@ describe.skipIf(!stackIsUp)('competition RPCs', () => {
             expect(data).toEqual([])
         })
     })
+
+    describe('get_competition_week', () => {
+        async function week(client: SupabaseClient, isoYear = ISO_YEAR, isoWeek = ISO_WEEK) {
+            return client.rpc('get_competition_week', {
+                p_competition_id: competitionId,
+                p_iso_year: isoYear,
+                p_iso_week: isoWeek,
+            })
+        }
+
+        it('returns exactly the documented columns', async () => {
+            const { data, error } = await week(memberA)
+
+            expect(error).toBeNull()
+            expect(Object.keys(data![0]).sort()).toEqual(
+                ['category', 'day_index', 'slot', 'workout_count'].sort(),
+            )
+        })
+
+        it('maps Monday to day_index 0 and Sunday to 6', async () => {
+            const { data } = await week(memberA)
+            const monday = data!.find(
+                (r: { slot: string; category: string }) => r.slot === 'p1' && r.category === 'RUN',
+            )
+            const sunday = data!.find(
+                (r: { slot: string; category: string }) => r.slot === 'p1' && r.category === 'GYM',
+            )
+
+            expect(monday.day_index).toBe(0)
+            expect(monday.workout_count).toBe(2)
+            expect(sunday.day_index).toBe(6)
+            expect(sunday.workout_count).toBe(1)
+        })
+
+        it('lets a member see the opponent counts', async () => {
+            const { data } = await week(memberA)
+            const opponent = data!.filter((r: { slot: string }) => r.slot === 'p2')
+
+            expect(opponent).toHaveLength(1)
+            expect(opponent[0]).toMatchObject({ day_index: 1, category: 'RUN', workout_count: 1 })
+        })
+
+        it('excludes a session whose activity type does not score', async () => {
+            const { data } = await week(memberA)
+
+            // The Sick session sits on Tuesday for p1. Only p2 trained that day.
+            expect(
+                data!.filter((r: { slot: string; day_index: number }) => r.slot === 'p1' && r.day_index === 1),
+            ).toEqual([])
+        })
+
+        it('returns zero rows and no error to a non-member', async () => {
+            const { data, error } = await week(outsider)
+
+            expect(error).toBeNull()
+            expect(data).toEqual([])
+        })
+
+        it('returns zero rows for a week nobody trained in', async () => {
+            const { data, error } = await week(memberA, 2026, 25)
+
+            expect(error).toBeNull()
+            expect(data).toEqual([])
+        })
+
+        it('returns zero rows for a future week', async () => {
+            const { data, error } = await week(memberA, 2099, 1)
+
+            expect(error).toBeNull()
+            expect(data).toEqual([])
+        })
+    })
 })
