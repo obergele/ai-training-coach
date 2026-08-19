@@ -10,7 +10,11 @@ import type { UserTier } from './tier'
 export const getMyTier = cache(async (): Promise<UserTier> => {
     const supabase = await createClient()
 
-    const { data: { user } } = await supabase.auth.getUser()
+    const { data: { user }, error: authError } = await supabase.auth.getUser()
+    if (authError) {
+        console.error('Failed to load tier:', authError.message)
+        return 'competitor'
+    }
     if (!user) return 'competitor'
 
     const { data, error } = await supabase
