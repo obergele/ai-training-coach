@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import { WorkoutBox } from './workout-box'
 
@@ -24,6 +24,21 @@ describe('WorkoutBox variants', () => {
         expect(box).toHaveAttribute('data-variant', 'double')
         expect(box).toHaveTextContent('RUN')
         expect(box).toHaveTextContent('GYM')
+    })
+
+    it('renders two boxes of the same category without a duplicate key warning', () => {
+        const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
+
+        render(<WorkoutBox variant="double" categories={['GYM', 'GYM']} accent="cyan" />)
+
+        const box = screen.getByTestId('workout-box')
+        expect(box.textContent?.match(/GYM/g)).toHaveLength(2)
+
+        for (const call of consoleError.mock.calls) {
+            expect(call.join(' ')).not.toMatch(/same key/)
+        }
+
+        consoleError.mockRestore()
     })
 
     it('renders at most two categories and drops the rest', () => {

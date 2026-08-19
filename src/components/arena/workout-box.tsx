@@ -76,8 +76,8 @@ export function WorkoutBox({
                 className,
             )}
         >
-            {shown.map((category) => (
-                <span key={category}>{category}</span>
+            {shown.map((category, index) => (
+                <span key={`${category}-${index}`}>{category}</span>
             ))}
         </div>
     )
