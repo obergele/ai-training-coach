@@ -10,20 +10,9 @@
 -- whole authorization boundary. search_path is emptied so every identifier is
 -- schema-qualified and no caller-controlled schema can shadow a table.
 
--- sessions predates the CLI workflow, exactly like activity_types did in
--- 20260819020000_competition_foundation.sql: this project's local config
--- leaves auto_expose_new_tables unset, so a table created before the CLI
--- managed migrations carries no DML grant for any API role on a fresh local
--- database, and PostgREST answers 42501 even for service_role, whose
--- BYPASSRLS attribute skips policy evaluation but not the table ACL.
--- Production is unaffected — that table already holds these privileges
--- there. This migration's own integration tests are the first local suite
--- to write a sessions row through the API, which is what surfaces the gap.
--- The grant matches the four ownership policies sessions has carried since
--- 20260303000000_init.sql (auth.uid() = user_id on every one); it widens
--- nothing beyond what those policies already scope to the row's owner.
-GRANT SELECT, INSERT, UPDATE, DELETE ON public.sessions TO authenticated;
-GRANT SELECT, INSERT, UPDATE, DELETE ON public.sessions TO service_role;
+-- The DML grant sessions needs for this migration's fixtures to write a row
+-- at all lives in 20260819035000_sessions_dml_grant.sql, one migration
+-- earlier, so that privilege-widening statement is auditable on its own.
 
 -- DROP before CREATE OR REPLACE: changing a RETURNS TABLE signature is not a
 -- "replace" to Postgres, it is an error. Dropping first keeps the migration
