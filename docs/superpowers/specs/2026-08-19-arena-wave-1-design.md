@@ -65,9 +65,14 @@ WHERE id = (SELECT id FROM auth.users ORDER BY created_at LIMIT 1);
 -- cannot express "may change display_name but not tier". A column-level UPDATE
 -- grant can, and in this project the table ACL is what actually stops the write
 -- (see the profiles migration's note on auto_expose_new_tables).
-REVOKE UPDATE ON public.profiles FROM authenticated;
+REVOKE INSERT, UPDATE ON public.profiles FROM authenticated;
+GRANT INSERT (id, display_name) ON public.profiles TO authenticated;
 GRANT UPDATE (display_name) ON public.profiles TO authenticated;
 ```
+
+INSERT is revoked alongside UPDATE: the profiles INSERT policy lets a user insert
+their own row, so a table-wide INSERT grant would let someone whose row was deleted
+re-create it with `tier = 'full'`. The column grant closes that path too.
 
 Plus a `BEFORE UPDATE` trigger as defence in depth, rejecting a `tier` change when
 `auth.uid()` is non-null. The carve-out keeps the column changeable from psql and the
@@ -180,9 +185,11 @@ $fn$;
 infinite recursion; the definer context breaks the cycle. `search_path` is emptied and
 every identifier schema-qualified, matching `handle_new_user` in the profiles migration.
 
-**Grants.** `SELECT` only, to `authenticated` and `service_role`. No INSERT, UPDATE or
-DELETE grant on either table: competitions are created by migration, never by the app.
-The absent grant — not a missing policy — is what enforces that.
+**Grants.** `authenticated` gets `SELECT` only. No INSERT, UPDATE or DELETE grant:
+competitions are created by migration, never by the app, and the absent grant — not a
+missing policy — is what enforces that. `service_role` gets full DML, because migrations,
+the integration tests and any future admin work need it; that key is server-only and
+never reaches a browser, matching how the profiles migration grants it.
 
 **`activity_types`** gains two columns:
 
@@ -246,6 +253,8 @@ rejected.
 | `is_competition_member` helper | not in the FR | D8. Without it the FR's stated policy does not run at all. |
 | `scores_points` column | not in arena-03's FR | Assigned to arena-03 by Wave 0's D11. |
 | `buildDayEntries` in `score.ts` | not in the FR's interface list | D10. |
+| `INSERT` on `profiles` also narrowed to columns | arena-02 guards UPDATE only | Found while planning: the row-owner INSERT policy from Wave 0 would otherwise let a user re-create a deleted profile row with `tier = 'full'`. |
+| `service_role` holds DML on the competition tables | the spec's own §4.1 first said SELECT only | Fixture creation in `competition-rls.test.ts` and any future admin work go through that key. The boundary that matters — `authenticated` cannot write — is unchanged. |
 | No `/arena` nav entry | arena-02's flow says the competitor nav shows Arena | The index assigns the ARENA entry to feature 06, and the route does not exist yet. |
 
 ## 6. Out of scope
