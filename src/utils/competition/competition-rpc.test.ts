@@ -43,6 +43,10 @@ describe.skipIf(!stackIsUp)('competition RPCs', () => {
     let memberBId = ''
     let outsiderId = ''
     let competitionId = ''
+    // Hoisted out of beforeAll so the write-boundary test in the privacy
+    // boundary describe below can attempt to insert a session for player B
+    // using a real activity_type_id of theirs.
+    let bRunActivityTypeId = ''
     let memberA: SupabaseClient
     let outsider: SupabaseClient
 
@@ -130,6 +134,7 @@ describe.skipIf(!stackIsUp)('competition RPCs', () => {
         // Player B: 1 run on Tuesday.
         const bRun = await addActivityType(memberBId, `Run ${stamp}`, 'RUN')
         await addSession(memberBId, bRun, TUESDAY)
+        bRunActivityTypeId = bRun
 
         memberA = await signIn(emails[0])
         outsider = await signIn(emails[2])
@@ -441,6 +446,50 @@ describe.skipIf(!stackIsUp)('competition RPCs', () => {
 
             expect(error).toBeNull()
             expect(data).toEqual([])
+        })
+
+        it('does not let one player write the other raw sessions rows', async () => {
+            // The RPC migration granted authenticated SELECT/INSERT/UPDATE/
+            // DELETE on sessions so PostgREST would even attempt these
+            // statements; only the ownership RLS policies (auth.uid() =
+            // user_id) stand between that grant and cross-player writes.
+            // This proves insert/update/delete are covered too, not just
+            // the read the test above already checks.
+            const insert = await memberA.from('sessions').insert({
+                user_id: memberBId,
+                activity_type_id: bRunActivityTypeId,
+                date: MONDAY,
+                time: '07:30',
+                duration_minutes: 45,
+                load: 100,
+            })
+            expect(insert.error).not.toBeNull()
+
+            const update = await memberA
+                .from('sessions')
+                .update({ load: 999 })
+                .eq('user_id', memberBId)
+                .select()
+            expect(update.error).toBeNull()
+            expect(update.data).toEqual([])
+
+            const remove = await memberA
+                .from('sessions')
+                .delete()
+                .eq('user_id', memberBId)
+                .select()
+            expect(remove.error).toBeNull()
+            expect(remove.data).toEqual([])
+
+            // Confirm player B's row actually survived — a passing update/
+            // delete-affects-nothing assertion above would look identical if
+            // player B had no sessions at all.
+            const { data: survivors } = await admin
+                .from('sessions')
+                .select('id')
+                .eq('user_id', memberBId)
+                .eq('activity_type_id', bRunActivityTypeId)
+            expect(survivors!.length).toBeGreaterThan(0)
         })
 
         it('denies the anon role every RPC', async () => {
