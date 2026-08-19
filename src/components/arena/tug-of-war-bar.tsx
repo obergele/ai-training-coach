@@ -41,7 +41,7 @@ export function TugOfWarBar({
     // the inactive one is left undefined, which renders nothing.)
     const fillStyle = {
         width: `${widthPercent}%`,
-        '--accent': `var(--arena-${accent})`,
+        '--arena-accent': `var(--arena-${accent})`,
         right: side === 'left' ? '50%' : undefined,
         left: side === 'right' ? '50%' : undefined,
     } as CSSProperties
@@ -62,9 +62,10 @@ export function TugOfWarBar({
                 <span
                     data-testid="tug-fill"
                     data-side={side}
+                    data-accent={accent}
                     style={fillStyle}
                     className={cn(
-                        'absolute inset-y-0 block rounded-sm bg-[var(--accent)]',
+                        'absolute inset-y-0 block rounded-sm bg-[var(--arena-accent)]',
                         !frozen && 'transition-[width] duration-500 motion-reduce:transition-none',
                     )}
                 />

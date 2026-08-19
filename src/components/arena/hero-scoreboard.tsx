@@ -15,7 +15,7 @@ export type HeroScoreboardProps = {
 }
 
 function accentVars(accent: PlayerAccent): CSSProperties {
-    return { '--accent': `var(--arena-${accent})` } as CSSProperties
+    return { '--arena-accent': `var(--arena-${accent})` } as CSSProperties
 }
 
 export function HeroScoreboard({
@@ -59,7 +59,7 @@ export function HeroScoreboard({
                         <span
                             data-testid={`hero-${side}-points`}
                             aria-hidden="true"
-                            className="text-6xl leading-none font-black tracking-tighter text-[var(--accent)] tabular-nums"
+                            className="text-6xl leading-none font-black tracking-tighter text-[var(--arena-accent)] tabular-nums"
                         >
                             {points}
                         </span>

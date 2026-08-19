@@ -8,9 +8,9 @@ const workoutBox = cva(
     {
         variants: {
             variant: {
-                single: 'bg-[var(--accent)] text-[var(--accent-contrast)]',
-                double: 'border-4 border-double border-[var(--accent)] bg-transparent text-[var(--accent)]',
-                ghost: 'border-2 border-dotted border-arena-ghost text-[var(--accent)] opacity-35',
+                single: 'bg-[var(--arena-accent)] text-[var(--arena-accent-contrast)]',
+                double: 'border-4 border-double border-[var(--arena-accent)] bg-transparent text-[var(--arena-accent)]',
+                ghost: 'border-2 border-dotted border-arena-ghost text-[var(--arena-accent)] opacity-35',
                 empty: 'border border-arena-empty',
                 locked: 'border border-arena-empty opacity-60',
             },
@@ -57,8 +57,8 @@ export function WorkoutBox({
     // the accent here rather than as a CVA variant keeps the matrix at five
     // entries instead of ten.
     const accentVars = {
-        '--accent': `var(--arena-${accent})`,
-        '--accent-contrast': `var(--arena-${accent}-contrast)`,
+        '--arena-accent': `var(--arena-${accent})`,
+        '--arena-accent-contrast': `var(--arena-${accent}-contrast)`,
     } as CSSProperties
 
     return (

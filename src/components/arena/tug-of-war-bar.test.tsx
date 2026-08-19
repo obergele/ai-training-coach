@@ -29,6 +29,18 @@ describe('TugOfWarBar fill', () => {
         expect(fill).toHaveStyle({ width: '50%' })
     })
 
+    it('carries the left accent when the left player dominates', () => {
+        render(<TugOfWarBar position={-0.5} leftAccent="cyan" rightAccent="lime" />)
+
+        expect(screen.getByTestId('tug-fill')).toHaveAttribute('data-accent', 'cyan')
+    })
+
+    it('carries the right accent when the right player dominates', () => {
+        render(<TugOfWarBar position={0.5} leftAccent="cyan" rightAccent="lime" />)
+
+        expect(screen.getByTestId('tug-fill')).toHaveAttribute('data-accent', 'lime')
+    })
+
     it('clamps a position below -1', () => {
         render(<TugOfWarBar position={-4} leftAccent="cyan" rightAccent="lime" />)
 

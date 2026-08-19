@@ -25,7 +25,7 @@ export function SafetyNetPips({
     desaturated = false,
     className,
 }: SafetyNetPipsProps) {
-    const accentVars = { '--accent': `var(--arena-${accent})` } as CSSProperties
+    const accentVars = { '--arena-accent': `var(--arena-${accent})` } as CSSProperties
 
     const wrapperClass = cn('flex items-center gap-2', desaturated && 'opacity-50', className)
 
@@ -43,7 +43,7 @@ export function SafetyNetPips({
                     data-testid="safety-shield"
                     role="img"
                     aria-label="Tie secured"
-                    className="text-[var(--accent)] drop-shadow-[0_0_6px_var(--accent)]"
+                    className="text-[var(--arena-accent)] drop-shadow-[0_0_6px_var(--arena-accent)]"
                 >
                     <ShieldCheck className="h-6 w-6" aria-hidden="true" />
                 </span>
@@ -77,8 +77,8 @@ export function SafetyNetPips({
                     data-testid="safety-pip"
                     data-filled={filled ? 'true' : 'false'}
                     className={cn(
-                        'h-3 w-3 rounded-full border-2 border-[var(--accent)]',
-                        filled && 'bg-[var(--accent)]',
+                        'h-3 w-3 rounded-full border-2 border-[var(--arena-accent)]',
+                        filled && 'bg-[var(--arena-accent)]',
                     )}
                 />
             ))}
