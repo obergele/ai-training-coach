@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { daysFromCounts, toContext, type MemberRow, type WeekCountRow } from './compose'
+import { buildWeekScore, daysFromCounts, toContext, type MemberRow, type WeekCountRow } from './compose'
 
 const members: MemberRow[] = [
     {
@@ -89,5 +89,67 @@ describe('daysFromCounts', () => {
 
     it('returns seven empty days for a player with no rows', () => {
         expect(daysFromCounts([], 'p1').every((day) => day.categories.length === 0)).toBe(true)
+    })
+})
+
+describe('buildWeekScore', () => {
+    // ISO week 24 of 2026 is Mon 2026-06-08 to Sun 2026-06-14.
+    const DURING_WEEK_24 = new Date('2026-06-10T12:00:00Z')
+    const AFTER_WEEK_24 = new Date('2026-08-19T12:00:00Z')
+
+    const counts: WeekCountRow[] = [
+        { slot: 'p1', day_index: 0, category: 'RUN', workout_count: 2 },
+        { slot: 'p1', day_index: 2, category: 'RUN', workout_count: 1 },
+        { slot: 'p1', day_index: 6, category: 'GYM', workout_count: 1 },
+        { slot: 'p2', day_index: 1, category: 'RUN', workout_count: 1 },
+    ]
+
+    it('counts points, categories and the safety net per player', () => {
+        const score = buildWeekScore(members, counts, 2026, 24, AFTER_WEEK_24)!
+
+        expect(score.p1).toMatchObject({
+            points: 4,
+            runCount: 3,
+            gymCount: 1,
+            safetyNetSecured: true,
+            displayName: 'Ada',
+            accent: 'cyan',
+        })
+        expect(score.p2).toMatchObject({ points: 1, runCount: 1, gymCount: 0, safetyNetSecured: false })
+    })
+
+    it('carries the competition identity and the week start', () => {
+        const score = buildWeekScore(members, counts, 2026, 24, AFTER_WEEK_24)!
+
+        expect(score).toMatchObject({
+            competitionId: 'comp-1',
+            isoYear: 2026,
+            isoWeek: 24,
+            weekStart: '2026-06-08',
+            timezone: 'Europe/Helsinki',
+        })
+    })
+
+    it('reports a finished week as won', () => {
+        expect(buildWeekScore(members, counts, 2026, 24, AFTER_WEEK_24)!.outcome).toBe('p1')
+    })
+
+    it('reports the current week as in-progress', () => {
+        expect(buildWeekScore(members, counts, 2026, 24, DURING_WEEK_24)!.outcome).toBe('in-progress')
+    })
+
+    it('reports a finished week nobody played as empty', () => {
+        expect(buildWeekScore(members, [], 2026, 24, AFTER_WEEK_24)!.outcome).toBe('empty')
+    })
+
+    it('gives an unplayed week seven empty days rather than crashing', () => {
+        const score = buildWeekScore(members, [], 2026, 24, AFTER_WEEK_24)!
+
+        expect(score.p1.days).toHaveLength(7)
+        expect(score.p1.points).toBe(0)
+    })
+
+    it('returns null when the caller is in no competition', () => {
+        expect(buildWeekScore([], counts, 2026, 24, AFTER_WEEK_24)).toBeNull()
     })
 })

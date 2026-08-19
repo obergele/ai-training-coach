@@ -1,12 +1,16 @@
 import { displayNameOrFallback } from '@/utils/profile/profile'
+import { countCategory, countPoints, isSafetyNetSecured, resolveOutcome } from './score'
 import type {
     CompetitionContext,
     DayEntry,
     DayIndex,
     PlayerAccent,
     PlayerSlot,
+    PlayerWeek,
+    WeekScore,
     WorkoutCategory,
 } from './types'
+import { getCompetitionWeek, getWeekStartFor } from './week'
 
 /**
  * Pure composition of the arena-04 RPC payloads. Nothing here does I/O and
@@ -87,4 +91,54 @@ export function daysFromCounts(rows: WeekCountRow[], slot: PlayerSlot): DayEntry
     }
 
     return days
+}
+
+/**
+ * True when the requested week has finished in the competition's timezone.
+ * The current week is never complete, so its outcome stays 'in-progress'.
+ */
+function isWeekComplete(isoYear: number, isoWeek: number, timezone: string, now: Date): boolean {
+    const current = getCompetitionWeek(now, timezone)
+
+    return isoYear < current.isoYear || (isoYear === current.isoYear && isoWeek < current.isoWeek)
+}
+
+export function buildWeekScore(
+    members: MemberRow[],
+    counts: WeekCountRow[],
+    isoYear: number,
+    isoWeek: number,
+    now: Date,
+): WeekScore | null {
+    const context = toContext(members)
+    if (!context) return null
+
+    const player = (slot: PlayerSlot): PlayerWeek => {
+        const days = daysFromCounts(counts, slot)
+
+        return {
+            slot,
+            displayName: context[slot].displayName,
+            accent: context[slot].accent,
+            days,
+            points: countPoints(days),
+            runCount: countCategory(days, 'RUN'),
+            gymCount: countCategory(days, 'GYM'),
+            safetyNetSecured: isSafetyNetSecured(days),
+        }
+    }
+
+    const p1 = player('p1')
+    const p2 = player('p2')
+
+    return {
+        competitionId: context.competitionId,
+        isoYear,
+        isoWeek,
+        weekStart: getWeekStartFor(isoYear, isoWeek, context.timezone),
+        timezone: context.timezone,
+        p1,
+        p2,
+        outcome: resolveOutcome(p1, p2, isWeekComplete(isoYear, isoWeek, context.timezone, now)),
+    }
 }
