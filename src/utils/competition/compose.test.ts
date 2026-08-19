@@ -1,5 +1,13 @@
 import { describe, it, expect } from 'vitest'
-import { buildWeekScore, daysFromCounts, toContext, type MemberRow, type WeekCountRow } from './compose'
+import {
+    buildWeekScore,
+    buildYearGrid,
+    daysFromCounts,
+    toContext,
+    type MemberRow,
+    type WeekCountRow,
+    type YearCountRow,
+} from './compose'
 
 const members: MemberRow[] = [
     {
@@ -151,5 +159,93 @@ describe('buildWeekScore', () => {
 
     it('returns null when the caller is in no competition', () => {
         expect(buildWeekScore([], counts, 2026, 24, AFTER_WEEK_24)).toBeNull()
+    })
+})
+
+describe('buildYearGrid', () => {
+    // members starts the competition on 2026-01-05, which is ISO week 2 of 2026.
+    const NOW = new Date('2026-08-19T12:00:00Z') // ISO week 34 of 2026
+    const counts: YearCountRow[] = [
+        { iso_week: 24, slot: 'p1', points: 4, run_count: 3, gym_count: 1 },
+        { iso_week: 24, slot: 'p2', points: 1, run_count: 1, gym_count: 0 },
+        { iso_week: 25, slot: 'p2', points: 2, run_count: 2, gym_count: 0 },
+    ]
+
+    it('starts at the competition start week, not week 1', () => {
+        const grid = buildYearGrid(members, counts, 2026, NOW)!
+
+        expect(grid.weeks[0].isoWeek).toBe(2)
+    })
+
+    it('ends at the current week', () => {
+        const grid = buildYearGrid(members, counts, 2026, NOW)!
+
+        expect(grid.weeks[grid.weeks.length - 1].isoWeek).toBe(34)
+    })
+
+    it('has no gaps', () => {
+        const grid = buildYearGrid(members, counts, 2026, NOW)!
+
+        expect(grid.weeks.map((week) => week.isoWeek)).toEqual(
+            Array.from({ length: 33 }, (_, index) => index + 2),
+        )
+    })
+
+    it('marks a week neither player played as empty', () => {
+        const grid = buildYearGrid(members, counts, 2026, NOW)!
+        const week10 = grid.weeks.find((week) => week.isoWeek === 10)!
+
+        expect(week10).toMatchObject({
+            p1Points: 0,
+            p2Points: 0,
+            p1Secured: false,
+            p2Secured: false,
+            outcome: 'empty',
+        })
+    })
+
+    it('scores a contested week and its safety net', () => {
+        const grid = buildYearGrid(members, counts, 2026, NOW)!
+        const week24 = grid.weeks.find((week) => week.isoWeek === 24)!
+
+        expect(week24).toMatchObject({
+            p1Points: 4,
+            p2Points: 1,
+            p1Secured: true,
+            p2Secured: false,
+            outcome: 'p1',
+        })
+    })
+
+    it('scores a week only one player played', () => {
+        const grid = buildYearGrid(members, counts, 2026, NOW)!
+
+        expect(grid.weeks.find((week) => week.isoWeek === 25)!.outcome).toBe('p2')
+    })
+
+    it('marks the current week in-progress, not empty', () => {
+        const grid = buildYearGrid(members, counts, 2026, NOW)!
+
+        expect(grid.weeks.find((week) => week.isoWeek === 34)!.outcome).toBe('in-progress')
+    })
+
+    it('returns no weeks for a year before the competition started', () => {
+        expect(buildYearGrid(members, counts, 2025, NOW)!.weeks).toEqual([])
+    })
+
+    it('returns no weeks for a year after the current one', () => {
+        expect(buildYearGrid(members, counts, 2027, NOW)!.weeks).toEqual([])
+    })
+
+    it('fills a whole past year, including a 53rd week', () => {
+        // 2026 has 53 ISO weeks. Viewed from 2027, all of it is history.
+        const grid = buildYearGrid(members, [], 2026, new Date('2027-03-01T12:00:00Z'))!
+
+        expect(grid.weeks[0].isoWeek).toBe(2)
+        expect(grid.weeks[grid.weeks.length - 1].isoWeek).toBe(53)
+    })
+
+    it('returns null when the caller is in no competition', () => {
+        expect(buildYearGrid([], counts, 2026, NOW)).toBeNull()
     })
 })

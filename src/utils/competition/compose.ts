@@ -1,3 +1,4 @@
+import { getISOWeek, getISOWeekYear, getISOWeeksInYear, parseISO } from 'date-fns'
 import { displayNameOrFallback } from '@/utils/profile/profile'
 import { countCategory, countPoints, isSafetyNetSecured, resolveOutcome } from './score'
 import type {
@@ -9,6 +10,8 @@ import type {
     PlayerWeek,
     WeekScore,
     WorkoutCategory,
+    YearGrid,
+    YearWeek,
 } from './types'
 import { getCompetitionWeek, getWeekStartFor } from './week'
 
@@ -141,4 +144,62 @@ export function buildWeekScore(
         p2,
         outcome: resolveOutcome(p1, p2, isWeekComplete(isoYear, isoWeek, context.timezone, now)),
     }
+}
+
+export function buildYearGrid(
+    members: MemberRow[],
+    counts: YearCountRow[],
+    isoYear: number,
+    now: Date,
+): YearGrid | null {
+    const context = toContext(members)
+    if (!context) return null
+
+    // started_on is a bare 'yyyy-MM-dd', so it is read at face value for the
+    // same reason the RPC reads sessions.date at face value: there is no
+    // instant to convert. The timezone only decides which week is current.
+    const startedOn = parseISO(context.startedOn)
+    const startYear = getISOWeekYear(startedOn)
+    const current = getCompetitionWeek(now, context.timezone)
+
+    if (isoYear < startYear || isoYear > current.isoYear) {
+        return { competitionId: context.competitionId, isoYear, weeks: [] }
+    }
+
+    const firstWeek = isoYear === startYear ? getISOWeek(startedOn) : 1
+    const lastWeek =
+        isoYear === current.isoYear
+            ? current.isoWeek
+            // Any mid-year date resolves the ISO year unambiguously.
+            : getISOWeeksInYear(new Date(Date.UTC(isoYear, 5, 1)))
+
+    const bySlotAndWeek = new Map<string, YearCountRow>()
+    for (const row of counts) bySlotAndWeek.set(`${row.iso_week}:${row.slot}`, row)
+
+    const weeks: YearWeek[] = []
+    for (let isoWeek = firstWeek; isoWeek <= lastWeek; isoWeek += 1) {
+        const p1 = bySlotAndWeek.get(`${isoWeek}:p1`)
+        const p2 = bySlotAndWeek.get(`${isoWeek}:p2`)
+
+        // The same floor the week screens use: at least 3 runs and at least
+        // 1 gym. Derived from counts here because the year grid never needs
+        // the day-by-day breakdown.
+        const p1Secured = (p1?.run_count ?? 0) >= 3 && (p1?.gym_count ?? 0) >= 1
+        const p2Secured = (p2?.run_count ?? 0) >= 3 && (p2?.gym_count ?? 0) >= 1
+
+        weeks.push({
+            isoWeek,
+            p1Points: p1?.points ?? 0,
+            p2Points: p2?.points ?? 0,
+            p1Secured,
+            p2Secured,
+            outcome: resolveOutcome(
+                { points: p1?.points ?? 0, safetyNetSecured: p1Secured },
+                { points: p2?.points ?? 0, safetyNetSecured: p2Secured },
+                isWeekComplete(isoYear, isoWeek, context.timezone, now),
+            ),
+        })
+    }
+
+    return { competitionId: context.competitionId, isoYear, weeks }
 }
