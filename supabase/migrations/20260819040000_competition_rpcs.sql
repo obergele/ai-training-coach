@@ -27,6 +27,15 @@ DROP FUNCTION IF EXISTS public.get_my_competition();
 -- is_me replaces the user_id the feature request originally proposed. The
 -- wrapper only needs to know which of the two rows belongs to the caller, and
 -- a boolean answers that without a uuid ever crossing the boundary.
+--
+-- ORDER BY c.created_at DESC, m.slot with LIMIT 2 is a defensive guard, not
+-- an expected case: the current app only ever creates one competition per
+-- pair and nothing stops a person being seeded into a second one by mistake
+-- or by future feature work. Without the cap, a caller in two competitions
+-- would get all 4 rows back, ordered only by slot, silently breaking the
+-- frozen "exactly 0 or exactly 2 rows" contract Track B's toContext() relies
+-- on. With it, the caller always gets 0 rows or a clean pair from their most
+-- recently created competition.
 CREATE OR REPLACE FUNCTION public.get_my_competition()
 RETURNS TABLE (
     competition_id UUID,
@@ -57,7 +66,8 @@ AS $fn$
         FROM public.competition_members mine
         WHERE mine.user_id = auth.uid()
     )
-    ORDER BY m.slot;
+    ORDER BY c.created_at DESC, m.slot
+    LIMIT 2;
 $fn$;
 
 -- Postgres grants EXECUTE to PUBLIC by default when a function is created, so
@@ -108,16 +118,25 @@ BEGIN
     -- workout_count, and in plpgsql an unqualified reference to one of those
     -- raises "column reference is ambiguous" at call time, not at creation.
     -- GROUP BY uses ordinals for the same reason.
+    --
+    -- s.date >= c.started_on is the competition's lifetime floor. Without
+    -- it, p_iso_year/p_iso_week are caller-supplied and unconstrained: any
+    -- member could call this with a year before the competition existed and
+    -- read the opponent's full pre-competition training history, aggregate
+    -- but real. The membership check above proves who may ask; this line
+    -- limits what they may ask about.
     RETURN QUERY
     SELECT m.slot,
            (EXTRACT(ISODOW FROM s.date)::INT - 1),
            COALESCE(atype.category, 'OTHER'),
            COUNT(*)::INT
     FROM public.competition_members m
+    JOIN public.competitions c ON c.id = m.competition_id
     JOIN public.sessions s ON s.user_id = m.user_id
     JOIN public.activity_types atype ON atype.id = s.activity_type_id
     WHERE m.competition_id = p_competition_id
       AND atype.scores_points
+      AND s.date >= c.started_on
       AND EXTRACT(ISOYEAR FROM s.date)::INT = p_iso_year
       AND EXTRACT(WEEK FROM s.date)::INT = p_iso_week
     GROUP BY 1, 2, 3;
@@ -159,6 +178,9 @@ BEGIN
         RETURN;
     END IF;
 
+    -- s.date >= c.started_on: same lifetime floor as get_competition_week,
+    -- for the same reason — p_iso_year alone does not stop a caller reading
+    -- pre-competition history from earlier in the same calendar year.
     RETURN QUERY
     SELECT EXTRACT(WEEK FROM s.date)::INT,
            m.slot,
@@ -166,10 +188,12 @@ BEGIN
            COUNT(*) FILTER (WHERE COALESCE(atype.category, 'OTHER') = 'RUN')::INT,
            COUNT(*) FILTER (WHERE COALESCE(atype.category, 'OTHER') = 'GYM')::INT
     FROM public.competition_members m
+    JOIN public.competitions c ON c.id = m.competition_id
     JOIN public.sessions s ON s.user_id = m.user_id
     JOIN public.activity_types atype ON atype.id = s.activity_type_id
     WHERE m.competition_id = p_competition_id
       AND atype.scores_points
+      AND s.date >= c.started_on
       AND EXTRACT(ISOYEAR FROM s.date)::INT = p_iso_year
     GROUP BY 1, 2;
 END;
