@@ -37,6 +37,7 @@ reviewer does not re-litigate them.
 | D8 | Tokens are named `--arena-cyan` / `--arena-lime`, not `--player-1` / `--player-2` | With colour bound to the person rather than the side (D5), `--player-1` invites the exact bug D5 designs away — reading it as "the left one". See §8. |
 | D9 | Both features land on **one branch**, `arena-wave-0`, as two self-contained commits | They share zero files and are reviewed together. |
 | D10 | Local verification uses the **Supabase CLI** against Docker | Upgrades arena-01's central security claim from an assertion to an executed test. See §7. |
+| D11 | Non-scoring activity types are handled by **`activity_types.scores_points`**, not by a `SICK` member of `WorkoutCategory` | Confirmed by the owner. Sickness is not a kind of workout; a flag filters in one place and generalises to rest, injury and physio types without touching the enum or arena-05. Owned by arena-03 — see §9.5. |
 
 ## 3. Feature A — arena-01: Profiles & user identity
 
@@ -443,7 +444,7 @@ Recorded deliberately. A reviewer should check these were intended, not treat th
    `category = 'OTHER'` and scores. arena-03's edge-case list records "unmapped → OTHER:
    scores a point" without noticing it lands on `Sick`.
 
-   Recommended fix, owned by **arena-03**, not this branch: add
+   Fix confirmed by the owner (D11), owned by **arena-03**, not this branch: add
    `activity_types.scores_points BOOLEAN NOT NULL DEFAULT true` and exclude non-scoring
    rows when building `DayEntry`. A boolean is preferred over a `SICK` member of
    `WorkoutCategory`: sickness is not a kind of workout, putting it in the union forces
