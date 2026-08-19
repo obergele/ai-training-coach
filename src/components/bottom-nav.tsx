@@ -2,26 +2,16 @@
 
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
-import { PlusCircle, List, BarChart3, Target, Dumbbell, Weight, CalendarDays } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import type { NavLink } from '@/utils/profile/tier'
 
-export function BottomNav() {
+export function BottomNav({ links }: { links: NavLink[] }) {
     const pathname = usePathname()
 
     // Hide nav on auth routes
     if (pathname.startsWith('/login') || pathname.startsWith('/signup') || pathname === '/') {
         return null;
     }
-
-    const links = [
-        { href: '/history', label: 'History', icon: List },
-        { href: '/log', label: 'Log', icon: PlusCircle },
-        { href: '/stats', label: 'Stats', icon: BarChart3 },
-        { href: '/goals', label: 'Goals', icon: Target },
-        { href: '/plan', label: 'Plan', icon: CalendarDays },
-        { href: '/warmup', label: 'Warmup', icon: Dumbbell },
-        { href: '/workout', label: 'Workout', icon: Weight },
-    ]
 
     return (
         <nav className="fixed bottom-0 left-0 right-0 z-50 flex h-16 border-t bg-background/80 backdrop-blur-md">
