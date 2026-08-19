@@ -118,6 +118,91 @@ describe.skipIf(!stackIsUp)('competition RPCs', () => {
                 await admin.auth.admin.deleteUser(secondPartnerId)
             }
         })
+
+        it('returns a clean pair, not a mixed p1/p1 pair, when two competitions tie on created_at', async () => {
+            // competitions.created_at defaults to timezone('utc', now()), and
+            // now() is transaction-stable: every statement in one Postgres
+            // transaction observes the same value. Two competitions created
+            // in the same transaction therefore have an identical
+            // created_at, which is reproduced here explicitly rather than by
+            // wrapping two inserts in a literal transaction — the same tie,
+            // deterministically.
+            //
+            // Member A is seeded as 'p1' in both tied competitions on
+            // purpose. Under the old `ORDER BY c.created_at DESC, m.slot
+            // LIMIT 2` (applied to member rows, not to a chosen
+            // competition), a created_at tie falls through to sorting by
+            // slot — and with two 'p1' rows outranking both 'p2' rows, the
+            // two rows returned would be member A's 'p1' row from EACH tied
+            // competition: one competition entirely missing its 'p2' row.
+            // toContext() would then find a p1, find no p2, and return null.
+            const tiedCreatedAt = new Date().toISOString()
+
+            const createdX = await admin.auth.admin.createUser({
+                email: `rpc-tie-x-${fixture.stamp}@example.test`,
+                password: PASSWORD,
+                email_confirm: true,
+            })
+            expect(createdX.error).toBeNull()
+            const partnerXId = createdX.data.user!.id
+
+            const createdY = await admin.auth.admin.createUser({
+                email: `rpc-tie-y-${fixture.stamp}@example.test`,
+                password: PASSWORD,
+                email_confirm: true,
+            })
+            expect(createdY.error).toBeNull()
+            const partnerYId = createdY.data.user!.id
+
+            const compX = await admin
+                .from('competitions')
+                .insert({ name: 'Tied Arena X', started_on: '2026-03-01', created_at: tiedCreatedAt })
+                .select('id')
+                .single()
+            expect(compX.error).toBeNull()
+            const compXId = compX.data!.id
+
+            const compY = await admin
+                .from('competitions')
+                .insert({ name: 'Tied Arena Y', started_on: '2026-03-01', created_at: tiedCreatedAt })
+                .select('id')
+                .single()
+            expect(compY.error).toBeNull()
+            const compYId = compY.data!.id
+
+            // Member A is 'p1' in both — the arrangement that reproduces the
+            // bug (see comment above).
+            const membersX = await admin.from('competition_members').insert([
+                { competition_id: compXId, user_id: fixture.memberAId, slot: 'p1', accent: 'cyan' },
+                { competition_id: compXId, user_id: partnerXId, slot: 'p2', accent: 'lime' },
+            ])
+            expect(membersX.error).toBeNull()
+
+            const membersY = await admin.from('competition_members').insert([
+                { competition_id: compYId, user_id: fixture.memberAId, slot: 'p1', accent: 'cyan' },
+                { competition_id: compYId, user_id: partnerYId, slot: 'p2', accent: 'lime' },
+            ])
+            expect(membersY.error).toBeNull()
+
+            try {
+                const { data, error } = await fixture.memberA.rpc('get_my_competition')
+
+                expect(error).toBeNull()
+                expect(data).toHaveLength(2)
+
+                const competitionIds = new Set(data!.map((row: { competition_id: string }) => row.competition_id))
+                expect(competitionIds.size).toBe(1)
+                expect([compXId, compYId]).toContain([...competitionIds][0])
+
+                expect(data!.map((row: { slot: string }) => row.slot).sort()).toEqual(['p1', 'p2'])
+                expect(data!.filter((row: { is_me: boolean }) => row.is_me)).toHaveLength(1)
+            } finally {
+                await admin.from('competitions').delete().eq('id', compXId)
+                await admin.from('competitions').delete().eq('id', compYId)
+                await admin.auth.admin.deleteUser(partnerXId)
+                await admin.auth.admin.deleteUser(partnerYId)
+            }
+        })
     })
 
     describe('get_competition_week', () => {

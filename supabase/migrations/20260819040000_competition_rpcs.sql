@@ -28,14 +28,29 @@ DROP FUNCTION IF EXISTS public.get_my_competition();
 -- wrapper only needs to know which of the two rows belongs to the caller, and
 -- a boolean answers that without a uuid ever crossing the boundary.
 --
--- ORDER BY c.created_at DESC, m.slot with LIMIT 2 is a defensive guard, not
--- an expected case: the current app only ever creates one competition per
--- pair and nothing stops a person being seeded into a second one by mistake
--- or by future feature work. Without the cap, a caller in two competitions
--- would get all 4 rows back, ordered only by slot, silently breaking the
--- frozen "exactly 0 or exactly 2 rows" contract Track B's toContext() relies
--- on. With it, the caller always gets 0 rows or a clean pair from their most
--- recently created competition.
+-- The WHERE clause below selects one competition id first and only then
+-- joins its member rows — it does NOT limit the row-producing query itself.
+-- That is deliberate, not stylistic. `competitions.created_at` defaults to
+-- `timezone('utc', now())`, and `now()` is transaction-stable: every
+-- statement in one transaction sees the same value. Two competitions created
+-- in the same transaction (a plausible seed/admin/future-feature path, not
+-- just a contrived test) therefore tie on created_at. An `ORDER BY
+-- c.created_at DESC, m.slot LIMIT 2` over the *member* rows breaks that tie
+-- on `slot` instead — and since both competitions each contribute one 'p1'
+-- row and one 'p2' row, `slot` sorts the two 'p1' rows adjacent and ahead of
+-- both 'p2' rows, so LIMIT 2 can return two 'p1' rows from two different
+-- competitions. toContext() then finds a p1, finds no p2, and returns null:
+-- the Arena silently reports "no competition" for a caller who has one.
+--
+-- Selecting the competition id first (breaking the created_at tie on `cc.id`
+-- instead, which is never duplicated) makes a mixed pair unrepresentable:
+-- every row returned belongs to the one chosen competition, so the result is
+-- always 0 rows or a clean pair. This also drops the undocumented assumption
+-- that every competition has exactly 2 members — the outer query no longer
+-- caps the row count itself, it constrains which competition's rows appear.
+--
+-- Do not "simplify" this back to `ORDER BY c.created_at DESC, m.slot LIMIT
+-- 2` on the member rows — that is the bug this comment describes.
 CREATE OR REPLACE FUNCTION public.get_my_competition()
 RETURNS TABLE (
     competition_id UUID,
@@ -61,13 +76,15 @@ AS $fn$
     FROM public.competitions c
     JOIN public.competition_members m ON m.competition_id = c.id
     LEFT JOIN public.profiles p ON p.id = m.user_id
-    WHERE c.id IN (
-        SELECT mine.competition_id
+    WHERE c.id = (
+        SELECT cc.id
         FROM public.competition_members mine
+        JOIN public.competitions cc ON cc.id = mine.competition_id
         WHERE mine.user_id = auth.uid()
+        ORDER BY cc.created_at DESC, cc.id DESC
+        LIMIT 1
     )
-    ORDER BY c.created_at DESC, m.slot
-    LIMIT 2;
+    ORDER BY m.slot;
 $fn$;
 
 -- Postgres grants EXECUTE to PUBLIC by default when a function is created, so
