@@ -1,169 +1,50 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
+import {
+    API_URL,
+    ANON_KEY,
+    ISO_YEAR,
+    ISO_WEEK,
+    MONDAY,
+    PRE_ISO_YEAR,
+    PRE_ISO_WEEK,
+    PASSWORD,
+    checkStackIsUp,
+    guardCIStackDown,
+    makeAdminClient,
+    seedCompetitionFixture,
+    teardownCompetitionFixture,
+    type CompetitionFixture,
+} from './competition-fixtures'
 
-// Local development values, published by the CLI — never production credentials.
-const API_URL = process.env.SUPABASE_LOCAL_URL ?? 'http://127.0.0.1:55321'
-const ANON_KEY =
-    process.env.SUPABASE_LOCAL_ANON_KEY ??
-    'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZS1kZW1vIiwicm9sZSI6ImFub24iLCJleHAiOjE5ODM4MTI5OTZ9.CRXP1A7WOeoJeXxjNni43kdQwgnWNReilDMblYTn_I0'
-const SERVICE_ROLE_KEY =
-    process.env.SUPABASE_LOCAL_SERVICE_ROLE_KEY ??
-    'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZS1kZW1vIiwicm9sZSI6InNlcnZpY2Vfcm9sZSIsImV4cCI6MTk4MzgxMjk5Nn0.EGIM96RAZx35lJzdJsyH-qQwv8Hdp7fsn3W0YpN81IU'
+const stackIsUp = await checkStackIsUp()
 
-const PASSWORD = 'password123!'
-
-// ISO week 24 of 2026 runs Monday 2026-06-08 to Sunday 2026-06-14. Fixed dates
-// in the past, so the week is always complete no matter when the suite runs.
-const MONDAY = '2026-06-08'
-const TUESDAY = '2026-06-09'
-const SUNDAY = '2026-06-14'
-const ISO_YEAR = 2026
-const ISO_WEEK = 24
-
-// The competition's started_on is 2026-01-05, which begins ISO week 2 of
-// 2026. 2026-01-01 falls in ISO week 1 of the same ISO year and is
-// unambiguously before started_on — a genuine pre-competition date, not
-// merely a week with no data in it.
-const PRE_COMPETITION_DATE = '2026-01-01'
-const PRE_ISO_YEAR = 2026
-const PRE_ISO_WEEK = 1
-
-const stackIsUp = await fetch(`${API_URL}/rest/v1/`, {
-    headers: { apikey: ANON_KEY },
-    signal: AbortSignal.timeout(2000),
-})
-    .then(() => true)
-    .catch(() => false)
-
-// describe.skipIf(!stackIsUp) below means this whole suite skips green when
-// Docker is down — fine on a laptop, not fine in CI. This is the app's only
-// cross-user read: letting its privacy-boundary suite vanish silently would
-// hide the security boundary going untested behind a passing build, instead
-// of failing loud the way a missing Supabase service should. Local behaviour
-// is unchanged; this only tightens CI.
-if (process.env.CI && !stackIsUp) {
-    throw new Error(
-        'Supabase local stack is unreachable in CI. competition-rpc.test.ts ' +
-            'covers the only cross-user read in this app and must not be ' +
-            'allowed to skip silently — fix the stack instead of ignoring this.',
-    )
-}
+// This whole suite skips green when Docker is down — fine on a laptop, not
+// fine in CI. This is the app's only cross-user read; letting its
+// privacy-boundary suite vanish silently would hide the security boundary
+// going untested behind a passing build, instead of failing loud the way a
+// missing Supabase service should.
+guardCIStackDown(
+    stackIsUp,
+    'competition-rpc.test.ts covers the only cross-user read in this app and must not ' +
+        'be allowed to skip silently — fix the stack instead of ignoring this.',
+)
 
 describe.skipIf(!stackIsUp)('competition RPCs', () => {
-    const admin = createClient(API_URL, SERVICE_ROLE_KEY, { auth: { persistSession: false } })
-    const stamp = Date.now()
-
-    let memberAId = ''
-    let memberBId = ''
-    let outsiderId = ''
-    let competitionId = ''
-    // Hoisted out of beforeAll so the write-boundary test in the privacy
-    // boundary describe below can attempt to insert a session for player B
-    // using a real activity_type_id of theirs.
-    let bRunActivityTypeId = ''
-    let memberA: SupabaseClient
-    let outsider: SupabaseClient
-
-    async function signIn(email: string): Promise<SupabaseClient> {
-        const client = createClient(API_URL, ANON_KEY, { auth: { persistSession: false } })
-        const { error } = await client.auth.signInWithPassword({ email, password: PASSWORD })
-        expect(error).toBeNull()
-        return client
-    }
-
-    async function addActivityType(
-        userId: string,
-        name: string,
-        category: string,
-        scoresPoints = true,
-    ): Promise<string> {
-        const { data, error } = await admin
-            .from('activity_types')
-            .insert({ user_id: userId, name, has_distance: false, category, scores_points: scoresPoints })
-            .select('id')
-            .single()
-        expect(error).toBeNull()
-        return data!.id
-    }
-
-    async function addSession(userId: string, activityTypeId: string, date: string) {
-        const { error } = await admin.from('sessions').insert({
-            user_id: userId,
-            activity_type_id: activityTypeId,
-            date,
-            time: '07:30',
-            duration_minutes: 45,
-            load: 100,
-        })
-        expect(error).toBeNull()
-    }
+    const admin = makeAdminClient()
+    let fixture: CompetitionFixture
 
     beforeAll(async () => {
-        const emails = [
-            `rpc-a-${stamp}@example.test`,
-            `rpc-b-${stamp}@example.test`,
-            `rpc-c-${stamp}@example.test`,
-        ]
-        const ids: string[] = []
-        for (const email of emails) {
-            const created = await admin.auth.admin.createUser({ email, password: PASSWORD, email_confirm: true })
-            expect(created.error).toBeNull()
-            ids.push(created.data.user!.id)
-        }
-        ;[memberAId, memberBId, outsiderId] = ids
-
-        for (const [id, name] of [[memberAId, 'Ada'], [memberBId, 'Linus']] as const) {
-            const { error } = await admin.from('profiles').upsert({ id, display_name: name })
-            expect(error).toBeNull()
-        }
-
-        const competition = await admin
-            .from('competitions')
-            .insert({ name: 'RPC Arena', started_on: '2026-01-05' })
-            .select('id')
-            .single()
-        expect(competition.error).toBeNull()
-        competitionId = competition.data!.id
-
-        const members = await admin.from('competition_members').insert([
-            { competition_id: competitionId, user_id: memberAId, slot: 'p1', accent: 'cyan' },
-            { competition_id: competitionId, user_id: memberBId, slot: 'p2', accent: 'lime' },
-        ])
-        expect(members.error).toBeNull()
-
-        // Player A: 2 runs on Monday, 1 gym on Sunday, 1 non-scoring Sick session.
-        const aRun = await addActivityType(memberAId, `Run ${stamp}`, 'RUN')
-        const aGym = await addActivityType(memberAId, `Gym ${stamp}`, 'GYM')
-        const aSick = await addActivityType(memberAId, `Sick ${stamp}`, 'OTHER', false)
-        await addSession(memberAId, aRun, MONDAY)
-        await addSession(memberAId, aRun, MONDAY)
-        await addSession(memberAId, aGym, SUNDAY)
-        await addSession(memberAId, aSick, TUESDAY)
-
-        // A genuine pre-competition run, logged before started_on. If the
-        // week/year RPCs did not floor on started_on, this would leak real
-        // (if aggregate) pre-competition training history to the opponent.
-        await addSession(memberAId, aRun, PRE_COMPETITION_DATE)
-
-        // Player B: 1 run on Tuesday.
-        const bRun = await addActivityType(memberBId, `Run ${stamp}`, 'RUN')
-        await addSession(memberBId, bRun, TUESDAY)
-        bRunActivityTypeId = bRun
-
-        memberA = await signIn(emails[0])
-        outsider = await signIn(emails[2])
+        fixture = await seedCompetitionFixture(admin)
     })
 
     afterAll(async () => {
-        await admin.from('competitions').delete().eq('id', competitionId)
-        for (const id of [memberAId, memberBId, outsiderId]) {
-            if (id) await admin.auth.admin.deleteUser(id)
-        }
+        await teardownCompetitionFixture(admin, fixture)
     })
 
     describe('get_my_competition', () => {
         it('returns both members with exactly one is_me', async () => {
-            const { data, error } = await memberA.rpc('get_my_competition')
+            const { data, error } = await fixture.memberA.rpc('get_my_competition')
 
             expect(error).toBeNull()
             expect(data).toHaveLength(2)
@@ -172,7 +53,7 @@ describe.skipIf(!stackIsUp)('competition RPCs', () => {
         })
 
         it('returns exactly the documented columns', async () => {
-            const { data } = await memberA.rpc('get_my_competition')
+            const { data } = await fixture.memberA.rpc('get_my_competition')
 
             expect(Object.keys(data![0]).sort()).toEqual(
                 ['accent', 'competition_id', 'display_name', 'is_me', 'slot', 'started_on', 'timezone'].sort(),
@@ -180,7 +61,7 @@ describe.skipIf(!stackIsUp)('competition RPCs', () => {
         })
 
         it('shows the caller their opponent display name', async () => {
-            const { data } = await memberA.rpc('get_my_competition')
+            const { data } = await fixture.memberA.rpc('get_my_competition')
             const names = data!.map((row: { display_name: string }) => row.display_name)
 
             expect(names).toContain('Ada')
@@ -188,7 +69,7 @@ describe.skipIf(!stackIsUp)('competition RPCs', () => {
         })
 
         it('returns nothing to someone in no competition', async () => {
-            const { data, error } = await outsider.rpc('get_my_competition')
+            const { data, error } = await fixture.outsider.rpc('get_my_competition')
 
             expect(error).toBeNull()
             expect(data).toEqual([])
@@ -203,7 +84,7 @@ describe.skipIf(!stackIsUp)('competition RPCs', () => {
             // competitions, ordered only by slot — silently breaking the
             // "exactly 0 or exactly 2 rows" contract Track B relies on.
             const created = await admin.auth.admin.createUser({
-                email: `rpc-second-${stamp}@example.test`,
+                email: `rpc-second-${fixture.stamp}@example.test`,
                 password: PASSWORD,
                 email_confirm: true,
             })
@@ -219,13 +100,13 @@ describe.skipIf(!stackIsUp)('competition RPCs', () => {
             const secondId = second.data!.id
 
             const secondMembers = await admin.from('competition_members').insert([
-                { competition_id: secondId, user_id: memberAId, slot: 'p1', accent: 'cyan' },
+                { competition_id: secondId, user_id: fixture.memberAId, slot: 'p1', accent: 'cyan' },
                 { competition_id: secondId, user_id: secondPartnerId, slot: 'p2', accent: 'lime' },
             ])
             expect(secondMembers.error).toBeNull()
 
             try {
-                const { data, error } = await memberA.rpc('get_my_competition')
+                const { data, error } = await fixture.memberA.rpc('get_my_competition')
 
                 expect(error).toBeNull()
                 expect(data).toHaveLength(2)
@@ -242,14 +123,14 @@ describe.skipIf(!stackIsUp)('competition RPCs', () => {
     describe('get_competition_week', () => {
         async function week(client: SupabaseClient, isoYear = ISO_YEAR, isoWeek = ISO_WEEK) {
             return client.rpc('get_competition_week', {
-                p_competition_id: competitionId,
+                p_competition_id: fixture.competitionId,
                 p_iso_year: isoYear,
                 p_iso_week: isoWeek,
             })
         }
 
         it('returns exactly the documented columns', async () => {
-            const { data, error } = await week(memberA)
+            const { data, error } = await week(fixture.memberA)
 
             expect(error).toBeNull()
             expect(Object.keys(data![0]).sort()).toEqual(
@@ -258,7 +139,7 @@ describe.skipIf(!stackIsUp)('competition RPCs', () => {
         })
 
         it('maps Monday to day_index 0 and Sunday to 6', async () => {
-            const { data } = await week(memberA)
+            const { data } = await week(fixture.memberA)
             const monday = data!.find(
                 (r: { slot: string; category: string }) => r.slot === 'p1' && r.category === 'RUN',
             )
@@ -273,7 +154,7 @@ describe.skipIf(!stackIsUp)('competition RPCs', () => {
         })
 
         it('lets a member see the opponent counts', async () => {
-            const { data } = await week(memberA)
+            const { data } = await week(fixture.memberA)
             const opponent = data!.filter((r: { slot: string }) => r.slot === 'p2')
 
             expect(opponent).toHaveLength(1)
@@ -281,7 +162,7 @@ describe.skipIf(!stackIsUp)('competition RPCs', () => {
         })
 
         it('excludes a session whose activity type does not score', async () => {
-            const { data, error } = await week(memberA)
+            const { data, error } = await week(fixture.memberA)
 
             expect(error).toBeNull()
             // The Sick session sits on Tuesday for p1 and must not appear.
@@ -300,31 +181,31 @@ describe.skipIf(!stackIsUp)('competition RPCs', () => {
         })
 
         it('returns zero rows and no error to a non-member', async () => {
-            const { data, error } = await week(outsider)
+            const { data, error } = await week(fixture.outsider)
 
             expect(error).toBeNull()
             expect(data).toEqual([])
         })
 
         it('returns zero rows for a week nobody trained in', async () => {
-            const { data, error } = await week(memberA, 2026, 25)
+            const { data, error } = await week(fixture.memberA, 2026, 25)
 
             expect(error).toBeNull()
             expect(data).toEqual([])
         })
 
         it('returns zero rows for a week before the competition started', async () => {
-            // Player A genuinely trained in PRE_ISO_WEEK (see the beforeAll
-            // fixture) — this is not the "nobody trained" case above. Without
-            // the s.date >= c.started_on floor, this would return that row.
-            const { data, error } = await week(memberA, PRE_ISO_YEAR, PRE_ISO_WEEK)
+            // Player A genuinely trained in PRE_ISO_WEEK (see the fixture) —
+            // this is not the "nobody trained" case above. Without the
+            // s.date >= c.started_on floor, this would return that row.
+            const { data, error } = await week(fixture.memberA, PRE_ISO_YEAR, PRE_ISO_WEEK)
 
             expect(error).toBeNull()
             expect(data).toEqual([])
         })
 
         it('returns zero rows for a future week', async () => {
-            const { data, error } = await week(memberA, 2099, 1)
+            const { data, error } = await week(fixture.memberA, 2099, 1)
 
             expect(error).toBeNull()
             expect(data).toEqual([])
@@ -334,13 +215,13 @@ describe.skipIf(!stackIsUp)('competition RPCs', () => {
     describe('get_competition_year', () => {
         async function year(client: SupabaseClient, isoYear = ISO_YEAR) {
             return client.rpc('get_competition_year', {
-                p_competition_id: competitionId,
+                p_competition_id: fixture.competitionId,
                 p_iso_year: isoYear,
             })
         }
 
         it('returns exactly the documented columns', async () => {
-            const { data, error } = await year(memberA)
+            const { data, error } = await year(fixture.memberA)
 
             expect(error).toBeNull()
             expect(Object.keys(data![0]).sort()).toEqual(
@@ -349,7 +230,7 @@ describe.skipIf(!stackIsUp)('competition RPCs', () => {
         })
 
         it('aggregates points and category counts per slot per week', async () => {
-            const { data } = await year(memberA)
+            const { data } = await year(fixture.memberA)
             const p1 = data!.find(
                 (r: { iso_week: number; slot: string }) => r.iso_week === ISO_WEEK && r.slot === 'p1',
             )
@@ -363,7 +244,7 @@ describe.skipIf(!stackIsUp)('competition RPCs', () => {
         })
 
         it('omits weeks with no activity rather than returning zeros', async () => {
-            const { data } = await year(memberA)
+            const { data } = await year(fixture.memberA)
 
             // .every() on an empty array is vacuously true — assert there is
             // at least one row before trusting that every row matches.
@@ -372,14 +253,14 @@ describe.skipIf(!stackIsUp)('competition RPCs', () => {
         })
 
         it('returns zero rows and no error to a non-member', async () => {
-            const { data, error } = await year(outsider)
+            const { data, error } = await year(fixture.outsider)
 
             expect(error).toBeNull()
             expect(data).toEqual([])
         })
 
         it('returns zero rows for a year with no activity', async () => {
-            const { data, error } = await year(memberA, 2099)
+            const { data, error } = await year(fixture.memberA, 2099)
 
             expect(error).toBeNull()
             expect(data).toEqual([])
@@ -417,14 +298,14 @@ describe.skipIf(!stackIsUp)('competition RPCs', () => {
         ]
 
         async function allPayloads(): Promise<string> {
-            const mine = await memberA.rpc('get_my_competition')
-            const week = await memberA.rpc('get_competition_week', {
-                p_competition_id: competitionId,
+            const mine = await fixture.memberA.rpc('get_my_competition')
+            const week = await fixture.memberA.rpc('get_competition_week', {
+                p_competition_id: fixture.competitionId,
                 p_iso_year: ISO_YEAR,
                 p_iso_week: ISO_WEEK,
             })
-            const year = await memberA.rpc('get_competition_year', {
-                p_competition_id: competitionId,
+            const year = await fixture.memberA.rpc('get_competition_year', {
+                p_competition_id: fixture.competitionId,
                 p_iso_year: ISO_YEAR,
             })
 
@@ -459,7 +340,7 @@ describe.skipIf(!stackIsUp)('competition RPCs', () => {
         })
 
         it('leaks no session id through any RPC', async () => {
-            const { data: sessions } = await admin.from('sessions').select('id').eq('user_id', memberBId)
+            const { data: sessions } = await admin.from('sessions').select('id').eq('user_id', fixture.memberBId)
             const payload = await allPayloads()
 
             expect(sessions!.length).toBeGreaterThan(0)
@@ -469,7 +350,7 @@ describe.skipIf(!stackIsUp)('competition RPCs', () => {
         })
 
         it('does not let one player read the other raw sessions rows', async () => {
-            const { data, error } = await memberA.from('sessions').select('*').eq('user_id', memberBId)
+            const { data, error } = await fixture.memberA.from('sessions').select('*').eq('user_id', fixture.memberBId)
 
             expect(error).toBeNull()
             expect(data).toEqual([])
@@ -482,9 +363,9 @@ describe.skipIf(!stackIsUp)('competition RPCs', () => {
             // user_id) stand between that grant and cross-player writes.
             // This proves insert/update/delete are covered too, not just
             // the read the test above already checks.
-            const insert = await memberA.from('sessions').insert({
-                user_id: memberBId,
-                activity_type_id: bRunActivityTypeId,
+            const insert = await fixture.memberA.from('sessions').insert({
+                user_id: fixture.memberBId,
+                activity_type_id: fixture.bRunActivityTypeId,
                 date: MONDAY,
                 time: '07:30',
                 duration_minutes: 45,
@@ -492,18 +373,18 @@ describe.skipIf(!stackIsUp)('competition RPCs', () => {
             })
             expect(insert.error).not.toBeNull()
 
-            const update = await memberA
+            const update = await fixture.memberA
                 .from('sessions')
                 .update({ load: 999 })
-                .eq('user_id', memberBId)
+                .eq('user_id', fixture.memberBId)
                 .select()
             expect(update.error).toBeNull()
             expect(update.data).toEqual([])
 
-            const remove = await memberA
+            const remove = await fixture.memberA
                 .from('sessions')
                 .delete()
-                .eq('user_id', memberBId)
+                .eq('user_id', fixture.memberBId)
                 .select()
             expect(remove.error).toBeNull()
             expect(remove.data).toEqual([])
@@ -514,8 +395,8 @@ describe.skipIf(!stackIsUp)('competition RPCs', () => {
             const { data: survivors } = await admin
                 .from('sessions')
                 .select('id')
-                .eq('user_id', memberBId)
-                .eq('activity_type_id', bRunActivityTypeId)
+                .eq('user_id', fixture.memberBId)
+                .eq('activity_type_id', fixture.bRunActivityTypeId)
             expect(survivors!.length).toBeGreaterThan(0)
         })
 
@@ -524,12 +405,12 @@ describe.skipIf(!stackIsUp)('competition RPCs', () => {
 
             const mine = await anon.rpc('get_my_competition')
             const week = await anon.rpc('get_competition_week', {
-                p_competition_id: competitionId,
+                p_competition_id: fixture.competitionId,
                 p_iso_year: ISO_YEAR,
                 p_iso_week: ISO_WEEK,
             })
             const year = await anon.rpc('get_competition_year', {
-                p_competition_id: competitionId,
+                p_competition_id: fixture.competitionId,
                 p_iso_year: ISO_YEAR,
             })
 
