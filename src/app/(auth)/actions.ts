@@ -29,6 +29,21 @@ export async function seedActivities(supabase: SupabaseClient, userId: string) {
     }
 }
 
+/**
+ * Belt-and-braces profile creation. The DB trigger on auth.users is the source
+ * of truth; this covers a user created outside the normal signup path, where the
+ * only symptom would be the Arena silently rendering PLAYER for a real person.
+ */
+export async function ensureProfile(supabase: SupabaseClient, userId: string) {
+    const { error } = await supabase
+        .from('profiles')
+        .upsert({ id: userId }, { onConflict: 'id', ignoreDuplicates: true })
+
+    if (error) {
+        console.error('Failed to ensure profile row:', error.message)
+    }
+}
+
 export async function login(prevState: AuthState, formData: FormData) {
     const supabase = await createClient()
 
@@ -47,6 +62,7 @@ export async function login(prevState: AuthState, formData: FormData) {
     // Ensure activities are seeded
     if (authData.user) {
         await seedActivities(supabase, authData.user.id)
+        await ensureProfile(supabase, authData.user.id)
     }
 
     revalidatePath('/log', 'layout')
@@ -69,6 +85,7 @@ export async function signup(prevState: AuthState, formData: FormData) {
 
     if (authData.user) {
         await seedActivities(supabase, authData.user.id)
+        await ensureProfile(supabase, authData.user.id)
     }
 
     revalidatePath('/log', 'layout')
