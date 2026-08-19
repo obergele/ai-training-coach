@@ -20,6 +20,14 @@ const SUNDAY = '2026-06-14'
 const ISO_YEAR = 2026
 const ISO_WEEK = 24
 
+// The competition's started_on is 2026-01-05, which begins ISO week 2 of
+// 2026. 2026-01-01 falls in ISO week 1 of the same ISO year and is
+// unambiguously before started_on — a genuine pre-competition date, not
+// merely a week with no data in it.
+const PRE_COMPETITION_DATE = '2026-01-01'
+const PRE_ISO_YEAR = 2026
+const PRE_ISO_WEEK = 1
+
 const stackIsUp = await fetch(`${API_URL}/rest/v1/`, {
     headers: { apikey: ANON_KEY },
     signal: AbortSignal.timeout(2000),
@@ -114,6 +122,11 @@ describe.skipIf(!stackIsUp)('competition RPCs', () => {
         await addSession(memberAId, aGym, SUNDAY)
         await addSession(memberAId, aSick, TUESDAY)
 
+        // A genuine pre-competition run, logged before started_on. If the
+        // week/year RPCs did not floor on started_on, this would leak real
+        // (if aggregate) pre-competition training history to the opponent.
+        await addSession(memberAId, aRun, PRE_COMPETITION_DATE)
+
         // Player B: 1 run on Tuesday.
         const bRun = await addActivityType(memberBId, `Run ${stamp}`, 'RUN')
         await addSession(memberBId, bRun, TUESDAY)
@@ -160,6 +173,50 @@ describe.skipIf(!stackIsUp)('competition RPCs', () => {
 
             expect(error).toBeNull()
             expect(data).toEqual([])
+        })
+
+        it('returns exactly one competition when the caller belongs to two', async () => {
+            // A second, newer competition with member A in it too. Fully
+            // self-contained: a fresh user, a fresh competition, both torn
+            // down in `finally` so no other test in this file observes it.
+            // Without the ORDER BY/LIMIT guard this migration adds,
+            // get_my_competition would return all 4 rows from both
+            // competitions, ordered only by slot — silently breaking the
+            // "exactly 0 or exactly 2 rows" contract Track B relies on.
+            const created = await admin.auth.admin.createUser({
+                email: `rpc-second-${stamp}@example.test`,
+                password: PASSWORD,
+                email_confirm: true,
+            })
+            expect(created.error).toBeNull()
+            const secondPartnerId = created.data.user!.id
+
+            const second = await admin
+                .from('competitions')
+                .insert({ name: 'Second Arena', started_on: '2026-02-01' })
+                .select('id')
+                .single()
+            expect(second.error).toBeNull()
+            const secondId = second.data!.id
+
+            const secondMembers = await admin.from('competition_members').insert([
+                { competition_id: secondId, user_id: memberAId, slot: 'p1', accent: 'cyan' },
+                { competition_id: secondId, user_id: secondPartnerId, slot: 'p2', accent: 'lime' },
+            ])
+            expect(secondMembers.error).toBeNull()
+
+            try {
+                const { data, error } = await memberA.rpc('get_my_competition')
+
+                expect(error).toBeNull()
+                expect(data).toHaveLength(2)
+                expect(
+                    data!.every((row: { competition_id: string }) => row.competition_id === secondId),
+                ).toBe(true)
+            } finally {
+                await admin.from('competitions').delete().eq('id', secondId)
+                await admin.auth.admin.deleteUser(secondPartnerId)
+            }
         })
     })
 
@@ -222,6 +279,16 @@ describe.skipIf(!stackIsUp)('competition RPCs', () => {
 
         it('returns zero rows for a week nobody trained in', async () => {
             const { data, error } = await week(memberA, 2026, 25)
+
+            expect(error).toBeNull()
+            expect(data).toEqual([])
+        })
+
+        it('returns zero rows for a week before the competition started', async () => {
+            // Player A genuinely trained in PRE_ISO_WEEK (see the beforeAll
+            // fixture) — this is not the "nobody trained" case above. Without
+            // the s.date >= c.started_on floor, this would return that row.
+            const { data, error } = await week(memberA, PRE_ISO_YEAR, PRE_ISO_WEEK)
 
             expect(error).toBeNull()
             expect(data).toEqual([])
