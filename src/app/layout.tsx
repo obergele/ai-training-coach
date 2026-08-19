@@ -2,6 +2,8 @@ import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import { BottomNav } from "@/components/bottom-nav";
+import { getMyTier } from "@/utils/profile/get-tier";
+import { navLinksFor } from "@/utils/profile/nav-links";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -18,11 +20,13 @@ export const metadata: Metadata = {
   description: "Track and analyze your fitness journey",
 };
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  const tier = await getMyTier();
+
   return (
     <html lang="en" className="dark">
       <body
@@ -31,7 +35,7 @@ export default function RootLayout({
         <main className="min-h-screen">
           {children}
         </main>
-        <BottomNav />
+        <BottomNav links={navLinksFor(tier)} />
       </body>
     </html>
   );

@@ -2,6 +2,7 @@
 
 import { createClient } from '@/utils/supabase/server'
 import { revalidatePath } from 'next/cache'
+import { getMyTier } from '@/utils/profile/get-tier'
 
 type SessionInput = {
     activity_type_id: string
@@ -49,6 +50,11 @@ export async function addWeightLog(data: WeightLogInput) {
     const supabase = await createClient()
     const { data: userData } = await supabase.auth.getUser()
     if (!userData?.user) return { error: 'Not authenticated' }
+
+    // A Server Action POSTs to its own page path — /log — which is on the
+    // competitor allow-list, so the middleware gate never sees it. Hiding the
+    // form in page.tsx is presentation; this is the enforcement.
+    if ((await getMyTier()) !== 'full') return { error: 'Weight logging is not available for your account' }
 
     const { error } = await supabase.from('weight_logs').insert({
         user_id: userData.user.id,

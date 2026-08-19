@@ -37,15 +37,15 @@ export async function updateSession(request: NextRequest) {
         // no user, redirect to login unless on auth route or landing page
         const url = request.nextUrl.clone()
         url.pathname = '/login'
-        return NextResponse.redirect(url)
+        return { response: NextResponse.redirect(url), user, supabase }
     }
 
     if (user && isAuthRoute) {
         // user is already logged in, redirect them to dashboard (/log or /history) if they try to access login/signup
         const url = request.nextUrl.clone()
         url.pathname = '/log'
-        return NextResponse.redirect(url)
+        return { response: NextResponse.redirect(url), user, supabase }
     }
 
-    return supabaseResponse
+    return { response: supabaseResponse, user, supabase }
 }

@@ -17,13 +17,13 @@ export async function seedActivities(supabase: SupabaseClient, userId: string) {
 
     if (!existing || existing.length === 0) {
         const seedData = [
-            { user_id: userId, name: 'Run', has_distance: true },
-            { user_id: userId, name: 'Cycling', has_distance: true },
-            { user_id: userId, name: 'Swim', has_distance: true },
-            { user_id: userId, name: 'Ice Skating', has_distance: true },
-            { user_id: userId, name: 'Treadmill', has_distance: false },
-            { user_id: userId, name: 'Tennis', has_distance: false },
-            { user_id: userId, name: 'Gym', has_distance: false }
+            { user_id: userId, name: 'Run', has_distance: true, category: 'RUN' },
+            { user_id: userId, name: 'Cycling', has_distance: true, category: 'CYCLING' },
+            { user_id: userId, name: 'Swim', has_distance: true, category: 'SWIM' },
+            { user_id: userId, name: 'Ice Skating', has_distance: true, category: 'SKATING' },
+            { user_id: userId, name: 'Treadmill', has_distance: false, category: 'TREADMILL' },
+            { user_id: userId, name: 'Tennis', has_distance: false, category: 'TENNIS' },
+            { user_id: userId, name: 'Gym', has_distance: false, category: 'GYM' }
         ]
         await supabase.from('activity_types').insert(seedData)
     }
