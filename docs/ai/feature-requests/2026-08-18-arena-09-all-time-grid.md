@@ -28,6 +28,8 @@ have not happened yet are dark charcoal.
 - [ ] A points draw and the 3-runs-1-gym tie condition are visually distinguishable
 - [ ] Weeks after the current one are dark charcoal and empty
 - [ ] Weeks before `competitions.started_on` are also dark charcoal and empty
+- [ ] A week inside the competition's life that neither player played (`outcome: 'empty'`)
+      is blacked out, and is distinguishable from a genuine 0–0 contested draw
 - [ ] The current, in-progress week is visually distinct from both finished and future
       weeks (it has no winner yet)
 - [ ] The whole grid fits 360 px wide with no horizontal scroll
@@ -62,8 +64,11 @@ reasonably ask why week 5 sits in January rather than February.
   by the Monday rule may land in a December-looking row. Prefer correctness over
   prettiness and document it
 - The competition started mid-year → all weeks before `started_on` are empty, not draws
-- A finished week where both players logged nothing → this is a draw, not an empty week.
-  It must render as a tie/draw box, otherwise the grid lies about history
+- A finished week where both players logged nothing → renders blacked out, NOT as a draw.
+  Feature 04 surfaces this as `outcome: 'empty'`, a distinct `WeekOutcome` variant, so the
+  panel never has to infer it from 0–0. **Superseded 2026-08-19** by the owner: this bullet
+  previously required a tie/draw box. See
+  `docs/superpowers/specs/2026-08-19-arena-04-opponent-data-access-design.md` D7.
 - The current week → in-progress styling, no winner colour
 - Both players secured the safety net → tie box (same visual as a draw is acceptable
   only if the acceptance criterion above is met another way — pick one and be consistent)
