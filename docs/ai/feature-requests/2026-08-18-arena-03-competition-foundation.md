@@ -80,7 +80,7 @@ export type WorkoutCategory =
   | 'RUN' | 'GYM' | 'TENNIS' | 'CYCLING' | 'SWIM' | 'SKATING' | 'TREADMILL' | 'OTHER'
 export type DayIndex = 0 | 1 | 2 | 3 | 4 | 5 | 6        // 0 = Monday … 6 = Sunday
 export type PlayerSlot = 'p1' | 'p2'
-export type PlayerAccent = 'cyan' | 'orange'
+export type PlayerAccent = 'cyan' | 'lime'
 export type WeekOutcome = 'p1' | 'p2' | 'draw' | 'tie-condition' | 'in-progress'
 
 export type DayEntry = { day: DayIndex; categories: WorkoutCategory[] }
