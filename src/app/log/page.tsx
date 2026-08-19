@@ -3,6 +3,8 @@ import { ActivityForm } from '@/components/activity-form'
 import { WeightForm } from '@/components/weight-form'
 import { addSession, addWeightLog } from './actions'
 import { redirect } from 'next/navigation'
+import Link from 'next/link'
+import { Settings } from 'lucide-react'
 
 export default async function LogPage() {
     const supabase = await createClient()
@@ -21,7 +23,16 @@ export default async function LogPage() {
     return (
         <div className="p-4 max-w-lg mx-auto pb-24 space-y-8">
             <div className="space-y-6">
-                <h1 className="text-2xl font-bold tracking-tight">Log Session</h1>
+                <div className="flex items-center justify-between gap-2">
+                    <h1 className="text-2xl font-bold tracking-tight">Log Session</h1>
+                    <Link
+                        href="/settings"
+                        aria-label="Settings"
+                        className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                    >
+                        <Settings className="h-5 w-5" />
+                    </Link>
+                </div>
                 <ActivityForm activityTypes={activityTypes || []} onSubmitAction={addSession} />
             </div>
 
