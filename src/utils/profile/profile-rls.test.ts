@@ -90,4 +90,16 @@ describe.skipIf(!stackIsUp)('profiles RLS boundary', () => {
         const { data } = await clientA.from('profiles').select('*')
         expect(JSON.stringify(data)).not.toContain('@')
     })
+
+    it('denies the anon role any access to the profiles table', async () => {
+        // The GRANT deliberately excludes anon, so PostgREST rejects this
+        // with a permission-denied error before RLS is even evaluated —
+        // confirmed against the live local stack, not assumed.
+        const anonClient = createClient(API_URL, ANON_KEY, { auth: { persistSession: false } })
+        const { data, error } = await anonClient.from('profiles').select('*')
+
+        expect(data).toBeNull()
+        expect(error).not.toBeNull()
+        expect(error!.code).toBe('42501')
+    })
 })
