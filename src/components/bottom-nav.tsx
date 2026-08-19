@@ -3,10 +3,19 @@
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { cn } from '@/lib/utils'
-import type { NavLink } from '@/utils/profile/nav-links'
+import { navLinksFor } from '@/utils/profile/nav-links'
+import type { UserTier } from '@/utils/profile/tier'
 
-export function BottomNav({ links }: { links: readonly NavLink[] }) {
+/**
+ * Takes a tier, not a resolved link list. The root layout is a Server
+ * Component and this one is 'use client', so React serialises every prop into
+ * the RSC payload — and a NavLink carries a lucide icon, which is a forwardRef
+ * object that cannot be serialised. Resolving the links on this side of the
+ * boundary keeps only a plain string crossing it.
+ */
+export function BottomNav({ tier }: { tier: UserTier }) {
     const pathname = usePathname()
+    const links = navLinksFor(tier)
 
     // Hide nav on auth routes
     if (pathname.startsWith('/login') || pathname.startsWith('/signup') || pathname === '/') {

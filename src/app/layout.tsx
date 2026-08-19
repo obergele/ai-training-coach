@@ -3,7 +3,6 @@ import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import { BottomNav } from "@/components/bottom-nav";
 import { getMyTier } from "@/utils/profile/get-tier";
-import { navLinksFor } from "@/utils/profile/nav-links";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -35,7 +34,7 @@ export default async function RootLayout({
         <main className="min-h-screen">
           {children}
         </main>
-        <BottomNav links={navLinksFor(tier)} />
+        <BottomNav tier={tier} />
       </body>
     </html>
   );

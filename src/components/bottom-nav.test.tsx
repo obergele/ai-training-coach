@@ -37,7 +37,7 @@ beforeEach(() => {
 
 describe('BottomNav - workout entry', () => {
     it('links to the workout selector instead of the gym page', () => {
-        render(<BottomNav links={NAV_LINKS} />)
+        render(<BottomNav tier="full" />)
 
         const workoutLink = screen.getByRole('link', { name: /workout/i })
         expect(workoutLink).toHaveAttribute('href', '/workout')
@@ -45,7 +45,7 @@ describe('BottomNav - workout entry', () => {
     })
 
     it('keeps the other navigation entries', () => {
-        render(<BottomNav links={NAV_LINKS} />)
+        render(<BottomNav tier="full" />)
 
         for (const name of [/history/i, /^log$/i, /stats/i, /goals/i, /plan/i, /warmup/i]) {
             expect(screen.getByRole('link', { name })).toBeInTheDocument()
@@ -56,7 +56,7 @@ describe('BottomNav - workout entry', () => {
 describe('BottomNav - active state', () => {
     it('marks the Workout tab active on /workout', () => {
         mockUsePathname.mockReturnValue('/workout')
-        render(<BottomNav links={NAV_LINKS} />)
+        render(<BottomNav tier="full" />)
 
         expect(screen.getByRole('link', { name: /workout/i })).toHaveAttribute(
             'aria-current',
@@ -66,7 +66,7 @@ describe('BottomNav - active state', () => {
 
     it('marks the Workout tab active on nested workout routes', () => {
         mockUsePathname.mockReturnValue('/workout/home')
-        render(<BottomNav links={NAV_LINKS} />)
+        render(<BottomNav tier="full" />)
 
         expect(screen.getByRole('link', { name: /workout/i })).toHaveAttribute(
             'aria-current',
@@ -76,7 +76,7 @@ describe('BottomNav - active state', () => {
 
     it('marks the Workout tab active on the gym page', () => {
         mockUsePathname.mockReturnValue('/gym')
-        render(<BottomNav links={NAV_LINKS} />)
+        render(<BottomNav tier="full" />)
 
         expect(screen.getByRole('link', { name: /workout/i })).toHaveAttribute(
             'aria-current',
@@ -86,7 +86,7 @@ describe('BottomNav - active state', () => {
 
     it('does not mark the Workout tab active on other routes', () => {
         mockUsePathname.mockReturnValue('/log')
-        render(<BottomNav links={NAV_LINKS} />)
+        render(<BottomNav tier="full" />)
 
         expect(screen.getByRole('link', { name: /workout/i })).not.toHaveAttribute(
             'aria-current',
@@ -100,7 +100,7 @@ describe('BottomNav - active state', () => {
 
 describe('BottomNav - tier filtering', () => {
     it('shows a competitor only Log and History', () => {
-        render(<BottomNav links={navLinksFor('competitor')} />)
+        render(<BottomNav tier="competitor" />)
 
         expect(screen.getByRole('link', { name: /^log$/i })).toBeInTheDocument()
         expect(screen.getByRole('link', { name: /history/i })).toBeInTheDocument()
@@ -108,7 +108,7 @@ describe('BottomNav - tier filtering', () => {
     })
 
     it('hides every owner-only destination from a competitor', () => {
-        render(<BottomNav links={navLinksFor('competitor')} />)
+        render(<BottomNav tier="competitor" />)
 
         for (const name of [/stats/i, /goals/i, /plan/i, /warmup/i, /workout/i]) {
             expect(screen.queryByRole('link', { name })).not.toBeInTheDocument()
@@ -117,8 +117,29 @@ describe('BottomNav - tier filtering', () => {
 
     it('still marks the active entry for a competitor', () => {
         mockUsePathname.mockReturnValue('/history')
-        render(<BottomNav links={navLinksFor('competitor')} />)
+        render(<BottomNav tier="competitor" />)
 
         expect(screen.getByRole('link', { name: /history/i })).toHaveAttribute('aria-current', 'page')
+    })
+})
+
+describe('BottomNav - server/client boundary', () => {
+    // Regression for the 2026-08-19 production outage: the root layout is a
+    // Server Component and this component is 'use client', so React serialises
+    // every prop into the RSC payload. Passing navLinksFor(tier) put lucide
+    // forwardRef objects (`{$$typeof, render, displayName}`) in that payload and
+    // threw "Functions cannot be passed directly to Client Components" on every
+    // route. The nav must therefore derive its own links from a plain tier.
+    it('renders from a tier alone, passing no component across the boundary', () => {
+        render(<BottomNav tier="competitor" />)
+
+        expect(screen.getByRole('link', { name: /^log$/i })).toBeInTheDocument()
+        expect(screen.getAllByRole('link')).toHaveLength(2)
+    })
+
+    it('still resolves every entry for a full tier', () => {
+        render(<BottomNav tier="full" />)
+
+        expect(screen.getAllByRole('link')).toHaveLength(NAV_LINKS.length)
     })
 })
