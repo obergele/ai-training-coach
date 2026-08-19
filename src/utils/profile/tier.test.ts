@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { NAV_LINKS, isRouteAllowed, navLinksFor } from './tier'
+import { isRouteAllowed } from './tier'
 
 describe('isRouteAllowed - full tier', () => {
     it('allows every route', () => {
@@ -36,15 +36,5 @@ describe('isRouteAllowed - competitor tier', () => {
     it('denies every API route', () => {
         expect(isRouteAllowed('competitor', '/api/import')).toBe(false)
         expect(isRouteAllowed('competitor', '/api/google/connect')).toBe(false)
-    })
-})
-
-describe('navLinksFor', () => {
-    it('gives a full user every entry', () => {
-        expect(navLinksFor('full')).toHaveLength(NAV_LINKS.length)
-    })
-
-    it('gives a competitor only Log and History', () => {
-        expect(navLinksFor('competitor').map((link) => link.href)).toEqual(['/history', '/log'])
     })
 })

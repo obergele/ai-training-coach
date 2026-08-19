@@ -3,7 +3,7 @@
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { cn } from '@/lib/utils'
-import type { NavLink } from '@/utils/profile/tier'
+import type { NavLink } from '@/utils/profile/nav-links'
 
 export function BottomNav({ links }: { links: readonly NavLink[] }) {
     const pathname = usePathname()
