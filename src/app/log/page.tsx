@@ -5,6 +5,7 @@ import { addSession, addWeightLog } from './actions'
 import { redirect } from 'next/navigation'
 import Link from 'next/link'
 import { Settings } from 'lucide-react'
+import { getMyTier } from '@/utils/profile/get-tier'
 
 export default async function LogPage() {
     const supabase = await createClient()
@@ -13,6 +14,8 @@ export default async function LogPage() {
     if (!userData?.user) {
         redirect('/login')
     }
+
+    const tier = await getMyTier()
 
     const { data: activityTypes } = await supabase
         .from('activity_types')
@@ -36,9 +39,11 @@ export default async function LogPage() {
                 <ActivityForm activityTypes={activityTypes || []} onSubmitAction={addSession} />
             </div>
 
-            <div className="space-y-6 border-t pt-8">
-                <WeightForm onSubmitAction={addWeightLog} />
-            </div>
+            {tier === 'full' && (
+                <div className="space-y-6 border-t pt-8">
+                    <WeightForm onSubmitAction={addWeightLog} />
+                </div>
+            )}
         </div>
     )
 }
