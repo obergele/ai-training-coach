@@ -17,12 +17,24 @@ A mobile-first sports tracking web application built with Next.js (App Router), 
 ## Setup Instructions
 
 ### 1. Database Setup (Supabase)
-1. Create a new project in Supabase.
-2. Go to the **SQL Editor** in your Supabase dashboard.
-3. Copy the contents of `supabase/migrations/20260303000000_init.sql` and run it. This will:
-   - Create `activity_types` and `sessions` tables.
-   - Enforce constraints like `distance_km` step `0.01` and TE limits (0.0 to 5.0).
-   - Enable Row-Level Security (RLS) so users can only access their own data.
+
+Migrations are applied with the **Supabase CLI**, which ships as a devDependency. Docker must be running.
+
+```bash
+npx supabase link --project-ref <your-project-ref>   # once, per machine
+npx supabase db push                                 # apply pending migrations
+```
+
+`supabase/migrations/` builds the full schema: `activity_types`, `sessions`, `profiles`, goals, weight logs, gym and home workouts, and the weekly planner — each with Row-Level Security so users can only reach their own rows.
+
+To develop against a local database instead of the hosted project:
+
+```bash
+npx supabase start -x studio,imgproxy,storage-api,edge-runtime,logflare,vector,supavisor,mailpit,realtime
+npx supabase db reset    # replays every migration from scratch, locally
+```
+
+> Migrations were historically applied by pasting SQL into the dashboard's SQL Editor. That is no longer the workflow — the remote migration history was reconciled with the CLI on 2026-08-19. If you are working with an AI agent, note that deploying to production is gated behind explicit human approval; see the Supabase Rules in `AGENTS.md`.
 
 ### 2. Local Environment Variables
 Create a `.env.local` file in the root of your project:

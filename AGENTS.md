@@ -156,7 +156,53 @@ When modifying the schema:
 1. **Always create a new migration file** in `supabase/migrations/` with a descriptive name.
 2. **Add RLS policies** to any new table. Never create a table without RLS.
 3. **Document the RLS policy intent** in a SQL comment at the top of the migration.
-4. **Test the migration** locally before committing.
+4. **Test the migration** locally before committing (see below — locally means the CLI, not the dashboard).
+
+### Migrations: local development
+
+Migrations are applied through the **Supabase CLI**, never by pasting SQL into the dashboard. The CLI is a devDependency, so use `npx supabase`.
+
+```bash
+# start the local stack (Docker required)
+npx supabase start -x studio,imgproxy,storage-api,edge-runtime,logflare,vector,supavisor,mailpit,realtime
+
+npx supabase db reset      # replay every migration from scratch, locally
+npx supabase stop
+```
+
+**Local ports are remapped**: API on `55321`, database on `55322`. The `5432x` defaults belong to an unrelated Supabase project on the owner's machine. Anything connecting to the local database must use these.
+
+Write every migration to be **idempotent** — `CREATE TABLE IF NOT EXISTS`, `DROP POLICY IF EXISTS` before each `CREATE POLICY`, `CREATE OR REPLACE FUNCTION`, `ON CONFLICT DO NOTHING`. Re-running a migration must be safe.
+
+Verify a migration by running `npx supabase db reset` and confirming every migration replays from an empty database without error. RLS policies should be proven by an integration test against the local stack, not asserted in a comment — see `src/utils/profile/profile-rls.test.ts` for the pattern. Such tests must self-skip when the stack is unreachable so `npm run test` stays green on a machine without Docker.
+
+### Migrations: deploying to production
+
+**Deploying requires explicit human approval, every time.** An agent may prepare and verify a deploy, but must never carry one out on its own initiative. This is enforced by a `PreToolUse` hook (`.claude/hooks/guard-supabase-deploy.mjs`), not just by this document.
+
+The approval sequence:
+
+1. Verify locally first — `npx supabase db reset` must replay cleanly.
+2. Show the human the full SQL of the migration(s) about to be applied.
+3. Show them `npx supabase migration list --linked` (what the remote already has) and `npx supabase db push --dry-run` (what would be applied). Both are read-only and are not gated.
+4. **Ask, and wait for an explicit yes.** Silence, a merged PR, or a general "go ahead" from earlier in the session is not approval for a production deploy.
+5. Only then run it with the approval marker:
+
+```bash
+SUPABASE_DEPLOY_APPROVED=1 npx supabase db push
+```
+
+6. Confirm afterwards with `npx supabase migration list --linked` that local and remote now match.
+
+Adding the marker without the human having agreed to that specific deploy is a rule violation, not a shortcut.
+
+**Never run `supabase db reset` against the remote.** The `--linked`, `--db-url` and `--project-ref` flags retarget it at production, where it drops everything and replays from scratch — unrecoverable against live user data. The hook denies this outright and the approval marker does not override it. Bare `npx supabase db reset` targets the local database and is safe.
+
+**Never run `supabase link` against a different project.** This machine's Supabase account contains several unrelated projects, including someone else's production system. This app is `<project-ref>` ("Sports Tracker").
+
+Migration history was repaired on 2026-08-19 so the CLI's record matches the ten migrations already applied by hand. Do not run `migration repair` again without a specific reason — it rewrites the remote's record of what has been applied.
+
+**Known papercut.** The hook matches any Bash command whose *text* contains the trigger phrases, so it also fires on commands that merely mention them — a `git commit -m` message, an `echo`, a `grep`. This is deliberate: telling a real invocation apart from a mention inside a shell string is not reliably possible (`eval`, heredocs and wrappers all defeat it), and a guard that fails open is worth little. When you need to write about these commands, pass the text via a file — `git commit -F <file>` — so the phrase never enters the command itself.
 
 ### Database Writes
 

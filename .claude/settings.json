@@ -1,0 +1,17 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PROJECT_DIR:-.}/.claude/hooks/guard-supabase-deploy.mjs\"",
+            "timeout": 10,
+            "statusMessage": "Checking Supabase deploy guard..."
+          }
+        ]
+      }
+    ]
+  }
+}
