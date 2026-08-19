@@ -2,8 +2,10 @@
 -- 20260819020000_competition_foundation.sql: this project's local config
 -- leaves auto_expose_new_tables unset, so a table created before the CLI
 -- managed migrations carries no DML grant for any API role on a fresh local
--- database. Production is unaffected — that table already holds these
--- privileges there, granted before this project used migrations at all.
+-- database. Production already holds these privileges for `authenticated` —
+-- the live app writes sessions, so it cannot not. `service_role`'s
+-- production ACL is unverified; see below for why the grant is acceptable
+-- either way.
 --
 -- Confirmed empirically against the live local database: pg_default_acl for
 -- public.sessions shows only Dxtm (TRUNCATE, REFERENCES, TRIGGER, MAINTAIN)
