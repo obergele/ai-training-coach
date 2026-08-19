@@ -27,6 +27,7 @@ export function DisplayNameForm({ initialDisplayName, onSubmitAction }: DisplayN
                     defaultValue={initialDisplayName}
                     placeholder="PLAYER"
                     autoComplete="nickname"
+                    className="h-11"
                 />
                 <p className="text-sm text-muted-foreground">
                     This is the only thing your opponent can see about you.
