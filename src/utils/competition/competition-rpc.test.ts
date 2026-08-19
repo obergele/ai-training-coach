@@ -1,0 +1,165 @@
+import { describe, it, expect, beforeAll, afterAll } from 'vitest'
+import { createClient, type SupabaseClient } from '@supabase/supabase-js'
+
+// Local development values, published by the CLI — never production credentials.
+const API_URL = process.env.SUPABASE_LOCAL_URL ?? 'http://127.0.0.1:55321'
+const ANON_KEY =
+    process.env.SUPABASE_LOCAL_ANON_KEY ??
+    'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZS1kZW1vIiwicm9sZSI6ImFub24iLCJleHAiOjE5ODM4MTI5OTZ9.CRXP1A7WOeoJeXxjNni43kdQwgnWNReilDMblYTn_I0'
+const SERVICE_ROLE_KEY =
+    process.env.SUPABASE_LOCAL_SERVICE_ROLE_KEY ??
+    'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZS1kZW1vIiwicm9sZSI6InNlcnZpY2Vfcm9sZSIsImV4cCI6MTk4MzgxMjk5Nn0.EGIM96RAZx35lJzdJsyH-qQwv8Hdp7fsn3W0YpN81IU'
+
+const PASSWORD = 'password123!'
+
+// ISO week 24 of 2026 runs Monday 2026-06-08 to Sunday 2026-06-14. Fixed dates
+// in the past, so the week is always complete no matter when the suite runs.
+const MONDAY = '2026-06-08'
+const TUESDAY = '2026-06-09'
+const SUNDAY = '2026-06-14'
+const ISO_YEAR = 2026
+const ISO_WEEK = 24
+
+const stackIsUp = await fetch(`${API_URL}/rest/v1/`, {
+    headers: { apikey: ANON_KEY },
+    signal: AbortSignal.timeout(2000),
+})
+    .then(() => true)
+    .catch(() => false)
+
+describe.skipIf(!stackIsUp)('competition RPCs', () => {
+    const admin = createClient(API_URL, SERVICE_ROLE_KEY, { auth: { persistSession: false } })
+    const stamp = Date.now()
+
+    let memberAId = ''
+    let memberBId = ''
+    let outsiderId = ''
+    let competitionId = ''
+    let memberA: SupabaseClient
+    let outsider: SupabaseClient
+
+    async function signIn(email: string): Promise<SupabaseClient> {
+        const client = createClient(API_URL, ANON_KEY, { auth: { persistSession: false } })
+        const { error } = await client.auth.signInWithPassword({ email, password: PASSWORD })
+        expect(error).toBeNull()
+        return client
+    }
+
+    async function addActivityType(
+        userId: string,
+        name: string,
+        category: string,
+        scoresPoints = true,
+    ): Promise<string> {
+        const { data, error } = await admin
+            .from('activity_types')
+            .insert({ user_id: userId, name, has_distance: false, category, scores_points: scoresPoints })
+            .select('id')
+            .single()
+        expect(error).toBeNull()
+        return data!.id
+    }
+
+    async function addSession(userId: string, activityTypeId: string, date: string) {
+        const { error } = await admin.from('sessions').insert({
+            user_id: userId,
+            activity_type_id: activityTypeId,
+            date,
+            time: '07:30',
+            duration_minutes: 45,
+            load: 100,
+        })
+        expect(error).toBeNull()
+    }
+
+    beforeAll(async () => {
+        const emails = [
+            `rpc-a-${stamp}@example.test`,
+            `rpc-b-${stamp}@example.test`,
+            `rpc-c-${stamp}@example.test`,
+        ]
+        const ids: string[] = []
+        for (const email of emails) {
+            const created = await admin.auth.admin.createUser({ email, password: PASSWORD, email_confirm: true })
+            expect(created.error).toBeNull()
+            ids.push(created.data.user!.id)
+        }
+        ;[memberAId, memberBId, outsiderId] = ids
+
+        for (const [id, name] of [[memberAId, 'Ada'], [memberBId, 'Linus']] as const) {
+            const { error } = await admin.from('profiles').upsert({ id, display_name: name })
+            expect(error).toBeNull()
+        }
+
+        const competition = await admin
+            .from('competitions')
+            .insert({ name: 'RPC Arena', started_on: '2026-01-05' })
+            .select('id')
+            .single()
+        expect(competition.error).toBeNull()
+        competitionId = competition.data!.id
+
+        const members = await admin.from('competition_members').insert([
+            { competition_id: competitionId, user_id: memberAId, slot: 'p1', accent: 'cyan' },
+            { competition_id: competitionId, user_id: memberBId, slot: 'p2', accent: 'lime' },
+        ])
+        expect(members.error).toBeNull()
+
+        // Player A: 2 runs on Monday, 1 gym on Sunday, 1 non-scoring Sick session.
+        const aRun = await addActivityType(memberAId, `Run ${stamp}`, 'RUN')
+        const aGym = await addActivityType(memberAId, `Gym ${stamp}`, 'GYM')
+        const aSick = await addActivityType(memberAId, `Sick ${stamp}`, 'OTHER', false)
+        await addSession(memberAId, aRun, MONDAY)
+        await addSession(memberAId, aRun, MONDAY)
+        await addSession(memberAId, aGym, SUNDAY)
+        await addSession(memberAId, aSick, TUESDAY)
+
+        // Player B: 1 run on Tuesday.
+        const bRun = await addActivityType(memberBId, `Run ${stamp}`, 'RUN')
+        await addSession(memberBId, bRun, TUESDAY)
+
+        memberA = await signIn(emails[0])
+        outsider = await signIn(emails[2])
+    })
+
+    afterAll(async () => {
+        await admin.from('competitions').delete().eq('id', competitionId)
+        for (const id of [memberAId, memberBId, outsiderId]) {
+            if (id) await admin.auth.admin.deleteUser(id)
+        }
+    })
+
+    describe('get_my_competition', () => {
+        it('returns both members with exactly one is_me', async () => {
+            const { data, error } = await memberA.rpc('get_my_competition')
+
+            expect(error).toBeNull()
+            expect(data).toHaveLength(2)
+            expect(data!.filter((row: { is_me: boolean }) => row.is_me)).toHaveLength(1)
+            expect(data!.map((row: { slot: string }) => row.slot)).toEqual(['p1', 'p2'])
+        })
+
+        it('returns exactly the documented columns', async () => {
+            const { data } = await memberA.rpc('get_my_competition')
+
+            expect(Object.keys(data![0]).sort()).toEqual(
+                ['accent', 'competition_id', 'display_name', 'is_me', 'slot', 'started_on', 'timezone'].sort(),
+            )
+        })
+
+        it('shows the caller their opponent display name', async () => {
+            const { data } = await memberA.rpc('get_my_competition')
+            const names = data!.map((row: { display_name: string }) => row.display_name)
+
+            expect(names).toContain('Ada')
+            expect(names).toContain('Linus')
+        })
+
+        it('returns nothing to someone in no competition', async () => {
+            const { data, error } = await outsider.rpc('get_my_competition')
+
+            expect(error).toBeNull()
+            expect(data).toEqual([])
+        })
+    })
+})
