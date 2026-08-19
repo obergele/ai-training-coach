@@ -35,6 +35,20 @@ const stackIsUp = await fetch(`${API_URL}/rest/v1/`, {
     .then(() => true)
     .catch(() => false)
 
+// describe.skipIf(!stackIsUp) below means this whole suite skips green when
+// Docker is down — fine on a laptop, not fine in CI. This is the app's only
+// cross-user read: letting its privacy-boundary suite vanish silently would
+// hide the security boundary going untested behind a passing build, instead
+// of failing loud the way a missing Supabase service should. Local behaviour
+// is unchanged; this only tightens CI.
+if (process.env.CI && !stackIsUp) {
+    throw new Error(
+        'Supabase local stack is unreachable in CI. competition-rpc.test.ts ' +
+            'covers the only cross-user read in this app and must not be ' +
+            'allowed to skip silently — fix the stack instead of ignoring this.',
+    )
+}
+
 describe.skipIf(!stackIsUp)('competition RPCs', () => {
     const admin = createClient(API_URL, SERVICE_ROLE_KEY, { auth: { persistSession: false } })
     const stamp = Date.now()
