@@ -1,5 +1,9 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
+import { execSync } from 'node:child_process'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 
 // Local development values, identical on every local Supabase installation and
 // published by the CLI — these are never production credentials.
@@ -21,6 +25,26 @@ const stackIsUp = await fetch(`${API_URL}/rest/v1/`, {
 })
     .then(() => true)
     .catch(() => false)
+
+// No API role holds DELETE on public.profiles — by design, the row dies with
+// the auth user via ON DELETE CASCADE (see 20260819000000_profiles.sql), and
+// neither `authenticated` nor `service_role` was ever granted DELETE. So the
+// only way to reproduce "the profile row is gone but the owning account and
+// session are still live" — the scenario the insert-time guard actually has
+// to survive — is to remove the row out-of-band, the way an admin operator
+// would: a direct superuser SQL connection to the local database, bypassing
+// PostgREST and its grants entirely. `supabase db query --local` is the CLI's
+// sanctioned way to do that against the local stack only.
+function deleteProfileRowDirectly(id: string) {
+    const dir = mkdtempSync(join(tmpdir(), 'tier-rls-'))
+    const sqlFile = join(dir, 'delete.sql')
+    try {
+        writeFileSync(sqlFile, `DELETE FROM public.profiles WHERE id = '${id}';\n`)
+        execSync(`npx supabase db query --local -f "${sqlFile}"`, { stdio: 'pipe' })
+    } finally {
+        rmSync(dir, { recursive: true, force: true })
+    }
+}
 
 describe.skipIf(!stackIsUp)('profiles.tier privilege boundary', () => {
     const admin = createClient(API_URL, SERVICE_ROLE_KEY, { auth: { persistSession: false } })
@@ -59,11 +83,24 @@ describe.skipIf(!stackIsUp)('profiles.tier privilege boundary', () => {
     })
 
     it('refuses a tier smuggled in through an insert', async () => {
+        // Reproduce the actual threat: a deleted profile row being re-created
+        // by its owner. A plain re-insert on top of the existing row would
+        // collide on the primary key regardless of the column grant, and the
+        // test would pass even if `tier` were writable — so the row has to be
+        // genuinely gone first, via a path that doesn't go through the API's
+        // own grants (see deleteProfileRowDirectly above).
+        deleteProfileRowDirectly(userId)
+
         const { error } = await client.from('profiles').insert({ id: userId, tier: 'full' })
         expect(error).not.toBeNull()
 
-        const { data } = await admin.from('profiles').select('tier').eq('id', userId).single()
-        expect(data!.tier).toBe('competitor')
+        const { data: escalated } = await admin.from('profiles').select('id').eq('id', userId).eq('tier', 'full')
+        expect(escalated).toEqual([])
+
+        // Restore the fixture so later tests in this file still have a row to
+        // act on.
+        const { error: recreateError } = await admin.from('profiles').insert({ id: userId })
+        expect(recreateError).toBeNull()
     })
 
     it('still lets a user update their own display name', async () => {
