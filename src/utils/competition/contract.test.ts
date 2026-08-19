@@ -8,7 +8,7 @@ import {
     seedCompetitionFixture,
     teardownCompetitionFixture,
     type CompetitionFixture,
-} from './competition-fixtures'
+} from '@/test/competition-fixtures'
 import {
     buildWeekScore,
     buildYearGrid,

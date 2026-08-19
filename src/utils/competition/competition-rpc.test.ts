@@ -15,7 +15,7 @@ import {
     seedCompetitionFixture,
     teardownCompetitionFixture,
     type CompetitionFixture,
-} from './competition-fixtures'
+} from '@/test/competition-fixtures'
 
 const stackIsUp = await checkStackIsUp()
 
