@@ -14,6 +14,7 @@ export type WorkoutCategory =
     | 'SWIM'
     | 'SKATING'
     | 'TREADMILL'
+    | 'SKIING'
     | 'OTHER'
 
 /** Canonical slot within a competition. Absolute — not viewer-relative. */

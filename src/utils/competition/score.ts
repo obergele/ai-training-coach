@@ -56,6 +56,7 @@ const CATEGORY_BY_NAME: Record<string, WorkoutCategory> = {
     swim: 'SWIM',
     'ice skating': 'SKATING',
     treadmill: 'TREADMILL',
+    'cross-country skiing': 'SKIING',
 }
 
 /** Normalises a free-text activity name. Anything unmapped scores as OTHER. */
