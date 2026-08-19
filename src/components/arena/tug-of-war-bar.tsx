@@ -33,11 +33,18 @@ export function TugOfWarBar({
     const side = effective < 0 ? 'left' : 'right'
     const accent = side === 'left' ? leftAccent : rightAccent
 
-    const fillStyle: CSSProperties = {
+    // Custom properties are not part of CSSProperties, hence the cast. Setting
+    // the accent this way, like the other three components, keeps the theming
+    // pattern shared across the kit instead of hardcoding the colour here.
+    // (A conditional spread here would infer a union type that `as
+    // CSSProperties` cannot reconcile, so both keys are always present and
+    // the inactive one is left undefined, which renders nothing.)
+    const fillStyle = {
         width: `${widthPercent}%`,
-        backgroundColor: `var(--arena-${accent})`,
-        ...(side === 'left' ? { right: '50%' } : { left: '50%' }),
-    }
+        '--accent': `var(--arena-${accent})`,
+        right: side === 'left' ? '50%' : undefined,
+        left: side === 'right' ? '50%' : undefined,
+    } as CSSProperties
 
     return (
         <div
@@ -57,7 +64,7 @@ export function TugOfWarBar({
                     data-side={side}
                     style={fillStyle}
                     className={cn(
-                        'absolute inset-y-0 block rounded-sm',
+                        'absolute inset-y-0 block rounded-sm bg-[var(--accent)]',
                         !frozen && 'transition-[width] duration-500 motion-reduce:transition-none',
                     )}
                 />
