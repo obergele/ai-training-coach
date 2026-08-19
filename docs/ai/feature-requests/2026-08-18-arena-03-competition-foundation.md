@@ -80,7 +80,7 @@ export type WorkoutCategory =
   | 'RUN' | 'GYM' | 'TENNIS' | 'CYCLING' | 'SWIM' | 'SKATING' | 'TREADMILL' | 'OTHER'
 export type DayIndex = 0 | 1 | 2 | 3 | 4 | 5 | 6        // 0 = Monday … 6 = Sunday
 export type PlayerSlot = 'p1' | 'p2'
-export type PlayerAccent = 'cyan' | 'orange'
+export type PlayerAccent = 'cyan' | 'lime'
 export type WeekOutcome = 'p1' | 'p2' | 'draw' | 'tie-condition' | 'in-progress'
 
 export type DayEntry = { day: DayIndex; categories: WorkoutCategory[] }
@@ -165,7 +165,7 @@ New migration. Two tables plus one column.
 | `competition_id` | `uuid NOT NULL` | references `competitions ON DELETE CASCADE` |
 | `user_id` | `uuid NOT NULL` | references `auth.users ON DELETE CASCADE` |
 | `slot` | `text NOT NULL` | CHECK in (`p1`, `p2`) |
-| `accent` | `text NOT NULL` | CHECK in (`cyan`, `orange`) |
+| `accent` | `text NOT NULL` | CHECK in (`cyan`, `lime`) |
 
 Constraints: `UNIQUE (competition_id, slot)`, `UNIQUE (competition_id, user_id)`,
 `UNIQUE (competition_id, accent)`.

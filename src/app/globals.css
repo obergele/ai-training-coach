@@ -45,6 +45,13 @@
   --radius-2xl: calc(var(--radius) + 8px);
   --radius-3xl: calc(var(--radius) + 12px);
   --radius-4xl: calc(var(--radius) + 16px);
+  --color-arena-cyan: var(--arena-cyan);
+  --color-arena-lime: var(--arena-lime);
+  --color-arena-cyan-contrast: var(--arena-cyan-contrast);
+  --color-arena-lime-contrast: var(--arena-lime-contrast);
+  --color-arena-empty: var(--arena-empty);
+  --color-arena-ghost: var(--arena-ghost);
+  --animate-arena-ghost-pulse: arena-ghost-pulse 2.4s ease-in-out infinite;
 }
 
 :root {
@@ -114,6 +121,18 @@
   --sidebar-accent-foreground: oklch(0.985 0 0);
   --sidebar-border: oklch(1 0 0 / 10%);
   --sidebar-ring: oklch(0.556 0 0);
+  /* ── Arena (1v1 competition) ─────────────────────────────────────────────
+     Accents are bound to the player, never to the side of the screen: each
+     player sees themselves on the left, but colour travels with the person.
+     Both clear WCAG AA for normal text on black (14.5:1 and 15.5:1) and are
+     within one point of each other, so neither side of a scoreboard reads
+     as louder than the other. Values are in-gamut sRGB. */
+  --arena-cyan: oklch(0.86 0.146 195);
+  --arena-lime: oklch(0.88 0.236 130);
+  --arena-cyan-contrast: oklch(0.15 0.02 195);
+  --arena-lime-contrast: oklch(0.15 0.02 130);
+  --arena-empty: oklch(0.3 0 0);
+  --arena-ghost: oklch(0.45 0 0);
 }
 
 @layer base {
@@ -574,4 +593,15 @@
   background: oklch(0.6 0.2 25 / 12%);
   color: oklch(0.75 0.15 25);
   font-size: 0.875rem;
+}
+
+/* ═══════════════════════════════════════════════
+   Arena
+   ═══════════════════════════════════════════════ */
+
+/* The taunt box. Only ever applied to today's box — a past day keeps a static
+   dotted outline. Components pair this with motion-reduce:animate-none. */
+@keyframes arena-ghost-pulse {
+  0%, 100% { opacity: 0.35; }
+  50%      { opacity: 0.14; }
 }
