@@ -289,7 +289,14 @@ describe.skipIf(!stackIsUp)('competition RPCs', () => {
             expect(data).toEqual([])
         })
 
-        it('returns zero rows for a future week', async () => {
+        it('returns zero rows for a year with no sessions', async () => {
+            // Named for what this actually proves, not what it might suggest:
+            // there is no future ceiling on s.date (by design — see design
+            // doc §7). This passes only because the fixture has no 2099
+            // sessions, not because 2099 is "the future" to the query. A
+            // future-dated session would still be visible to the opponent
+            // through this RPC; buildYearGrid is what keeps it off the year
+            // grid, by clipping at the current week.
             const { data, error } = await week(fixture.memberA, 2099, 1)
 
             expect(error).toBeNull()

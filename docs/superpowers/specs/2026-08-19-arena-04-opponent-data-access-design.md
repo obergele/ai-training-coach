@@ -342,6 +342,7 @@ review is serialised even though the build is not.
 | Derive day/week "in the competition's timezone" | Face value on the bare `DATE` (D3) | A `DATE` has no instant to convert |
 | `loadWeekScore()` composes via feature 03's functions | Still true, but through `daysFromCounts`, not `buildDayEntries` | The RPC returns aggregates, not rows (D9) |
 | One RPC round-trip per Arena screen | Two — context, then aggregate | The context RPC is what supplies the competition id |
+| Edge case: "A future week → zero rows" | Unmet — `get_competition_week` and `get_competition_year` have no ceiling on `s.date`, only the `s.date >= c.started_on` floor | A `CURRENT_DATE` ceiling would resolve "today" in the server's timezone, contradicting D3/D4's deliberate face-value reading of `sessions.date`. A future-dated session is therefore visible to the opponent through the RPC (aggregate only, same as any other row). In practice this is not reachable through the UI: `buildYearGrid` clips `weeks[]` at the current ISO week, so a future week never renders in the year grid regardless |
 
 Feature 09's edge case "a finished week where both players logged nothing is a draw, not
 an empty week" is **superseded** (D7). Its feature request is amended in the same commit.
