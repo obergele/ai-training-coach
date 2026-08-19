@@ -358,6 +358,21 @@ describe.skipIf(!stackIsUp)('competition RPCs', () => {
         // Every column the spec forbids crossing the boundary, plus the two
         // identifiers. A single sweep over all three payloads catches a column
         // added later by someone who did not read the spec.
+        //
+        // This sweep is a secondary net, not the primary proof: substring
+        // matching only catches a leaked column that keeps its forbidden
+        // name. A duration_minutes re-exposed under a different key — say,
+        // `mins` — would sail through undetected. The three
+        // Object.keys(data![0]).sort() assertions in the "returns exactly the
+        // documented columns" tests above are what actually prove the column
+        // contract; they fail on any addition or rename, named or not.
+        //
+        // 'time' is deliberately absent from this list even though sessions
+        // carries a `time` column: it is a substring of the legitimate
+        // `timezone` key that get_my_competition returns, so adding it here
+        // would fail this sweep on correct output. Coverage for a leaked
+        // `time` column comes from the exact Object.keys assertions instead —
+        // do not "fix" this by adding it back.
         const FORBIDDEN = [
             'duration_minutes',
             'distance_km',
@@ -380,6 +395,19 @@ describe.skipIf(!stackIsUp)('competition RPCs', () => {
                 p_competition_id: competitionId,
                 p_iso_year: ISO_YEAR,
             })
+
+            // A vacuous sweep is worse than no sweep: if every RPC errored,
+            // each `data` would be null, the payload would stringify to
+            // "[null,null,null]", and both tests that call this helper would
+            // pass having proved nothing. Assert the calls actually
+            // succeeded and returned the rows the fixture guarantees exist
+            // before handing the payload to a substring search.
+            expect(mine.error).toBeNull()
+            expect(week.error).toBeNull()
+            expect(year.error).toBeNull()
+            expect(mine.data).toHaveLength(2)
+            expect(week.data!.length).toBeGreaterThan(0)
+            expect(year.data!.length).toBeGreaterThan(0)
 
             return JSON.stringify([mine.data, week.data, year.data])
         }
