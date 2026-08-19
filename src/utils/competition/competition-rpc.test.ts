@@ -234,4 +234,56 @@ describe.skipIf(!stackIsUp)('competition RPCs', () => {
             expect(data).toEqual([])
         })
     })
+
+    describe('get_competition_year', () => {
+        async function year(client: SupabaseClient, isoYear = ISO_YEAR) {
+            return client.rpc('get_competition_year', {
+                p_competition_id: competitionId,
+                p_iso_year: isoYear,
+            })
+        }
+
+        it('returns exactly the documented columns', async () => {
+            const { data, error } = await year(memberA)
+
+            expect(error).toBeNull()
+            expect(Object.keys(data![0]).sort()).toEqual(
+                ['gym_count', 'iso_week', 'points', 'run_count', 'slot'].sort(),
+            )
+        })
+
+        it('aggregates points and category counts per slot per week', async () => {
+            const { data } = await year(memberA)
+            const p1 = data!.find(
+                (r: { iso_week: number; slot: string }) => r.iso_week === ISO_WEEK && r.slot === 'p1',
+            )
+            const p2 = data!.find(
+                (r: { iso_week: number; slot: string }) => r.iso_week === ISO_WEEK && r.slot === 'p2',
+            )
+
+            // p1: 2 runs + 1 gym = 3 points. The Sick session does not count.
+            expect(p1).toMatchObject({ points: 3, run_count: 2, gym_count: 1 })
+            expect(p2).toMatchObject({ points: 1, run_count: 1, gym_count: 0 })
+        })
+
+        it('omits weeks with no activity rather than returning zeros', async () => {
+            const { data } = await year(memberA)
+
+            expect(data!.every((r: { iso_week: number }) => r.iso_week === ISO_WEEK)).toBe(true)
+        })
+
+        it('returns zero rows and no error to a non-member', async () => {
+            const { data, error } = await year(outsider)
+
+            expect(error).toBeNull()
+            expect(data).toEqual([])
+        })
+
+        it('returns zero rows for a year with no activity', async () => {
+            const { data, error } = await year(memberA, 2099)
+
+            expect(error).toBeNull()
+            expect(data).toEqual([])
+        })
+    })
 })

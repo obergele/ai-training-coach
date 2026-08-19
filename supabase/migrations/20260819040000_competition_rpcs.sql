@@ -137,3 +137,54 @@ $fn$;
 
 REVOKE EXECUTE ON FUNCTION public.get_competition_week(UUID, INT, INT) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.get_competition_week(UUID, INT, INT) TO authenticated;
+
+DROP FUNCTION IF EXISTS public.get_competition_year(UUID, INT);
+
+-- points is the total of scoring sessions in the week: one sessions row is one
+-- point. run_count and gym_count are returned so the wrapper can evaluate the
+-- 3-runs-and-1-gym safety net without a full day-by-day breakdown, which the
+-- year grid never renders.
+CREATE OR REPLACE FUNCTION public.get_competition_year(
+    p_competition_id UUID,
+    p_iso_year INT
+)
+RETURNS TABLE (
+    iso_week INT,
+    slot TEXT,
+    points INT,
+    run_count INT,
+    gym_count INT
+)
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $fn$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1
+        FROM public.competition_members m
+        WHERE m.competition_id = p_competition_id
+          AND m.user_id = auth.uid()
+    ) THEN
+        RETURN;
+    END IF;
+
+    RETURN QUERY
+    SELECT EXTRACT(WEEK FROM s.date)::INT,
+           m.slot,
+           COUNT(*)::INT,
+           COUNT(*) FILTER (WHERE COALESCE(atype.category, 'OTHER') = 'RUN')::INT,
+           COUNT(*) FILTER (WHERE COALESCE(atype.category, 'OTHER') = 'GYM')::INT
+    FROM public.competition_members m
+    JOIN public.sessions s ON s.user_id = m.user_id
+    JOIN public.activity_types atype ON atype.id = s.activity_type_id
+    WHERE m.competition_id = p_competition_id
+      AND atype.scores_points
+      AND EXTRACT(ISOYEAR FROM s.date)::INT = p_iso_year
+    GROUP BY 1, 2;
+END;
+$fn$;
+
+REVOKE EXECUTE ON FUNCTION public.get_competition_year(UUID, INT) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.get_competition_year(UUID, INT) TO authenticated;
