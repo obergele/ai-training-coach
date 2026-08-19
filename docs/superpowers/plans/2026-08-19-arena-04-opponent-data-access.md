@@ -1929,7 +1929,7 @@ export async function loadYearGrid(isoYear: number): Promise<YearGrid | null> {
 
 Run: `npx vitest run src/utils/competition/queries.test.ts`
 
-Expected: PASS, 11 tests.
+Expected: PASS, 10 tests.
 
 - [ ] **Step 5: Run the whole suite and the gates**
 
