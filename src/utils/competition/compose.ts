@@ -1,0 +1,90 @@
+import { displayNameOrFallback } from '@/utils/profile/profile'
+import type {
+    CompetitionContext,
+    DayEntry,
+    DayIndex,
+    PlayerAccent,
+    PlayerSlot,
+    WorkoutCategory,
+} from './types'
+
+/**
+ * Pure composition of the arena-04 RPC payloads. Nothing here does I/O and
+ * nothing here reads the clock — `now` is always a parameter — so every rule
+ * below is testable without a database and without fake timers.
+ *
+ * The row types mirror `20260819040000_competition_rpcs.sql` exactly. Their
+ * fields are snake_case because that is what PostgREST returns; renaming one
+ * silently breaks the wrapper at runtime, where TypeScript cannot see it.
+ */
+
+/** One row of `public.get_my_competition()`. */
+export type MemberRow = {
+    competition_id: string
+    timezone: string
+    started_on: string
+    slot: PlayerSlot
+    is_me: boolean
+    accent: PlayerAccent
+    display_name: string
+}
+
+/** One row of `public.get_competition_week()`. */
+export type WeekCountRow = {
+    slot: PlayerSlot
+    day_index: number
+    category: WorkoutCategory
+    workout_count: number
+}
+
+/** One row of `public.get_competition_year()`. */
+export type YearCountRow = {
+    iso_week: number
+    slot: PlayerSlot
+    points: number
+    run_count: number
+    gym_count: number
+}
+
+/**
+ * Null whenever the caller is in no competition, or the RPC returned something
+ * that is not a complete two-player competition. Callers render an empty state.
+ */
+export function toContext(rows: MemberRow[]): CompetitionContext | null {
+    const p1 = rows.find((row) => row.slot === 'p1')
+    const p2 = rows.find((row) => row.slot === 'p2')
+    const me = rows.find((row) => row.is_me)
+    if (!p1 || !p2 || !me) return null
+
+    return {
+        competitionId: p1.competition_id,
+        timezone: p1.timezone,
+        startedOn: p1.started_on,
+        me: me.slot,
+        p1: { displayName: displayNameOrFallback(p1.display_name), accent: p1.accent },
+        p2: { displayName: displayNameOrFallback(p2.display_name), accent: p2.accent },
+    }
+}
+
+/**
+ * Seven days, Monday first, for one player. The RPC returns aggregates, so a
+ * count of 2 becomes two entries — that is what makes `countPoints` score a
+ * double session correctly.
+ */
+export function daysFromCounts(rows: WeekCountRow[], slot: PlayerSlot): DayEntry[] {
+    const days: DayEntry[] = [0, 1, 2, 3, 4, 5, 6].map((day) => ({
+        day: day as DayIndex,
+        categories: [],
+    }))
+
+    for (const row of rows) {
+        if (row.slot !== slot) continue
+        if (row.day_index < 0 || row.day_index > 6) continue
+
+        for (let n = 0; n < row.workout_count; n += 1) {
+            days[row.day_index].categories.push(row.category)
+        }
+    }
+
+    return days
+}
