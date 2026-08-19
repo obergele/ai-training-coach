@@ -286,4 +286,85 @@ describe.skipIf(!stackIsUp)('competition RPCs', () => {
             expect(data).toEqual([])
         })
     })
+
+    describe('privacy boundary', () => {
+        // Every column the spec forbids crossing the boundary, plus the two
+        // identifiers. A single sweep over all three payloads catches a column
+        // added later by someone who did not read the spec.
+        const FORBIDDEN = [
+            'duration_minutes',
+            'distance_km',
+            'load',
+            'aerobic_te',
+            'anaerobic_te',
+            'user_id',
+            'session_id',
+            'email',
+        ]
+
+        async function allPayloads(): Promise<string> {
+            const mine = await memberA.rpc('get_my_competition')
+            const week = await memberA.rpc('get_competition_week', {
+                p_competition_id: competitionId,
+                p_iso_year: ISO_YEAR,
+                p_iso_week: ISO_WEEK,
+            })
+            const year = await memberA.rpc('get_competition_year', {
+                p_competition_id: competitionId,
+                p_iso_year: ISO_YEAR,
+            })
+
+            return JSON.stringify([mine.data, week.data, year.data])
+        }
+
+        it('leaks no forbidden column through any RPC', async () => {
+            const payload = await allPayloads()
+
+            for (const column of FORBIDDEN) {
+                expect(payload).not.toContain(column)
+            }
+        })
+
+        it('leaks no email address through any RPC', async () => {
+            const payload = await allPayloads()
+
+            expect(payload).not.toContain('@')
+        })
+
+        it('leaks no session id through any RPC', async () => {
+            const { data: sessions } = await admin.from('sessions').select('id').eq('user_id', memberBId)
+            const payload = await allPayloads()
+
+            expect(sessions!.length).toBeGreaterThan(0)
+            for (const session of sessions!) {
+                expect(payload).not.toContain(session.id)
+            }
+        })
+
+        it('does not let one player read the other raw sessions rows', async () => {
+            const { data, error } = await memberA.from('sessions').select('*').eq('user_id', memberBId)
+
+            expect(error).toBeNull()
+            expect(data).toEqual([])
+        })
+
+        it('denies the anon role every RPC', async () => {
+            const anon = createClient(API_URL, ANON_KEY, { auth: { persistSession: false } })
+
+            const mine = await anon.rpc('get_my_competition')
+            const week = await anon.rpc('get_competition_week', {
+                p_competition_id: competitionId,
+                p_iso_year: ISO_YEAR,
+                p_iso_week: ISO_WEEK,
+            })
+            const year = await anon.rpc('get_competition_year', {
+                p_competition_id: competitionId,
+                p_iso_year: ISO_YEAR,
+            })
+
+            expect(mine.error).not.toBeNull()
+            expect(week.error).not.toBeNull()
+            expect(year.error).not.toBeNull()
+        })
+    })
 })

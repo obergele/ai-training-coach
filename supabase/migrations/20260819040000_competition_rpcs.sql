@@ -188,3 +188,7 @@ $fn$;
 
 REVOKE EXECUTE ON FUNCTION public.get_competition_year(UUID, INT) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.get_competition_year(UUID, INT) TO authenticated;
+
+-- Additive and cheap. The EXTRACT predicates above cannot use it for the date
+-- range, but every one of these functions joins sessions on user_id.
+CREATE INDEX IF NOT EXISTS sessions_user_id_date_idx ON public.sessions (user_id, date);
