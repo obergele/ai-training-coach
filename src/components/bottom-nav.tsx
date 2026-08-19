@@ -5,7 +5,7 @@ import { usePathname } from 'next/navigation'
 import { cn } from '@/lib/utils'
 import type { NavLink } from '@/utils/profile/tier'
 
-export function BottomNav({ links }: { links: NavLink[] }) {
+export function BottomNav({ links }: { links: readonly NavLink[] }) {
     const pathname = usePathname()
 
     // Hide nav on auth routes
