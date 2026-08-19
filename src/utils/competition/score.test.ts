@@ -192,3 +192,33 @@ describe('buildDayEntries', () => {
         expect(countPoints(entries)).toBe(0)
     })
 })
+
+describe('resolveOutcome — empty weeks', () => {
+    const nobody = { points: 0, safetyNetSecured: false }
+
+    it('reports a finished week nobody played as empty, not a draw', () => {
+        expect(resolveOutcome(nobody, nobody, true)).toBe('empty')
+    })
+
+    it('reports the current week nobody has played yet as in-progress', () => {
+        expect(resolveOutcome(nobody, nobody, false)).toBe('in-progress')
+    })
+
+    it('still reports a contested equal week as a draw', () => {
+        const three = { points: 3, safetyNetSecured: false }
+
+        expect(resolveOutcome(three, three, true)).toBe('draw')
+    })
+
+    it('prefers the tie condition over every other result', () => {
+        const secured = { points: 4, safetyNetSecured: true }
+
+        expect(resolveOutcome(secured, secured, true)).toBe('tie-condition')
+        expect(resolveOutcome(secured, secured, false)).toBe('tie-condition')
+    })
+
+    it('still picks a winner when only one player played', () => {
+        expect(resolveOutcome({ points: 1, safetyNetSecured: false }, nobody, true)).toBe('p1')
+        expect(resolveOutcome(nobody, { points: 1, safetyNetSecured: false }, true)).toBe('p2')
+    })
+})
