@@ -22,6 +22,7 @@ export async function seedActivities(supabase: SupabaseClient, userId: string) {
             { user_id: userId, name: 'Swim', has_distance: true, category: 'SWIM' },
             { user_id: userId, name: 'Ice Skating', has_distance: true, category: 'SKATING' },
             { user_id: userId, name: 'Treadmill', has_distance: false, category: 'TREADMILL' },
+            { user_id: userId, name: 'Cross-Country Skiing', has_distance: true, category: 'SKIING' },
             { user_id: userId, name: 'Tennis', has_distance: false, category: 'TENNIS' },
             { user_id: userId, name: 'Gym', has_distance: false, category: 'GYM' }
         ]

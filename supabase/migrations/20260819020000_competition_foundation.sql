@@ -112,7 +112,7 @@ ALTER TABLE public.activity_types
 ALTER TABLE public.activity_types DROP CONSTRAINT IF EXISTS activity_types_category_check;
 ALTER TABLE public.activity_types
     ADD CONSTRAINT activity_types_category_check
-    CHECK (category IN ('RUN', 'GYM', 'TENNIS', 'CYCLING', 'SWIM', 'SKATING', 'TREADMILL', 'SKIING', 'OTHER'));
+    CHECK (category IN ('RUN', 'GYM', 'TENNIS', 'CYCLING', 'SWIM', 'SKATING', 'TREADMILL', 'OTHER'));
 
 -- Backfill the seeded names only. The WHERE clause keeps a re-run from
 -- clobbering a category someone set by hand.
@@ -124,7 +124,6 @@ UPDATE public.activity_types SET category = CASE lower(name)
         WHEN 'swim' THEN 'SWIM'
         WHEN 'ice skating' THEN 'SKATING'
         WHEN 'treadmill' THEN 'TREADMILL'
-        WHEN 'cross-country skiing' THEN 'SKIING'
         ELSE 'OTHER'
     END
 WHERE category = 'OTHER';

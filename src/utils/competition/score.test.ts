@@ -130,6 +130,7 @@ describe('categoryFromName', () => {
         expect(categoryFromName('Swim')).toBe('SWIM')
         expect(categoryFromName('Ice Skating')).toBe('SKATING')
         expect(categoryFromName('Treadmill')).toBe('TREADMILL')
+        expect(categoryFromName('Cross-Country Skiing')).toBe('SKIING')
     })
 
     it('ignores case and surrounding whitespace', () => {

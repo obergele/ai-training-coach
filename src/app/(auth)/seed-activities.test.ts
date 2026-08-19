@@ -38,6 +38,7 @@ describe('seedActivities', () => {
             Swim: 'SWIM',
             'Ice Skating': 'SKATING',
             Treadmill: 'TREADMILL',
+            'Cross-Country Skiing': 'SKIING',
             Tennis: 'TENNIS',
             Gym: 'GYM',
         })
