@@ -247,11 +247,14 @@ A pure function in `src/utils/competition/year-grid-months.ts`, not in the panel
 export type WeekBoxState =
     | 'p1' | 'p2' | 'draw' | 'tie-condition' | 'empty' | 'in-progress' | 'out-of-range'
 
-export type WeekBox = { isoWeek: number; state: WeekBoxState; p1Points: number; p2Points: number }
+export type WeekBox = { isoWeek: number; state: WeekBoxState }
 export type MonthRow = { month: number; label: string; weeks: WeekBox[] }
 
 export function groupWeeksByMonth(grid: YearGrid | null, timezone: string): MonthRow[]
 ```
+
+`WeekBox` deliberately carries no points: the grid renders only a week number and a
+fill, and `YearWeek` still holds the points for any later feature that needs them.
 
 It takes no `now`. It does not need one: `YearGrid.weeks` already stops at the current
 week, so every future week is simply absent, and `resolveOutcome()` already stamped the

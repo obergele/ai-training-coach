@@ -25,8 +25,6 @@ export type WeekBoxState =
 export type WeekBox = {
     isoWeek: number
     state: WeekBoxState
-    p1Points: number
-    p2Points: number
 }
 
 export type MonthRow = { month: number; label: string; weeks: WeekBox[] }
@@ -67,8 +65,6 @@ export function groupWeeksByMonth(grid: YearGrid | null, timezone: string): Mont
         rows[month].weeks.push({
             isoWeek,
             state: week ? week.outcome : 'out-of-range',
-            p1Points: week?.p1Points ?? 0,
-            p2Points: week?.p2Points ?? 0,
         })
     }
 

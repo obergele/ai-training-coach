@@ -108,14 +108,4 @@ describe('groupWeeksByMonth', () => {
         expect(stateOf(14)).toBe('empty')
         expect(stateOf(15)).toBe('in-progress')
     })
-
-    it('carries the points through for the accessible label', () => {
-        const grid = makeYearGrid({
-            isoYear: 2026,
-            weeks: [makeYearWeek({ isoWeek: 10, p1Points: 4, p2Points: 2, outcome: 'p1' })],
-        })
-        const box = allBoxes(groupWeeksByMonth(grid, TZ)).find((each) => each.isoWeek === 10)
-
-        expect(box).toMatchObject({ p1Points: 4, p2Points: 2 })
-    })
 })
