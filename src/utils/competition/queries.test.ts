@@ -227,6 +227,39 @@ describe('competition queries', () => {
             expect(rpc).toHaveBeenCalledTimes(3)
         })
 
+        /**
+         * The overlap case, which the test above cannot reach because its
+         * started_on is pinned to a Monday.
+         *
+         * started_on is Wednesday 2026-06-03, so ISO week 23 (Mon 2026-06-01 to
+         * Sun 2026-06-07) began before the competition but ended two days after
+         * it started. The rule is overlap, not containment: the week counts, and
+         * the RPC floors its sessions at started_on so the result is genuine.
+         *
+         * LastWeekPanel used to re-apply a stricter containment test on top of
+         * this and hide the very week the All-Time grid rendered as won. Nothing
+         * covered that until this test — every other fixture starts on a Monday,
+         * where containment and overlap agree and the bug is invisible.
+         */
+        it('fetches the previous week when it overlaps a mid-week start', async () => {
+            const midWeekStart = memberRows.map((row) => ({ ...row, started_on: '2026-06-03' }))
+            rpc.mockResolvedValueOnce({ data: midWeekStart, error: null })
+            rpc.mockResolvedValue({ data: weekRows, error: null })
+
+            const screen = await loadArenaScreen(new Date('2026-06-10T09:00:00Z'))
+
+            if (screen.status !== 'ok') throw new Error('expected an ok result')
+            expect(screen.data.lastWeek).not.toBeNull()
+            expect(screen.data.lastWeek?.isoWeek).toBe(23)
+            expect(screen.data.lastWeek?.weekStart).toBe('2026-06-01')
+
+            const weekCalls = rpc.mock.calls.filter(([name]) => name === 'get_competition_week')
+            expect(weekCalls).toEqual([
+                ['get_competition_week', { p_competition_id: 'comp-1', p_iso_year: 2026, p_iso_week: 24 }],
+                ['get_competition_week', { p_competition_id: 'comp-1', p_iso_year: 2026, p_iso_week: 23 }],
+            ])
+        })
+
         // One failed aggregate must not blank the other two. This is what makes
         // yearGrid and lastWeek nullable in the frozen props.
         it('isolates a single failed aggregate', async () => {

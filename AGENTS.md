@@ -311,3 +311,51 @@ A task is complete only when:
 - The implementation matches the feature spec or bug report.
 - UI is verified on a mobile viewport first.
 - Reviewer (human or AI reviewer agent) has checked the final diff.
+- **No roborev review is left failing and open** (see below). Check before any
+  merge, push, or PR — not only at the end of a task.
+
+---
+
+## Automated review (roborev)
+
+`roborev` reviews **every commit** in this repo. A git `post-commit` hook enqueues
+the commit and a background daemon runs the review, writing its verdict to
+`~/.roborev/reviews.db`. Config lives in `.roborev.toml`, which is tracked.
+
+**It cannot talk to a running agent session.** roborev is a separate daemon, and
+Claude Code snapshots its hook configuration at session start — so a session that
+began before roborev's agent hook was registered never hears from it for its whole
+life. Arena Wave 4 produced 19 reviews, 7 of them failing, and not one reached the
+session that made the commits. A PR was opened describing the branch as fully
+reviewed while all seven sat unresolved.
+
+Two things guard against a repeat:
+
+- A **`SessionStart` hook** (`.claude/hooks/roborev-open-findings.mjs`) reports any
+  open failing review for this repo at the start of every session. It reads the
+  database directly — `roborev fix --list` takes ~15s, far too slow to sit in front
+  of a session — and it scopes by **repository, not branch**. That matters:
+  `roborev fix --list` filters to the current branch, so reviews of commits made on
+  other branches are invisible. Four of Wave 4's seven failures were hidden exactly
+  that way, and an unrelated fifth on an old branch went unnoticed for a week.
+- `auto_close_passing_reviews = true` in `.roborev.toml`, so a passing review closes
+  itself. Otherwise passing reviews stay open forever, `roborev list --open` stops
+  meaning anything, and a real failure hides in the noise.
+
+### Working with findings
+
+| Command | Purpose |
+|---|---|
+| `roborev fix --list` | Open failing reviews **on the current branch** |
+| `roborev show --job <id> --json` | One review's full findings |
+| `roborev review --wait` | Review a commit and block until the verdict lands |
+| `roborev refine` | Review → fix → re-review loop until everything passes, in an isolated worktree |
+| `roborev close <id>` / `--reopen` | Resolve or re-open a review |
+
+`/roborev-fix` is the skill that fixes open findings, comments on each review and
+closes it. It is **user-invoked** — an agent must not trigger it on its own.
+
+For a wave built across parallel worktrees, per-branch checks are not enough:
+worktree commits land on their own branches and `fix --list` will not show them.
+Run a repository-scoped check, or `roborev refine`, after the merge and **before**
+opening the PR.

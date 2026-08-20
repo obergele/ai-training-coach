@@ -6,7 +6,10 @@ import {
     countCategory,
     countPoints,
     isSafetyNetSecured,
+    isSafetyNetSecuredFromCounts,
     resolveOutcome,
+    SAFETY_NET_GYM_TARGET,
+    SAFETY_NET_RUN_TARGET,
     tugOfWarPosition,
 } from './score'
 
@@ -220,5 +223,44 @@ describe('resolveOutcome — empty weeks', () => {
     it('still picks a winner when only one player played', () => {
         expect(resolveOutcome({ points: 1, safetyNetSecured: false }, nobody, true)).toBe('p1')
         expect(resolveOutcome(nobody, { points: 1, safetyNetSecured: false }, true)).toBe('p2')
+    })
+})
+
+describe('the safety-net floor', () => {
+    it('derives isSafetyNetSecured from the exported targets', () => {
+        const atFloor = days({
+            0: Array.from({ length: SAFETY_NET_RUN_TARGET }, () => 'RUN'),
+            1: Array.from({ length: SAFETY_NET_GYM_TARGET }, () => 'GYM'),
+        })
+
+        expect(isSafetyNetSecured(atFloor)).toBe(true)
+    })
+
+    it('is a floor, not an equality — extra work never un-secures it', () => {
+        const overFloor = days({
+            0: ['RUN', 'RUN', 'RUN', 'RUN'],
+            1: ['GYM', 'GYM'],
+        })
+
+        expect(isSafetyNetSecured(overFloor)).toBe(true)
+    })
+
+    // The year grid has no day-by-day breakdown, so it cannot call
+    // isSafetyNetSecured(). Before this, it re-derived the threshold from raw
+    // counts instead — two sites, one rule, and a rule change that edited only
+    // one of them passed green.
+    it('agrees with the count-based form for every combination around the floor', () => {
+        for (let runCount = 0; runCount <= 4; runCount += 1) {
+            for (let gymCount = 0; gymCount <= 2; gymCount += 1) {
+                const fromDays = isSafetyNetSecured(
+                    days({
+                        0: Array.from({ length: runCount }, () => 'RUN'),
+                        1: Array.from({ length: gymCount }, () => 'GYM'),
+                    }),
+                )
+
+                expect(isSafetyNetSecuredFromCounts(runCount, gymCount)).toBe(fromDays)
+            }
+        }
     })
 })

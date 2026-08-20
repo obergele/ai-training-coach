@@ -14,3 +14,9 @@ model = 'claude-sonnet-5'
 # within 50 commits of it, so rebased or force-pushed history starts fresh.
 # https://www.roborev.io/guides/reviewing-code/#session-reuse
 reuse_review_session = true
+
+# Close a review automatically when its verdict is a pass with no findings.
+# Without this, passing reviews stay "open" forever and `roborev list --open`
+# stops meaning anything, so a genuinely failing review is easy to miss in the
+# noise. Failing reviews are still closed deliberately, by /roborev-fix.
+auto_close_passing_reviews = true

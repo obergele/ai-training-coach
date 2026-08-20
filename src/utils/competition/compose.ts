@@ -1,6 +1,12 @@
-import { getISOWeek, getISOWeekYear, getISOWeeksInYear, parseISO } from 'date-fns'
+import { getISOWeek, getISOWeekYear, parseISO } from 'date-fns'
 import { displayNameOrFallback } from '@/utils/profile/profile'
-import { countCategory, countPoints, isSafetyNetSecured, resolveOutcome } from './score'
+import {
+    countCategory,
+    countPoints,
+    isSafetyNetSecured,
+    isSafetyNetSecuredFromCounts,
+    resolveOutcome,
+} from './score'
 import type {
     CompetitionContext,
     DayEntry,
@@ -13,7 +19,7 @@ import type {
     YearGrid,
     YearWeek,
 } from './types'
-import { getCompetitionWeek, getWeekStartFor } from './week'
+import { getCompetitionWeek, getWeekStartFor, weeksInIsoYear } from './week'
 
 /**
  * Pure composition of the arena-04 RPC payloads. Nothing here does I/O and
@@ -170,8 +176,7 @@ export function buildYearGrid(
     const lastWeek =
         isoYear === current.isoYear
             ? current.isoWeek
-            // Any mid-year date resolves the ISO year unambiguously.
-            : getISOWeeksInYear(new Date(Date.UTC(isoYear, 5, 1)))
+            : weeksInIsoYear(isoYear)
 
     const bySlotAndWeek = new Map<string, YearCountRow>()
     for (const row of counts) bySlotAndWeek.set(`${row.iso_week}:${row.slot}`, row)
@@ -181,11 +186,10 @@ export function buildYearGrid(
         const p1 = bySlotAndWeek.get(`${isoWeek}:p1`)
         const p2 = bySlotAndWeek.get(`${isoWeek}:p2`)
 
-        // The same floor the week screens use: at least 3 runs and at least
-        // 1 gym. Derived from counts here because the year grid never needs
-        // the day-by-day breakdown.
-        const p1Secured = (p1?.run_count ?? 0) >= 3 && (p1?.gym_count ?? 0) >= 1
-        const p2Secured = (p2?.run_count ?? 0) >= 3 && (p2?.gym_count ?? 0) >= 1
+        // The same floor the week screens use, from the one function that
+        // owns it. The year grid never needs the day-by-day breakdown.
+        const p1Secured = isSafetyNetSecuredFromCounts(p1?.run_count ?? 0, p1?.gym_count ?? 0)
+        const p2Secured = isSafetyNetSecuredFromCounts(p2?.run_count ?? 0, p2?.gym_count ?? 0)
 
         weeks.push({
             isoWeek,

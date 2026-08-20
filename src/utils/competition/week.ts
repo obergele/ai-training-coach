@@ -1,4 +1,4 @@
-import { addWeeks, endOfISOWeek, format, getISOWeek, getISOWeekYear, setISOWeek, startOfISOWeek, subDays } from 'date-fns'
+import { addWeeks, endOfISOWeek, format, getISOWeek, getISOWeeksInYear, getISOWeekYear, setISOWeek, startOfISOWeek, subDays } from 'date-fns'
 import { fromZonedTime, toZonedTime } from 'date-fns-tz'
 
 /**
@@ -24,6 +24,20 @@ export function getCompetitionWeek(
         weekStart: format(startOfISOWeek(zoned), 'yyyy-MM-dd'),
         weekEnd: format(endOfISOWeek(zoned), 'yyyy-MM-dd'),
     }
+}
+
+/**
+ * 52 or 53, depending on the ISO year. Timezone-independent: an ISO year has
+ * the same number of weeks everywhere.
+ *
+ * Lives here rather than beside either caller because `buildYearGrid()` and
+ * `groupWeeksByMonth()` both need it and derived it independently — the same
+ * two-sites-one-rule shape that `isSafetyNetSecuredFromCounts()` was extracted
+ * to close.
+ */
+export function weeksInIsoYear(isoYear: number): number {
+    // Any mid-year date resolves the ISO year unambiguously.
+    return getISOWeeksInYear(new Date(Date.UTC(isoYear, 5, 1)))
 }
 
 export function getWeekStartFor(isoYear: number, isoWeek: number, timezone: string): string {

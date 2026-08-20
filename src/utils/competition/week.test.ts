@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { getCompetitionWeek, getWeekStartFor, getWeekReset, getPreviousIsoWeek } from './week'
+import { getCompetitionWeek, getWeekStartFor, getWeekReset, getPreviousIsoWeek, weeksInIsoYear } from './week'
 
 const TZ = 'Europe/Helsinki'
 
@@ -99,5 +99,18 @@ describe('getPreviousIsoWeek', () => {
     it('gives the same answer in a far-away zone', () => {
         expect(getPreviousIsoWeek(2027, 1, 'Pacific/Auckland')).toEqual({ isoYear: 2026, isoWeek: 53 })
         expect(getPreviousIsoWeek(2027, 1, 'America/Anchorage')).toEqual({ isoYear: 2026, isoWeek: 53 })
+    })
+})
+
+// Moved here from year-grid-months.test.ts when the helper was hoisted out of
+// that module: buildYearGrid() and groupWeeksByMonth() had derived the same
+// count independently.
+describe('weeksInIsoYear', () => {
+    it('counts 53 weeks in a long ISO year', () => {
+        expect(weeksInIsoYear(2026)).toBe(53)
+    })
+
+    it('counts 52 weeks in a normal ISO year', () => {
+        expect(weeksInIsoYear(2025)).toBe(52)
     })
 })
