@@ -1,7 +1,16 @@
 'use client'
 
+import { useEffect, useState } from 'react'
 import type { CompetitionContext, WeekScore, YearGrid } from '@/utils/competition/types'
-import type { ArenaTab } from './arena-tab'
+import { AllTimePanel } from './all-time-panel'
+import { ARENA_TABS, type ArenaTab } from './arena-tab'
+import { LastWeekPanel } from './last-week-panel'
+import { panelId, SegmentedTabs, tabId } from './segmented-tabs'
+import { ThisWeekPanel } from './this-week-panel'
+import { useSwipe } from './use-swipe'
+
+/** Long enough that a burst of swipes writes the URL once, short enough to feel immediate. */
+export const URL_SYNC_DEBOUNCE_MS = 150
 
 /**
  * The seam between Wave 3's two tracks. Frozen in the seed commit so the
@@ -26,7 +35,60 @@ export type ArenaTabsProps = {
     yearGrid: YearGrid | null
 }
 
-/** Stub. Wave 3 Track B replaces this body wholesale; the signature is frozen. */
-export function ArenaTabs({ initialTab }: ArenaTabsProps) {
-    return <div data-testid="arena-tabs" data-initial-tab={initialTab} />
+export function ArenaTabs({ initialTab, competition, thisWeek, lastWeek, yearGrid }: ArenaTabsProps) {
+    const [tab, setTab] = useState<ArenaTab>(initialTab)
+    const index = ARENA_TABS.indexOf(tab)
+    const swipe = useSwipe(index, ARENA_TABS.length, (next) => setTab(ARENA_TABS[next]))
+
+    /**
+     * The URL is an output, not an input, after first render — this component
+     * never reads `useSearchParams()`, which would couple it to a value it just
+     * wrote. `window.history.replaceState` rather than `router.replace`: the
+     * router call is a real navigation and would refetch this route's RSC
+     * payload, which the spec forbids. `replace` rather than `push` so a burst
+     * of swipes does not fill the back stack.
+     */
+    useEffect(() => {
+        const timer = window.setTimeout(() => {
+            window.history.replaceState(null, '', `/arena?tab=${tab}`)
+        }, URL_SYNC_DEBOUNCE_MS)
+
+        return () => window.clearTimeout(timer)
+    }, [tab])
+
+    return (
+        <div className="flex flex-col gap-4">
+            <SegmentedTabs value={tab} onValueChange={setTab} />
+
+            <div data-testid="arena-swipe" className="overflow-hidden" {...swipe}>
+                <div
+                    data-testid="arena-track"
+                    className="flex transition-transform duration-200 ease-out"
+                    style={{ transform: `translateX(-${index * 100}%)` }}
+                >
+                    {ARENA_TABS.map((each) => (
+                        <div
+                            key={each}
+                            id={panelId(each)}
+                            role="tabpanel"
+                            aria-labelledby={tabId(each)}
+                            aria-hidden={each !== tab}
+                            inert={each !== tab}
+                            className="w-full shrink-0"
+                        >
+                            {each === 'last-week' && (
+                                <LastWeekPanel competition={competition} lastWeek={lastWeek} />
+                            )}
+                            {each === 'this-week' && (
+                                <ThisWeekPanel competition={competition} thisWeek={thisWeek} />
+                            )}
+                            {each === 'all-time' && (
+                                <AllTimePanel competition={competition} yearGrid={yearGrid} />
+                            )}
+                        </div>
+                    ))}
+                </div>
+            </div>
+        </div>
+    )
 }
