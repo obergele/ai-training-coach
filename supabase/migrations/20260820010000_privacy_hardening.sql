@@ -120,3 +120,21 @@ REVOKE INSERT, UPDATE, DELETE ON public.google_calendar_credentials FROM anon;
 REVOKE INSERT, UPDATE, DELETE ON public.planner_settings FROM anon;
 REVOKE INSERT, UPDATE, DELETE ON public.profiles FROM anon;
 REVOKE SELECT ON public.google_calendar_credentials FROM anon;
+
+-- 4. competition_events (20260820000000_competition_events.sql, earlier in
+-- this same branch) is a new table, not one of the ten predating the CLI
+-- workflow that item 3 sweeps — so it was missed by that sweep even though
+-- it is the one new table here that gets broadcast across the user boundary
+-- over Realtime, a channel RLS filters but does not redact. Not exploitable
+-- today: RLS is enabled, its only policy is a membership-scoped SELECT, and
+-- there is no INSERT, UPDATE or DELETE policy at all, so anon reads zero
+-- rows and writes nothing regardless of any grant it holds. But CREATE TABLE
+-- does not start from an empty ACL — if the pre-2026 Supabase default
+-- (ALTER DEFAULT PRIVILEGES ... GRANT ALL ON TABLES TO anon, authenticated,
+-- service_role) is still active on production, as item 3 already establishes
+-- it may be, then anon could hold a table-wide ACL on this table too,
+-- granted automatically the moment it was created. This branch's invariant
+-- is that anon holds no DML anywhere in this schema; leaving the one new
+-- table out of that sweep would be the inconsistency. Defence in depth, not
+-- a live hole.
+REVOKE ALL ON public.competition_events FROM anon;

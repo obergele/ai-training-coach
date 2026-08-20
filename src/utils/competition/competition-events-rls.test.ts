@@ -225,8 +225,23 @@ describe.skipIf(!stackIsUp)('competition_events boundary', () => {
 
         const { data, error } = await anon.from('competition_events').select('*')
 
-        expect(data).toBeNull()
-        expect(error).not.toBeNull()
+        // The security property under test is "anon can read no rows," not a
+        // specific error shape. Locally anon holds no grant at all on this
+        // table, so PostgREST rejects the request outright: a permission
+        // error, with data === null. On a database where the pre-2026
+        // Supabase default left anon holding a table ACL — the gap the
+        // REVOKE ALL ... FROM anon in 20260820010000_privacy_hardening.sql
+        // closes — the request succeeds and it is the membership-only SELECT
+        // policy alone doing the filtering: error === null and data === [].
+        // Both are the same security outcome, so both must pass here; assert
+        // on "no rows came back" rather than on which shape produced it, so
+        // a database using the second shape does not fail this test for a
+        // reason that is not a security regression.
+        if (error) {
+            expect(data).toBeNull()
+        } else {
+            expect(data).toEqual([])
+        }
     })
 
     it('lets no client INSERT', async () => {
