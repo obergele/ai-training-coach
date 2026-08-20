@@ -223,3 +223,52 @@ is what a CRLF line-ending slip looks like — checked per the plan's Step 4.
   `nav-links.test.ts`, `bottom-nav.test.tsx`) or to a Task C3 check — and every
   C3 check is recorded above as not performed, with the reason, rather than
   claimed as passing.
+
+## Final whole-branch review and fix wave
+
+Everything above describes the branch at `0cd90a3`. A final whole-branch review then
+ran on the most capable model over all 15 commits, and it earned its seat: it found
+two real contract defects that neither per-track review could see, because both live
+in the seam between the two halves rather than inside either one.
+
+Verdict was "approve with required fixes" — no Critical, four Important, six Minor.
+
+| # | Finding | Resolution |
+|---|---|---|
+| F1 | `lastWeek` could never be `null`. The week RPC filters `s.date >= started_on` and returns zero rows **without an error** for a pre-competition week, so `buildWeekScore` composed a phantom 0–0 week and the designed "NO PREVIOUS WEEK" state was unreachable from the real loader. Feature 08 would have inherited a false contract. | Fixed. `loadArenaScreen` compares the previous ISO week's end date against `startedOn` and returns `lastWeek: null` without issuing that RPC at all. |
+| F2 | A failed `get_my_competition` RPC rendered the **empty** state, telling a long-standing competitor "You are not part of a competition" during an outage. Spec §5.4 had no row for this case — a gap it left open, not a decision it made. | Fixed. `loadArenaScreen` now distinguishes ok / no-competition / error, and `page.tsx` renders the error card only for a genuine failure. The four pre-existing loaders kept their exact signatures. |
+| F3 | No `touch-action` on the swipe container. Browser scroll arbitration fires `pointercancel`, `use-swipe` discards the gesture, and the swipe dies silently on real phones. Invisible to jsdom. | Fixed. `touch-pan-y` on the element carrying the pointer handlers. |
+| F4 | `queries.ts`'s module header still claimed every Arena screen reaches its data through the four single-dataset loaders "and through nothing else" — false since `loadArenaScreen` landed, and it would have pointed Wave 4 workers at the 7-round-trip path this wave removed. | Fixed by rewriting the header. The four loaders were deliberately **kept**, not deleted: they are the delivered public interface of feature 04 and a later feature may legitimately want a single-dataset read. |
+| F5 | The URL write rebuilt the query string as `/arena?tab=X`, dropping every other parameter. Feature 12's deep links (`?tab=…&notif=…`) would lose their payload 150 ms after load. | Fixed. Merged via `URLSearchParams` over the live search string; only `tab` is overwritten. |
+| F6 | `role="tabpanel"` elements had no `tabIndex={0}`, so a keyboard user could not reach panel content. | Fixed. The active panel is focusable; inactive panels stay out of the tab order. Done here deliberately: `arena-tabs.tsx` is the one file features 07, 08 and 09 are designed never to open, so leaving it would have forced three parallel features to each inherit the gap or edit a shared file. |
+| F7 | Nothing proved `history.pushState` is never called, though "no new history entry per swipe" is an explicit acceptance criterion. | Fixed. A test asserts `pushState` is never called; it was checked against an injected regression to confirm it is not vacuous. |
+| F8 | No route-level error boundary. An invalid `competitions.timezone` reaching `toZonedTime` throws during render and 500s the route, past the designed error card. | Fixed. `src/app/arena/error.tsx` reuses `ArenaErrorState` with a retry wired to `reset()`. |
+
+A scoped re-review verdicted all eight ADDRESSED with no new breakage, and confirmed
+`ArenaTabsProps` is still byte-identical to the seed commit.
+
+**Final state — branch `arena-wave-3` at `54da8f5`:** 44 test files / 414 tests passing,
+`npm run lint` 0 errors, `npm run typecheck` clean, `npm run build` clean with `/arena`
+server-rendered on demand and no serialization complaint.
+
+### Deliberately not fixed
+
+- **The URL-sync effect fires on mount**, rewriting `/arena` to `/arena?tab=this-week`
+  ~150 ms after load. Reviewed and kept: `replaceState` issues no request and adds no
+  history entry, and the URL is then honest about what is on screen.
+- **Pointer handlers capture drags that start inside panel content.** Deferred to Wave 4:
+  the correct guard depends on what features 07 and 09 actually render — a chart scrub is
+  the motivating case — and inventing an opt-out API before those exist is speculative.
+  **The first Wave 4 feature that puts a draggable element inside a panel will find that
+  dragging it changes tabs.**
+- **The pill shape and dark gray of the segmented control** (spec §3, AC3) ship visually
+  unverified. No automated test can assert this beyond brittle Tailwind class-name
+  matching, and the browser checks did not run. Worth an eyeball on a real phone.
+
+### Process gap for a later wave
+
+The local Supabase stack has no `seed.sql`, so it starts from zero rows in
+`auth.users` / `competitions` / `competition_members`. Any future attempt at the Task C3
+browser checks hits the same wall this run did. Seeding a minimal two-player competition
+fixture would unblock browser verification for Waves 4 onward, which will have far more
+visual behaviour worth checking than this shell did.
