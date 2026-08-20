@@ -146,10 +146,10 @@ Next.js App Router (`src/app/`). File-system based routing.
 
 ### Row-Level Security (RLS)
 
-All tables have RLS enabled. The app has a single user role — all RLS policies are ownership-based:
+All tables have RLS enabled. There is no admin/user role split — every policy is ownership-based (the app has had more than one account since 2026-08; see "Multi-user rules" below):
 
 - **Ownership-based access**: Users can only read/write their own rows.
-- Policies follow the pattern: `USING (auth.uid() = user_id)` / `WITH CHECK (auth.uid() = user_id)`.
+- Policies follow the pattern: `USING (auth.uid() = user_id)` / `WITH CHECK (auth.uid() = user_id)`. `public.profiles` is the one table keyed on `id` instead, because its primary key *is* the `auth.users` id.
 
 When modifying the schema:
 
@@ -281,8 +281,14 @@ The following data is sensitive and must never be logged, exposed in error messa
 This app was single-user until 2026-08. Every one of these was true by
 accident before there was a second account; they are now load-bearing.
 
-1. **Every user-owned table has RLS enabled and four ownership policies**
-   keyed on `auth.uid() = user_id`. A new table without them is a leak.
+1. **Every user-owned table has RLS enabled, and an ownership policy for every
+   statement its owner may issue**, keyed on `auth.uid() = user_id`. Nine of
+   the ten have all four (SELECT/INSERT/UPDATE/DELETE). `public.profiles` is
+   the one documented divergence, twice over: it keys on `id`, not `user_id`
+   (its primary key is the `auth.users` id), and it has three policies —
+   `20260819000000_profiles.sql` omits DELETE deliberately, because the profile
+   row dies with the auth user through `ON DELETE CASCADE`. A new table without
+   the full set, and without a reason written down like that one, is a leak.
 2. **Every Server Action that writes calls `auth.getUser()` first**, and takes
    `user_id` from that — never from its arguments.
 3. **Every update or delete by id also filters by `user_id`.** RLS would catch
