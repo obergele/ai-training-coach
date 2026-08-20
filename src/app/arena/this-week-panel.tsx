@@ -56,6 +56,15 @@ export function ThisWeekPanel({
      *
      * Latching the decision into local state once, on mount, keeps every
      * animated prop below true for the panel's whole lifetime instead.
+     *
+     * That latch depends on this panel REMOUNTING on the navigation that sets
+     * the flag, which it does today: the celebration arrives as a router.push
+     * to /arena, so the whole Arena tree is new. A future change that keeps
+     * this panel mounted across that navigation — a client-side cache, a
+     * layout that hoists the panels, a transition that reuses the tree —
+     * would leave `celebrating` stuck at whatever it was on the mount before
+     * and silently kill the celebration. Nothing here would fail; the
+     * animation would just stop happening.
      */
     const celebrateOnce = useCelebration(celebrate)
     const [celebrating] = useState(celebrateOnce)
@@ -97,6 +106,12 @@ export function ThisWeekPanel({
      * on the line above — the two must be computed the same way or the bar
      * animates the wrong direction. The viewer just scored exactly one
      * point, so removing it reconstructs where the bar stood a moment ago.
+     *
+     * "Exactly one point" is guaranteed by arenaRedirectFor in
+     * src/app/log/actions.ts, which only appends `celebrate=1` for a
+     * current-week session whose activity type scores. A Sick day reaches the
+     * Arena without the flag, so this branch never runs for a workout that
+     * moved nothing.
      */
     const animateFrom = celebrating
         ? (() => {
