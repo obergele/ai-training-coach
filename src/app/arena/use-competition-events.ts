@@ -61,6 +61,25 @@ type CompetitionEventRow = {
     created_at: string
 }
 
+/**
+ * `useRouter()` throws rather than returning null when no app-router context is
+ * mounted. Every consumer of this hook is inside the real Arena, where one
+ * always is — but a reconnect refresh is a nice-to-have, and the same trade the
+ * event trigger was approved on applies here: the live layer must never be the
+ * reason the Arena fails to render. A missed refresh is recoverable; a screen
+ * that throws on mount is not.
+ *
+ * `useContext` has already run by the time the invariant throws, so this calls
+ * exactly one hook on every render and the hook order never varies.
+ */
+function useOptionalRouter(): { refresh: () => void } | null {
+    try {
+        return useRouter()
+    } catch {
+        return null
+    }
+}
+
 export function useCompetitionEvents({
     competition,
     thisWeek,
@@ -70,7 +89,7 @@ export function useCompetitionEvents({
 }): UseCompetitionEventsResult {
     const [week, setWeek] = useState<WeekScore>(thisWeek)
     const [toasts, setToasts] = useState<ArenaToast[]>(NO_TOASTS)
-    const router = useRouter()
+    const router = useOptionalRouter()
 
     /**
      * Read from inside the subscription callback, which is built once per
@@ -101,7 +120,10 @@ export function useCompetitionEvents({
         // connection on every non-competing user in the app.
         if (!competitionId) return
 
-        const supabase = createClient()
+        type BrowserClient = ReturnType<typeof createClient>
+
+        let supabase: BrowserClient | null = null
+        let channel: ReturnType<BrowserClient['channel']> | null = null
 
         function apply(row: CompetitionEventRow) {
             const context = contextRef.current
@@ -164,41 +186,58 @@ export function useCompetitionEvents({
         // missed entirely rather than merely delayed.
         let missedSomething = false
 
-        const channel = supabase
-            .channel(`competition_events:${competitionId}`)
-            .on(
-                'postgres_changes',
-                {
-                    event: 'INSERT',
-                    schema: 'public',
-                    table: 'competition_events',
-                    // Server-side. Filtering in the callback instead would ship
-                    // every competition's events to every client and call it
-                    // privacy.
-                    filter: `competition_id=eq.${competitionId}`,
-                },
-                (payload: { new: CompetitionEventRow }) => apply(payload.new),
-            )
-            .subscribe((status: string) => {
-                if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
-                    missedSomething = true
-                    return
-                }
+        /**
+         * Setting the channel up is allowed to fail. A browser client that
+         * cannot be constructed, or a websocket that will not open, costs the
+         * live updates — it must not cost the Arena, which has already been
+         * rendered from server data by the time this runs. Same trade as the
+         * event trigger: a missing toast beats a blank screen.
+         */
+        try {
+            supabase = createClient()
+            channel = supabase
+                .channel(`competition_events:${competitionId}`)
+                .on(
+                    'postgres_changes',
+                    {
+                        event: 'INSERT',
+                        schema: 'public',
+                        table: 'competition_events',
+                        // Server-side. Filtering in the callback instead would
+                        // ship every competition's events to every client and
+                        // call it privacy.
+                        filter: `competition_id=eq.${competitionId}`,
+                    },
+                    (payload: { new: CompetitionEventRow }) => apply(payload.new),
+                )
+                .subscribe((status: string) => {
+                    if (
+                        status === 'CHANNEL_ERROR' ||
+                        status === 'TIMED_OUT' ||
+                        status === 'CLOSED'
+                    ) {
+                        missedSomething = true
+                        return
+                    }
 
-                /**
-                 * Re-read the week from the server rather than replaying what
-                 * was missed. The FR is explicit that missed toasts are not
-                 * backfilled — a burst of stale celebrations on reconnect is
-                 * worse than none, and the score is what actually matters.
-                 */
-                if (status === 'SUBSCRIBED' && missedSomething) {
-                    missedSomething = false
-                    router.refresh()
-                }
-            })
+                    /**
+                     * Re-read the week from the server rather than replaying
+                     * what was missed. The FR is explicit that missed toasts
+                     * are not backfilled — a burst of stale celebrations on
+                     * reconnect is worse than none, and the score is what
+                     * actually matters.
+                     */
+                    if (status === 'SUBSCRIBED' && missedSomething) {
+                        missedSomething = false
+                        router?.refresh()
+                    }
+                })
+        } catch {
+            return
+        }
 
         return () => {
-            supabase.removeChannel(channel)
+            if (supabase && channel) supabase.removeChannel(channel)
         }
     }, [competitionId, router])
 

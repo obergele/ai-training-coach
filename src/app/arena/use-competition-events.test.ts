@@ -13,13 +13,25 @@ let status: StatusListener | null = null
 let channelMock: { on: ReturnType<typeof vi.fn>; subscribe: ReturnType<typeof vi.fn> }
 let supabaseMock: { channel: ReturnType<typeof vi.fn>; removeChannel: ReturnType<typeof vi.fn> }
 const refresh = vi.fn()
+let routerIsMounted = true
+let clientIsBuildable = true
 
 vi.mock('@/utils/supabase/client', () => ({
-    createClient: () => supabaseMock,
+    createClient: () => {
+        // The real one throws when the public Supabase env vars are absent.
+        if (!clientIsBuildable) throw new Error('supabaseUrl is required.')
+        return supabaseMock
+    },
 }))
 
 vi.mock('next/navigation', () => ({
-    useRouter: () => ({ refresh }),
+    // The real one throws rather than returning null when no app-router
+    // context is mounted, which is what every unit test that renders an Arena
+    // component without a router around it looks like.
+    useRouter: () => {
+        if (!routerIsMounted) throw new Error('invariant expected app router to be mounted')
+        return { refresh }
+    },
 }))
 
 const competition: CompetitionContext = {
@@ -92,6 +104,8 @@ beforeEach(() => {
     subscription = {}
     insert = null
     status = null
+    routerIsMounted = true
+    clientIsBuildable = true
     refresh.mockClear()
 
     channelMock = {
@@ -216,6 +230,45 @@ describe('useCompetitionEvents', () => {
     it('does not refresh on the first successful subscribe', () => {
         renderHook(() => useCompetitionEvents({ competition, thisWeek }))
 
+        act(() => {
+            status!('SUBSCRIBED')
+        })
+
+        expect(refresh).not.toHaveBeenCalled()
+    })
+
+    it('renders the server week when the browser client cannot be built at all', () => {
+        clientIsBuildable = false
+
+        const { result, unmount } = renderHook(() =>
+            useCompetitionEvents({ competition, thisWeek }),
+        )
+
+        expect(result.current.week).toEqual(thisWeek)
+        expect(result.current.toasts).toEqual([])
+
+        // And the teardown must not blow up on a channel that never existed.
+        expect(() => unmount()).not.toThrow()
+        expect(supabaseMock.removeChannel).not.toHaveBeenCalled()
+    })
+
+    // The live layer must never be the reason the Arena fails to render — the
+    // same trade the event trigger was approved on. Without this, filling the
+    // seeded stub would take down every test that renders ArenaTabs without a
+    // router around it.
+    it('still runs when no app router is mounted, losing only the reconnect refresh', () => {
+        routerIsMounted = false
+
+        const { result } = renderHook(() => useCompetitionEvents({ competition, thisWeek }))
+
+        emit({ event_type: 'lead_change', p1_points: 1, p2_points: 2 })
+
+        expect(result.current.week.p2.points).toBe(2)
+        expect(result.current.toasts).toHaveLength(1)
+
+        act(() => {
+            status!('CHANNEL_ERROR')
+        })
         act(() => {
             status!('SUBSCRIBED')
         })
