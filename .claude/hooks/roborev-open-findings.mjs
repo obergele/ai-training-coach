@@ -42,7 +42,27 @@ import { homedir, platform } from 'node:os'
 import { join } from 'node:path'
 
 const MAX_LISTED = 10
-const CLI_TIMEOUT_MS = 8000
+// viaCli() makes up to THREE sequential calls, so the worst case is 3x this.
+// It must stay comfortably under the hook's own timeout in settings.json
+// (15s) -- if the harness kills the process first, the graceful-degradation
+// path below never runs and the hook blocks a session start, which is the
+// one thing it exists to avoid. 3 x 4s = 12s. Measured cost is ~1.5s total.
+const CLI_TIMEOUT_MS = 4000
+
+/**
+ * Reduce any git remote form to `host/owner/repo`, so the SSH and HTTPS
+ * spellings of one repository compare equal. Without this, a clone using
+ * `git@github.com:owner/repo.git` would never match the exported
+ * `https://github.com/owner/repo.git`, the filter would drop every row, and
+ * the hook would silently report nothing -- the same inert failure the CLI
+ * backend was added to fix.
+ */
+function repoKey(value) {
+    const raw = String(value ?? '').trim()
+    if (!raw) return ''
+    const match = raw.match(/^(?:[a-z+]+:\/\/)?(?:[^@/]+@)?([^/:]+)[:/](.+?)(?:\.git)?\/?$/i)
+    return match ? `${match[1]}/${match[2]}`.toLowerCase() : raw.toLowerCase()
+}
 
 /** Windows paths differ in separator and drive-letter case between sources. */
 function normalize(path) {
@@ -137,9 +157,14 @@ function viaCli(cwd) {
     }
     const here = normalize(cwd).split('/').pop()
 
+    // Match on repo identity OR project name. Either alone can miss: the
+    // exported `repo` may be a URL in a spelling this clone does not use, and
+    // `project` is only a display name. Accepting either keeps a mismatch from
+    // silently emptying the list, which would be worse than a stray row.
+    const key = repoKey(remote)
     return all
         .filter((r) => String(r.verdict).toLowerCase() === 'fail' && !closed.has(r.review_id))
-        .filter((r) => (remote ? normalize(r.repo) === normalize(remote) : normalize(r.project) === here))
+        .filter((r) => (key && repoKey(r.repo) === key) || normalize(r.project) === here)
         .map((r) => ({
             job: null,
             sha: String(r.commit_sha ?? '').slice(0, 7),
