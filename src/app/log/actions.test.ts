@@ -3,19 +3,26 @@ import { format } from 'date-fns'
 import { toZonedTime } from 'date-fns-tz'
 import type { CompetitionContext } from '@/utils/competition/types'
 
-const { mockGetMyTier, mockInsert, mockGetUser, mockLoadMyCompetition } = vi.hoisted(() => ({
-    mockGetMyTier: vi.fn<() => Promise<'full' | 'competitor'>>(),
-    mockInsert: vi.fn(),
-    mockGetUser: vi.fn(),
-    mockLoadMyCompetition: vi.fn(),
-}))
+const { mockGetMyTier, mockInsert, mockGetUser, mockLoadMyCompetition, mockActivityType } =
+    vi.hoisted(() => ({
+        mockGetMyTier: vi.fn<() => Promise<'full' | 'competitor'>>(),
+        mockInsert: vi.fn(),
+        mockGetUser: vi.fn(),
+        mockLoadMyCompetition: vi.fn(),
+        mockActivityType: vi.fn(),
+    }))
 
 vi.mock('@/utils/profile/get-tier', () => ({ getMyTier: mockGetMyTier }))
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
 vi.mock('@/utils/supabase/server', () => ({
     createClient: async () => ({
         auth: { getUser: mockGetUser },
-        from: () => ({ insert: mockInsert }),
+        // The only read the actions make is the celebration's scores_points
+        // lookup, so one select chain covers it.
+        from: () => ({
+            insert: mockInsert,
+            select: () => ({ eq: () => ({ maybeSingle: mockActivityType }) }),
+        }),
     }),
 }))
 vi.mock('@/utils/competition/queries', () => ({ loadMyCompetition: mockLoadMyCompetition }))
@@ -57,6 +64,7 @@ beforeEach(() => {
     mockInsert.mockResolvedValue({ error: null })
     mockGetMyTier.mockResolvedValue('full')
     mockLoadMyCompetition.mockResolvedValue(null)
+    mockActivityType.mockResolvedValue({ data: { scores_points: true }, error: null })
 })
 
 describe('addWeightLog', () => {
@@ -118,5 +126,39 @@ describe('addSession redirect', () => {
         mockCompetition({ timezone: 'Europe/Helsinki' })
         mockInsertError('boom')
         expect(await addSession(validInput)).toEqual({ error: 'boom' })
+    })
+
+    // `scores_points = false` — "Sick" is the documented case — makes
+    // buildDayEntries skip the row, so the week's points do not move. The
+    // celebration would otherwise count the hero up from `points - 1` and
+    // sweep the bar in from a position that never existed, telling the user
+    // they scored when they did not. Same shape as the back-dated case: the
+    // Arena still opens, it just does not celebrate.
+    it('opens the Arena without celebrating for a non-scoring activity type', async () => {
+        mockCompetition({ timezone: 'Europe/Helsinki' })
+        mockActivityType.mockResolvedValue({ data: { scores_points: false }, error: null })
+
+        const res = await addSession({ ...validInput, date: todayInHelsinki() })
+
+        expect(res).toEqual({ success: true, redirectTo: '/arena?tab=this-week' })
+    })
+
+    it('does not celebrate when the activity type cannot be read', async () => {
+        mockCompetition({ timezone: 'Europe/Helsinki' })
+        mockActivityType.mockResolvedValue({ data: null, error: { message: 'boom' } })
+
+        const res = await addSession({ ...validInput, date: todayInHelsinki() })
+
+        expect(res).toEqual({ success: true, redirectTo: '/arena?tab=this-week' })
+    })
+
+    // The lookup costs a round trip, so it must not happen when the answer
+    // cannot change the destination.
+    it('does not look up scores_points for a session outside the current week', async () => {
+        mockCompetition({ timezone: 'Europe/Helsinki' })
+
+        await addSession({ ...validInput, date: '2020-01-06' })
+
+        expect(mockActivityType).not.toHaveBeenCalled()
     })
 })
