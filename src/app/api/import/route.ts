@@ -171,11 +171,17 @@ export async function GET() {
             const batch = sessionsToInsert.slice(i, i + 100)
             const { error: insertError } = await supabase.from('sessions').insert(batch)
             if (insertError) {
-                console.error("Batch insert error:", insertError)
+                // message only, deliberately. A PostgREST error object carries
+                // `details` and `hint`, and on a constraint or check failure
+                // both echo the offending row's own values — so logging the
+                // whole object writes a user's training data into the server
+                // log, and returning it echoes it back in the response body.
+                // AGENTS.md multi-user rule 8: nothing that contains user data
+                // gets logged. `message` names what failed without quoting the
+                // row that failed.
+                console.error('Batch insert error:', insertError.message)
                 return NextResponse.json({
-                    error: `Failed to insert batch: ${insertError.message}`,
-                    details: insertError,
-                    sample: batch[0]
+                    error: `Failed to insert batch: ${insertError.message}`
                 }, { status: 400 })
             }
         }
