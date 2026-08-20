@@ -3,6 +3,9 @@
 import { createClient } from '@/utils/supabase/server'
 import { revalidatePath } from 'next/cache'
 import { getMyTier } from '@/utils/profile/get-tier'
+import { parseISO, getISOWeek, getISOWeekYear } from 'date-fns'
+import { loadMyCompetition } from '@/utils/competition/queries'
+import { getCompetitionWeek } from '@/utils/competition/week'
 
 type SessionInput = {
     activity_type_id: string
@@ -20,6 +23,31 @@ type WeightLogInput = {
     weight_kg: number
     muscle_mass_kg?: number | null
     body_fat_mass_kg?: number | null
+}
+
+/**
+ * Where to send the user after a successful log, or undefined to leave the
+ * existing /history behaviour alone.
+ *
+ * A session dated outside the current week opens the Arena WITHOUT the
+ * celebration: the current week is what This Week renders, nothing there has
+ * changed, and an animation over an unchanged screen reads as a bug.
+ * Suppressing the redirect entirely instead would make the destination depend
+ * on the date field, which nobody could predict from the form.
+ *
+ * `parseISO` and not `new Date(date)`: the bare 'yyyy-MM-dd' form parses as
+ * UTC midnight, which is the previous day in any negative-offset zone.
+ */
+async function arenaRedirectFor(date: string): Promise<string | undefined> {
+    const competition = await loadMyCompetition()
+    if (!competition) return undefined
+
+    const current = getCompetitionWeek(new Date(), competition.timezone)
+    const logged = parseISO(date)
+    const isCurrentWeek =
+        getISOWeekYear(logged) === current.isoYear && getISOWeek(logged) === current.isoWeek
+
+    return isCurrentWeek ? '/arena?tab=this-week&celebrate=1' : '/arena?tab=this-week'
 }
 
 export async function addSession(data: SessionInput) {
@@ -43,7 +71,9 @@ export async function addSession(data: SessionInput) {
 
     revalidatePath('/history')
     revalidatePath('/stats')
-    return { success: true }
+    revalidatePath('/arena')
+
+    return { success: true, redirectTo: await arenaRedirectFor(data.date) }
 }
 
 export async function addWeightLog(data: WeightLogInput) {
