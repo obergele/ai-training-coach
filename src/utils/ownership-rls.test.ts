@@ -1,5 +1,14 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
+import {
+    API_URL,
+    ANON_KEY,
+    PASSWORD,
+    checkStackIsUp,
+    guardCIStackDown,
+    makeAdminClient,
+    signIn,
+} from '@/test/competition-fixtures'
 
 /**
  * The ownership boundary, across every table this app has ever given a user
@@ -8,32 +17,42 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js'
  * and has run for years without a second account ever testing it for real.
  * This suite is that test, against a real database.
  *
- * Table-driven on purpose: the four checks below (deny cross-user SELECT,
- * deny cross-user UPDATE, deny cross-user DELETE, allow the owner's own
- * read) are identical in shape for every owned table, and a missing or
- * over-tight policy shows up as one failing row in the matrix rather than a
- * bespoke test someone forgot to write for the tenth table.
+ * Table-driven on purpose: the checks below are identical in shape for every
+ * owned table, and a missing or over-tight policy shows up as one failing row
+ * in the matrix rather than a bespoke test someone forgot to write for the
+ * tenth table.
+ *
+ * Two-sided by design. Each table gets cross-user SELECT/UPDATE/DELETE denial,
+ * plus the forged-INSERT check that covers the fourth ownership vector — user
+ * B claiming ownership of a brand-new row — AND both positive halves — the owner can still read their own rows, and the
+ * owner can still INSERT, UPDATE and DELETE them. A leak and a lock-out are
+ * both failures of this track, and a suite that only proved denial would pass
+ * just as happily on a table nobody can touch at all.
+ *
+ * Every credential and helper below comes from src/test/competition-fixtures.ts,
+ * which already owns the local URL, the published local JWTs, the stack probe,
+ * the CI guard, the admin client and signIn.
  */
 
-// Local development values, published by the CLI — never production credentials.
-const API_URL = process.env.SUPABASE_LOCAL_URL ?? 'http://127.0.0.1:55321'
-const ANON_KEY =
-    process.env.SUPABASE_LOCAL_ANON_KEY ??
-    'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZS1kZW1vIiwicm9sZSI6ImFub24iLCJleHAiOjE5ODM4MTI5OTZ9.CRXP1A7WOeoJeXxjNni43kdQwgnWNReilDMblYTn_I0'
-const SERVICE_ROLE_KEY =
-    process.env.SUPABASE_LOCAL_SERVICE_ROLE_KEY ??
-    'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZS1kZW1vIiwicm9sZSI6InNlcnZpY2Vfcm9sZSIsImV4cCI6MTk4MzgxMjk5Nn0.EGIM96RAZx35lJzdJsyH-qQwv8Hdp7fsn3W0YpN81IU'
+const stackIsUp = await checkStackIsUp()
 
-const PASSWORD = 'password123!'
+// `describe.skipIf(!stackIsUp)` lets this suite skip green when Docker is
+// down — fine on a laptop, not fine in CI. This is the broadest ownership
+// suite in the app: it is the only proof that a user cannot reach another
+// user's rows on any of the ten owned tables. Letting it vanish silently
+// would hide the security boundary going untested behind a passing build.
+guardCIStackDown(
+    stackIsUp,
+    'ownership-rls.test.ts is the app-wide privacy boundary across all ten user-owned ' +
+        'tables and must not be allowed to skip silently — fix the stack instead of ignoring this.',
+)
 
-// Self-skip when the local stack is unreachable so `npm run test` stays green
-// on a machine without Docker — exactly the guard competition-rls.test.ts uses.
-const stackIsUp = await fetch(`${API_URL}/rest/v1/`, {
-    headers: { apikey: ANON_KEY },
-    signal: AbortSignal.timeout(2000),
-})
-    .then(() => true)
-    .catch(() => false)
+// Postgres error codes, asserted by name so a test cannot pass on the wrong
+// failure. 42501 is insufficient_privilege — the table ACL (or an RLS
+// WITH CHECK) refusing the statement. P0001 is raise_exception — a plpgsql
+// trigger rejecting it deliberately.
+const PG_PERMISSION_DENIED = '42501'
+const PG_RAISE_EXCEPTION = 'P0001'
 
 // The ten user-owned tables (feature request's eleventh, push_subscriptions,
 // does not exist yet — feature 12 must add its own row here when it lands).
@@ -54,9 +73,15 @@ type OwnedTable = (typeof OWNED_TABLES)[number]
 // and no per-table ownership-column lookup is needed for querying — only
 // for building the fixture, which is where a bare `user_id` assumption would
 // have errored on profiles. See the `profiles` branch in `beforeAll` below.
+//
+// profiles also carries three ownership policies, not four: 20260819000000
+// _profiles.sql deliberately omits DELETE, because the profile row dies with
+// the auth user through ON DELETE CASCADE. AGENTS.md's multi-user rule 1
+// names that divergence; the owner-write test below special-cases it.
 
 // Field(s) user B's UPDATE attempt tries to change on user A's row. Every
 // value here is deliberately different from what the fixture inserts below.
+// Reused by the positive owner-UPDATE test, where the same change must land.
 const TOUCH: Record<OwnedTable, Record<string, unknown>> = {
     sessions: { duration_minutes: 999 },
     activity_types: { name: 'HACKED' },
@@ -71,21 +96,31 @@ const TOUCH: Record<OwnedTable, Record<string, unknown>> = {
 }
 
 describe.skipIf(!stackIsUp)('ownership boundary across every user-owned table', () => {
-    const admin = createClient(API_URL, SERVICE_ROLE_KEY, { auth: { persistSession: false } })
+    const admin = makeAdminClient()
     const stamp = Date.now()
 
     let userAId = ''
     let userBId = ''
     let userA: SupabaseClient
     let userB: SupabaseClient
+    let anonClient: SupabaseClient
     let bActivityTypeId = ''
     let competitionId = ''
+    let gymExerciseId: string | undefined
+    let homeExerciseId: string | undefined
 
     // One row id per table, owned by user A, plus the row exactly as the
     // database returned it right after insert — the "original" a failed
     // UPDATE from user B must prove it never touched.
     const aRowId = {} as Record<OwnedTable, string>
     const original = {} as Record<OwnedTable, Record<string, unknown>>
+
+    // Fresh, constraint-satisfying rows user B inserts *as itself* in the
+    // positive owner-write test, and a second set anon attempts. Neither
+    // reuses user A's fixture row: submitting an existing row back would make
+    // a duplicate-key rejection indistinguishable from a permission one.
+    const bWrite = {} as Record<Exclude<OwnedTable, 'profiles'>, Record<string, unknown>>
+    const anonWrite = {} as Record<OwnedTable, Record<string, unknown>>
 
     // Populated instead of thrown when a table's fixture insert fails (e.g.
     // a missing DML grant), so one broken table cannot take the other nine
@@ -99,11 +134,19 @@ describe.skipIf(!stackIsUp)('ownership boundary across every user-owned table', 
         }
     }
 
-    async function signIn(email: string): Promise<SupabaseClient> {
-        const client = createClient(API_URL, ANON_KEY, { auth: { persistSession: false } })
-        const { error } = await client.auth.signInWithPassword({ email, password: PASSWORD })
-        expect(error).toBeNull()
-        return client
+    /** A valid sessions row owned by user B, pointing at user B's own
+     * activity type. Built on call, not once, so the trigger tests below can
+     * vary a field without sharing mutable state. */
+    function bSessionRow(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+        return {
+            user_id: userBId,
+            activity_type_id: bActivityTypeId,
+            date: '2026-08-21',
+            time: '07:00',
+            duration_minutes: 30,
+            load: 50,
+            ...overrides,
+        }
     }
 
     /** Inserts one row for user A via the service role and records the
@@ -143,11 +186,11 @@ describe.skipIf(!stackIsUp)('ownership boundary across every user-owned table', 
         // admin so a missing SELECT grant on the lookup table itself shows up
         // as its own setupError rather than crashing the whole beforeAll.
         const gymExercise = await admin.from('gym_exercises').select('id').limit(1).single()
-        const gymExerciseId = gymExercise.data?.id
+        gymExerciseId = gymExercise.data?.id
         if (gymExercise.error) setupError.gym_logs = `gym_exercises lookup failed: ${gymExercise.error.message}`
 
         const homeExercise = await admin.from('home_exercises').select('id').limit(1).single()
-        const homeExerciseId = homeExercise.data?.id
+        homeExerciseId = homeExercise.data?.id
         if (homeExercise.error) setupError.home_logs = `home_exercises lookup failed: ${homeExercise.error.message}`
 
         await insertOwnedRow('sessions', {
@@ -212,7 +255,8 @@ describe.skipIf(!stackIsUp)('ownership boundary across every user-owned table', 
 
         // User B's own activity type — needed by the
         // sessions_own_activity_type trigger tests below (Task C2), to prove
-        // a session pointing at the caller's OWN activity type still works.
+        // a session pointing at the caller's OWN activity type still works,
+        // and by every owner-write row user B inserts for itself.
         const bActivityType = await admin
             .from('activity_types')
             .insert({ user_id: userBId, name: `Ownership Type B ${stamp}`, has_distance: false })
@@ -234,8 +278,55 @@ describe.skipIf(!stackIsUp)('ownership boundary across every user-owned table', 
         expect(competition.error).toBeNull()
         competitionId = competition.data!.id
 
+        // Rows user B writes as itself. Every unique key differs from user
+        // A's fixture row above and from anon's payloads below, so nothing
+        // here can pass or fail for a collision reason.
+        bWrite.sessions = bSessionRow({ date: '2026-02-02' })
+        bWrite.activity_types = { user_id: userBId, name: `Owner Write B ${stamp}`, has_distance: false }
+        bWrite.weekly_goals = {
+            user_id: userBId, year: 2021, week: 5, duration_target_minutes: 60, load_target: 100,
+        }
+        bWrite.weight_logs = { user_id: userBId, date: '2026-02-02', weight_kg: 80.0 }
+        bWrite.gym_logs = { user_id: userBId, exercise_id: gymExerciseId, sets: 1, reps: 1, weight_kg: 10 }
+        bWrite.home_logs = { user_id: userBId, exercise_id: homeExerciseId, sets: 1, reps: 1 }
+        bWrite.planned_sessions = {
+            user_id: userBId, activity_type_id: bActivityTypeId, planned_date: '2026-02-03',
+        }
+        // Both of these are UNIQUE(user_id) singletons, and user B has
+        // neither yet — user A's fixture rows are what the denial tests use.
+        bWrite.google_calendar_credentials = { user_id: userBId, refresh_token: `refresh-b-${stamp}` }
+        bWrite.planner_settings = { user_id: userBId }
+
+        // Rows anon attempts. Fresh ids and fresh unique keys throughout: the
+        // point of these payloads is that nothing but the missing privilege
+        // can be what rejects them.
+        anonWrite.sessions = {
+            user_id: userAId, activity_type_id: aActivityTypeId,
+            date: '2026-03-03', time: '09:00', duration_minutes: 15, load: 5,
+        }
+        anonWrite.activity_types = { user_id: userAId, name: `Anon Write ${stamp}`, has_distance: false }
+        anonWrite.weekly_goals = {
+            user_id: userAId, year: 2022, week: 9, duration_target_minutes: 30, load_target: 30,
+        }
+        anonWrite.weight_logs = { user_id: userAId, date: '2026-03-03', weight_kg: 60.0 }
+        anonWrite.gym_logs = { user_id: userAId, exercise_id: gymExerciseId, sets: 1, reps: 1, weight_kg: 5 }
+        anonWrite.home_logs = { user_id: userAId, exercise_id: homeExerciseId, sets: 1, reps: 1 }
+        anonWrite.planned_sessions = {
+            user_id: userAId, activity_type_id: aActivityTypeId, planned_date: '2026-03-04',
+        }
+        anonWrite.google_calendar_credentials = { user_id: userBId, refresh_token: `anon-${stamp}` }
+        anonWrite.planner_settings = { user_id: userBId }
+        // profiles is the one payload that could not succeed even with the
+        // privilege: `id` must reference an auth.users row, and every such
+        // row already has a profile (handle_new_user creates it), so any id
+        // is either a foreign-key violation (23503) or a duplicate key
+        // (23505). Asserting the code — 42501, and nothing else — is exactly
+        // what stops that quietly satisfying the test.
+        anonWrite.profiles = { id: crypto.randomUUID(), display_name: `Anon ${stamp}` }
+
         userA = await signIn(emailA)
         userB = await signIn(emailB)
+        anonClient = createClient(API_URL, ANON_KEY, { auth: { persistSession: false } })
     })
 
     afterAll(async () => {
@@ -274,6 +365,68 @@ describe.skipIf(!stackIsUp)('ownership boundary across every user-owned table', 
             expect(data).toHaveLength(1)
         })
 
+        // The fourth ownership vector, and the one a denial matrix built only
+        // from SELECT/UPDATE/DELETE leaves out: forging ownership of a NEW
+        // row. Nothing above would notice if an INSERT policy's
+        // WITH CHECK (auth.uid() = user_id) were loosened, because every test
+        // above addresses a row that already exists.
+        //
+        // The assertion is deliberately exact. Postgres evaluates the RLS
+        // WITH CHECK before it inserts the tuple and therefore before any
+        // unique index is touched, so the honest answer here is always 42501
+        // *with the row-level-security message* — never a duplicate key, even
+        // on google_calendar_credentials, planner_settings and profiles, where
+        // user A's fixture row means the forged row would also collide. Naming
+        // the message is what keeps a future 23505 (or an ACL-level
+        // "permission denied", a different failure entirely) from passing as
+        // if the policy had held.
+        it('user B cannot INSERT a row owned by user A', async () => {
+            requireFixture(table)
+            const ownerColumn = table === 'profiles' ? 'id' : 'user_id'
+            const before = await admin.from(table).select('id').eq(ownerColumn, userAId)
+            expect(before.error).toBeNull()
+
+            // The forged row has to be internally consistent, not merely
+            // stamped with user A's id. On sessions and planned_sessions that
+            // means user A's activity type as well — and on sessions it is
+            // load-bearing: a BEFORE ROW trigger fires *before* the RLS
+            // WITH CHECK is evaluated, so a forged row still pointing at user
+            // B's own type is rejected by sessions_own_activity_type (P0001)
+            // and never reaches the policy at all. That version of this test
+            // would prove the trigger works and say nothing whatsoever about
+            // the INSERT policy it is here to pin. (Observed, not assumed —
+            // it is what the first run of this test did.)
+            const forged = table === 'profiles'
+                ? { id: userAId, display_name: `Forged ${stamp}` }
+                : {
+                      ...bWrite[table],
+                      user_id: userAId,
+                      ...('activity_type_id' in bWrite[table]
+                          ? { activity_type_id: aRowId.activity_types }
+                          : {}),
+                  }
+
+            // No .select() here, and that is the whole test. PostgREST's
+            // `return=representation` runs the INSERT with RETURNING, which
+            // re-checks the row against the SELECT policy — so with .select()
+            // a forged row is refused even when the INSERT WITH CHECK has been
+            // loosened, and this test would pass on a table that is genuinely
+            // open to forgery. (Confirmed by mutation: WITH CHECK (true) on
+            // weight_logs was invisible to the .select() version of this test
+            // and fails loudly without it.) A bare insert leaves the INSERT
+            // policy as the only thing that can refuse the row, which is
+            // exactly what this is here to pin.
+            const { error } = await userB.from(table).insert(forged)
+            expect(error?.code, `${table}: forged INSERT — ${JSON.stringify(error)}`).toBe(PG_PERMISSION_DENIED)
+            expect(error?.message, `${table}: forged INSERT`).toContain('row-level security policy')
+
+            // ...and user A gained nothing.
+            const after = await admin.from(table).select('id').eq(ownerColumn, userAId)
+            expect(after.data, `${table}: user A gained a row they did not write`).toHaveLength(
+                before.data!.length,
+            )
+        })
+
         // Not padding: an over-tight fix that also locks the owner out of
         // their own data is a failed implementation, and without this test
         // the suite above would pass equally well on a table nobody can
@@ -284,56 +437,279 @@ describe.skipIf(!stackIsUp)('ownership boundary across every user-owned table', 
             const { data } = await userA.from(table).select('*').eq('id', aRowId[table])
             expect(data).toHaveLength(1)
         })
-    })
 
-    // Task C2: assertions for 20260820010000_privacy_hardening.sql's three
-    // fixes. Kept in this same file (not a separate one) because they are
-    // ownership-boundary tests like everything else here — they just target
-    // a trigger and two REVOKEs instead of a table's RLS policies.
+        // The other half of the positive proof. The read test above covers
+        // SELECT only; without this, a policy or a REVOKE that locked every
+        // owner out of *writing* their own data would sail through the entire
+        // matrix unnoticed — and "additive-safe", the claim
+        // 20260820010000_privacy_hardening.sql rests on, would be unproven
+        // for three of the four statements a user actually issues.
+        //
+        // Run as user B on rows user B creates for itself, so it can never
+        // disturb the user A fixture row the denial tests above compare
+        // against.
+        it('the owner CAN INSERT, UPDATE and DELETE their own rows', async () => {
+            if (table === 'profiles') {
+                // profiles has no owner INSERT or DELETE path, by design and
+                // not by oversight: handle_new_user() already created the row
+                // (an owner INSERT is a primary-key conflict, not a permission
+                // question) and 20260819000000_profiles.sql deliberately omits
+                // a DELETE policy — the profile dies with the auth user via ON
+                // DELETE CASCADE. UPDATE is the only owner write it has, and
+                // 20260819010000_profiles_tier.sql narrows even that to the
+                // display_name column.
+                const updated = await userB
+                    .from('profiles')
+                    .update({ display_name: `Owner Write ${stamp}` })
+                    .eq('id', userBId)
+                    .select('display_name')
+                expect(updated.error, 'owner UPDATE of their own profile was rejected').toBeNull()
+                expect(updated.data).toHaveLength(1)
+                expect(updated.data![0].display_name).toBe(`Owner Write ${stamp}`)
+                return
+            }
 
-    it('rejects a session pointing at another user\'s activity type', async () => {
-        requireFixture('activity_types')
-        const { error } = await userB.from('sessions').insert({
-            user_id: userBId,
-            activity_type_id: aRowId.activity_types,
-            date: '2026-08-20',
-            time: '07:00',
-            duration_minutes: 30,
-            load: 50,
-        })
-        expect(error).not.toBeNull()
-    })
-
-    it('still accepts a session pointing at the user\'s own activity type', async () => {
-        const { error } = await userB.from('sessions').insert({
-            user_id: userBId,
-            activity_type_id: bActivityTypeId,
-            date: '2026-08-20',
-            time: '07:00',
-            duration_minutes: 30,
-            load: 50,
-        })
-        expect(error).toBeNull()
-    })
-
-    it('anon cannot execute is_competition_member', async () => {
-        const anonClient = createClient(API_URL, ANON_KEY, { auth: { persistSession: false } })
-        const { error } = await anonClient.rpc('is_competition_member', { target: competitionId })
-        expect(error).not.toBeNull()
-    })
-
-    it('anon cannot write to any owned table', async () => {
-        const anonClient = createClient(API_URL, ANON_KEY, { auth: { persistSession: false } })
-        for (const table of OWNED_TABLES) {
             requireFixture(table)
-            const { error } = await anonClient.from(table).insert(original[table])
-            expect(error, `${table}: expected anon insert to be rejected`).not.toBeNull()
-        }
+
+            const inserted = await userB.from(table).insert(bWrite[table]).select('*').single()
+            expect(inserted.error, `${table}: owner INSERT was rejected`).toBeNull()
+            const rowId = inserted.data!.id
+
+            const updated = await userB.from(table).update(TOUCH[table]).eq('id', rowId).select('*')
+            expect(updated.error, `${table}: owner UPDATE was rejected`).toBeNull()
+            expect(updated.data, `${table}: owner UPDATE matched no row`).toHaveLength(1)
+            for (const [column, value] of Object.entries(TOUCH[table])) {
+                // Compared as strings so a NUMERIC column that comes back as
+                // "999.9" rather than 999.9 cannot fail this for a
+                // serialisation reason instead of a permission one.
+                const row = updated.data![0] as Record<string, unknown>
+                expect(String(row[column]), `${table}.${column} did not take the owner's update`).toBe(String(value))
+            }
+
+            const deleted = await userB.from(table).delete().eq('id', rowId)
+            expect(deleted.error, `${table}: owner DELETE was rejected`).toBeNull()
+            const { data: after } = await admin.from(table).select('id').eq('id', rowId)
+            expect(after, `${table}: owner DELETE left the row behind`).toEqual([])
+        })
+    })
+
+    // ─── 20260820010000: the sessions_own_activity_type trigger ──────────
+    //
+    // The trigger is BEFORE INSERT **OR UPDATE**, so it needs four tests, not
+    // two. src/app/session/actions.ts's updateSession sends a client-supplied
+    // activity_type_id on every single edit, which makes the UPDATE path the
+    // live one — an INSERT-only pair would leave the attack it exists to stop
+    // completely unproven, in both the reject and the accept direction.
+
+    describe('sessions_own_activity_type trigger', () => {
+        it('rejects an INSERT pointing at another user\'s activity type', async () => {
+            requireFixture('activity_types')
+            const { error } = await userB.from('sessions').insert(
+                bSessionRow({ activity_type_id: aRowId.activity_types, date: '2026-08-20' }),
+            )
+            // The code, not merely "an error": P0001 is the trigger's own
+            // RAISE EXCEPTION. Without this, a missing grant or a bad payload
+            // would satisfy the test just as well as the check firing.
+            expect(error?.code, JSON.stringify(error)).toBe(PG_RAISE_EXCEPTION)
+            expect(error?.message).toContain('does not belong to user')
+        })
+
+        it('still accepts an INSERT pointing at the user\'s own activity type', async () => {
+            const { data, error } = await userB
+                .from('sessions')
+                .insert(bSessionRow({ date: '2026-08-20' }))
+                .select('id')
+                .single()
+            expect(error).toBeNull()
+            expect(data?.id).toBeTruthy()
+        })
+
+        it('rejects an UPDATE that repoints a session at another user\'s activity type', async () => {
+            requireFixture('activity_types')
+            const own = await userB
+                .from('sessions')
+                .insert(bSessionRow({ date: '2026-08-21' }))
+                .select('id')
+                .single()
+            expect(own.error).toBeNull()
+
+            const { error } = await userB
+                .from('sessions')
+                .update({ activity_type_id: aRowId.activity_types })
+                .eq('id', own.data!.id)
+            expect(error?.code, JSON.stringify(error)).toBe(PG_RAISE_EXCEPTION)
+
+            // RLS lets this UPDATE through — user B owns the row — so the
+            // trigger is the only thing between the attack and a committed
+            // cross-user reference. Prove nothing moved.
+            const after = await admin
+                .from('sessions')
+                .select('activity_type_id')
+                .eq('id', own.data!.id)
+                .single()
+            expect(after.data!.activity_type_id).toBe(bActivityTypeId)
+        })
+
+        it('still accepts an owner UPDATE of their own session', async () => {
+            // Additive safety for the UPDATE half. This is the exact statement
+            // shape updateSession sends: every field, activity_type_id
+            // included and unchanged. If the trigger rejected this, every
+            // session edit in the app would be broken.
+            const own = await userB
+                .from('sessions')
+                .insert(bSessionRow({ date: '2026-08-22' }))
+                .select('id')
+                .single()
+            expect(own.error).toBeNull()
+
+            const { data, error } = await userB
+                .from('sessions')
+                .update({ activity_type_id: bActivityTypeId, duration_minutes: 45, load: 60 })
+                .eq('id', own.data!.id)
+                .select('duration_minutes')
+            expect(error, JSON.stringify(error)).toBeNull()
+            expect(data).toHaveLength(1)
+            expect(data![0].duration_minutes).toBe(45)
+        })
+
+        it('does not re-validate an UPDATE that leaves the reference unchanged', async () => {
+            // The lock-out the IS DISTINCT FROM gate exists to prevent. A row
+            // that already violates the invariant — if production has one —
+            // must not cost its owner the ability to edit that session at all.
+            // An ungated BEFORE UPDATE trigger would reject every edit to it
+            // forever, on any field, while DELETE (which the trigger does not
+            // cover) kept working: the worst possible shape.
+            //
+            // The only way to manufacture such a row through the API is to
+            // create a legal one and then move its activity type to the other
+            // user — which is also how a real one would arise.
+            const orphan = await admin
+                .from('activity_types')
+                .insert({ user_id: userBId, name: `Orphan Type ${stamp}`, has_distance: false })
+                .select('id')
+                .single()
+            expect(orphan.error).toBeNull()
+            const orphanTypeId = orphan.data!.id
+
+            const session = await admin
+                .from('sessions')
+                .insert(bSessionRow({ activity_type_id: orphanTypeId, date: '2026-08-23' }))
+                .select('id')
+                .single()
+            expect(session.error).toBeNull()
+
+            const reowned = await admin
+                .from('activity_types')
+                .update({ user_id: userAId })
+                .eq('id', orphanTypeId)
+                .select('id')
+            expect(reowned.error).toBeNull()
+            expect(reowned.data).toHaveLength(1)
+
+            const { data, error } = await userB
+                .from('sessions')
+                .update({ duration_minutes: 61 })
+                .eq('id', session.data!.id)
+                .select('duration_minutes')
+            expect(
+                error,
+                `a pre-existing violating row must not lock its owner out of unrelated edits: ${JSON.stringify(error)}`,
+            ).toBeNull()
+            expect(data).toHaveLength(1)
+            expect(data![0].duration_minutes).toBe(61)
+
+            // ...and repointing it is still refused, gate or no gate.
+            const repoint = await userB
+                .from('sessions')
+                .update({ activity_type_id: aRowId.activity_types })
+                .eq('id', session.data!.id)
+            expect(repoint.error?.code, JSON.stringify(repoint.error)).toBe(PG_RAISE_EXCEPTION)
+
+            // Hand the type back, so afterAll's user delete is not blocked by
+            // sessions.activity_type_id's ON DELETE RESTRICT.
+            await admin.from('activity_types').update({ user_id: userBId }).eq('id', orphanTypeId)
+        })
+    })
+
+    // ─── 20260820010000: the anon boundary ───────────────────────────────
+    //
+    // Every assertion below checks the Postgres error CODE. 42501 is
+    // insufficient_privilege — the table ACL refusing the statement outright.
+    // An earlier version of this test re-submitted user A's own row, primary
+    // key and all, so a duplicate-key 23505 satisfied it just as well: it
+    // could not tell denial from a collision, and would have gone on passing
+    // even if anon regained INSERT tomorrow. Fresh payloads and an exact code
+    // are what make these able to fail for the reason they name.
+    //
+    // Note the shape of the regression each one catches: if anon regained the
+    // table grant, RLS would still filter the row and PostgREST would answer
+    // with no error at all — so `error?.code` would be undefined and these
+    // would fail, which is the point.
+
+    describe('anon has no reach into any owned table', () => {
+        it('anon cannot INSERT into any owned table', async () => {
+            for (const table of OWNED_TABLES) {
+                const { error } = await anonClient.from(table).insert(anonWrite[table])
+                expect(error?.code, `${table}: anon INSERT — ${JSON.stringify(error)}`).toBe(PG_PERMISSION_DENIED)
+                // The message too, and not for decoration: an INSERT blocked
+                // by RLS reports 42501 as well ("new row violates row-level
+                // security policy"). Only the ACL refusal says "permission
+                // denied for table", so this is the half of the assertion that
+                // actually pins the REVOKE rather than the policy behind it.
+                expect(error?.message, `${table}: anon INSERT`).toContain('permission denied')
+            }
+        })
+
+        it('anon cannot UPDATE any owned table', async () => {
+            for (const table of OWNED_TABLES) {
+                requireFixture(table)
+                const { error } = await anonClient.from(table).update(TOUCH[table]).eq('id', aRowId[table])
+                expect(error?.code, `${table}: anon UPDATE — ${JSON.stringify(error)}`).toBe(PG_PERMISSION_DENIED)
+                expect(error?.message, `${table}: anon UPDATE`).toContain('permission denied')
+            }
+        })
+
+        it('anon cannot DELETE from any owned table', async () => {
+            for (const table of OWNED_TABLES) {
+                requireFixture(table)
+                const { error } = await anonClient.from(table).delete().eq('id', aRowId[table])
+                expect(error?.code, `${table}: anon DELETE — ${JSON.stringify(error)}`).toBe(PG_PERMISSION_DENIED)
+                expect(error?.message, `${table}: anon DELETE`).toContain('permission denied')
+
+                const { data } = await admin.from(table).select('id').eq('id', aRowId[table])
+                expect(data, `${table}: anon DELETE removed the row`).toHaveLength(1)
+            }
+        })
+
+        it('anon cannot SELECT google_calendar_credentials', async () => {
+            // The single most security-relevant statement in
+            // 20260820010000_privacy_hardening.sql. This table holds Google
+            // OAuth refresh tokens, and anon is the role the browser-facing
+            // publishable key resolves to: REVOKE SELECT ... FROM anon is what
+            // keeps a leaked publishable key from being enough to read them.
+            //
+            // Honest about what this proves: on a fresh local reset anon never
+            // held SELECT here to begin with (see 20260820005000's header), so
+            // this pins the invariant rather than demonstrating the REVOKE
+            // flipping a bit. Production is where the REVOKE does work — and
+            // this is the test that fails if a later migration hands the grant
+            // back, in either place.
+            const { data, error } = await anonClient.from('google_calendar_credentials').select('*')
+            expect(error?.code, JSON.stringify(error)).toBe(PG_PERMISSION_DENIED)
+            expect(error?.message).toContain('permission denied')
+            expect(data).toBeNull()
+        })
+
+        it('anon cannot execute is_competition_member', async () => {
+            const { error } = await anonClient.rpc('is_competition_member', { target: competitionId })
+            expect(error, 'anon must not be able to call is_competition_member').not.toBeNull()
+            expect(error?.code, JSON.stringify(error)).toBe(PG_PERMISSION_DENIED)
+        })
     })
 })
 
 describe.skipIf(!stackIsUp)('shared lookup tables are read-only to the API', () => {
-    const admin = createClient(API_URL, SERVICE_ROLE_KEY, { auth: { persistSession: false } })
+    const admin = makeAdminClient()
     const stamp = Date.now()
 
     let readerId = ''
@@ -354,9 +730,7 @@ describe.skipIf(!stackIsUp)('shared lookup tables are read-only to the API', () 
         expect(created.error).toBeNull()
         readerId = created.data.user!.id
 
-        reader = createClient(API_URL, ANON_KEY, { auth: { persistSession: false } })
-        const { error } = await reader.auth.signInWithPassword({ email, password: PASSWORD })
-        expect(error).toBeNull()
+        reader = await signIn(email)
     })
 
     afterAll(async () => {
@@ -372,7 +746,8 @@ describe.skipIf(!stackIsUp)('shared lookup tables are read-only to the API', () 
 
         it('an authenticated user cannot INSERT', async () => {
             const { error } = await reader.from(table).insert(INSERT_PAYLOAD[table])
-            expect(error).not.toBeNull()
+            expect(error?.code, JSON.stringify(error)).toBe(PG_PERMISSION_DENIED)
+            expect(error?.message).toContain('permission denied')
         })
 
         it('an authenticated user cannot UPDATE', async () => {
