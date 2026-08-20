@@ -47,10 +47,17 @@ export function ArenaTabs({ initialTab, competition, thisWeek, lastWeek, yearGri
      * router call is a real navigation and would refetch this route's RSC
      * payload, which the spec forbids. `replace` rather than `push` so a burst
      * of swipes does not fill the back stack.
+     *
+     * Built from the current `window.location.search` rather than a bare
+     * `?tab=<value>` template, so any other parameter already on the URL — a
+     * feature 12 push-notification deep link, say — survives the write
+     * instead of being silently dropped 150ms after load.
      */
     useEffect(() => {
         const timer = window.setTimeout(() => {
-            window.history.replaceState(null, '', `/arena?tab=${tab}`)
+            const params = new URLSearchParams(window.location.search)
+            params.set('tab', tab)
+            window.history.replaceState(null, '', `/arena?${params.toString()}`)
         }, URL_SYNC_DEBOUNCE_MS)
 
         return () => window.clearTimeout(timer)
@@ -74,6 +81,10 @@ export function ArenaTabs({ initialTab, competition, thisWeek, lastWeek, yearGri
                             aria-labelledby={tabId(each)}
                             aria-hidden={each !== tab}
                             inert={each !== tab}
+                            // Only the active panel gets a tab stop. Inactive
+                            // panels are `inert`, which already removes them
+                            // from the tab order — no tabIndex on those.
+                            tabIndex={each === tab ? 0 : undefined}
                             className="w-full shrink-0"
                         >
                             {each === 'last-week' && (

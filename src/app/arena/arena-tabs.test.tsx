@@ -44,6 +44,10 @@ beforeEach(() => {
 afterEach(() => {
     vi.restoreAllMocks()
     vi.useRealTimers()
+    // A couple of tests navigate the jsdom window via the real pushState to
+    // set up window.location.search; put it back so it can't leak into a
+    // later test in this file.
+    window.history.pushState(null, '', '/arena')
 })
 
 describe('ArenaTabs', () => {
@@ -70,6 +74,22 @@ describe('ArenaTabs', () => {
         const hidden = panels.filter((panel) => panel.getAttribute('aria-hidden') === 'true')
 
         expect(hidden).toHaveLength(2)
+    })
+
+    // F6: without a tab stop, a keyboard user who switches tabs has no way to
+    // reach the panel's own content. Inactive panels stay out of the tab
+    // order entirely -- `inert` already handles that.
+    it('makes the active tabpanel a keyboard tab stop and leaves inactive panels out of the tab order', () => {
+        renderTabs()
+
+        const panels = screen.getAllByRole('tabpanel', { hidden: true })
+        const active = panels.find((panel) => panel.getAttribute('aria-hidden') !== 'true')
+        const inactive = panels.filter((panel) => panel !== active)
+
+        expect(active).toHaveAttribute('tabindex', '0')
+        for (const panel of inactive) {
+            expect(panel).not.toHaveAttribute('tabindex')
+        }
     })
 
     it('switches tabs on a tap', async () => {
@@ -144,6 +164,21 @@ describe('ArenaTabs', () => {
         expect(replaceState).toHaveBeenCalledWith(null, '', '/arena?tab=all-time')
     })
 
+    // F5: a deep link like /arena?tab=this-week&notif=abc must keep `notif`
+    // after the debounced write, not just `tab` -- feature 12 sends links
+    // exactly like this.
+    it('preserves other query parameters when writing the tab into the URL', async () => {
+        window.history.pushState(null, '', '/arena?notif=abc&tab=last-week')
+        vi.useFakeTimers({ shouldAdvanceTime: true })
+        const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+        renderTabs('last-week')
+
+        await user.click(screen.getByRole('tab', { name: 'ALL-TIME' }))
+        await vi.advanceTimersByTimeAsync(URL_SYNC_DEBOUNCE_MS)
+
+        expect(replaceState).toHaveBeenCalledWith(null, '', '/arena?notif=abc&tab=all-time')
+    })
+
     it('writes the URL once for a burst of tab changes', async () => {
         vi.useFakeTimers({ shouldAdvanceTime: true })
         const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
@@ -157,5 +192,26 @@ describe('ArenaTabs', () => {
 
         expect(replaceState).toHaveBeenCalledTimes(1)
         expect(replaceState).toHaveBeenCalledWith(null, '', '/arena?tab=this-week')
+    })
+
+    // F7/AC10: "no new history entry per swipe" is only proven if something
+    // asserts the wrong call never happens, not just that the right one does.
+    // A pushState (or a router.replace, which is exercised implicitly since
+    // this component never calls the router) would make every tab change a
+    // back-button step and defeat the "zero network requests" requirement.
+    it('never calls pushState across a burst of tab changes and swipes', async () => {
+        const pushState = vi.spyOn(window.history, 'pushState').mockImplementation(() => {})
+        vi.useFakeTimers({ shouldAdvanceTime: true })
+        const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+        renderTabs()
+
+        await user.click(screen.getByRole('tab', { name: 'ALL-TIME' }))
+        await user.click(screen.getByRole('tab', { name: 'LAST WEEK' }))
+        swipe(-80)
+        swipe(80)
+        await vi.advanceTimersByTimeAsync(URL_SYNC_DEBOUNCE_MS)
+
+        expect(pushState).not.toHaveBeenCalled()
+        expect(replaceState).toHaveBeenCalled()
     })
 })
