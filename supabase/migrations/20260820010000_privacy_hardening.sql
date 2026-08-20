@@ -11,6 +11,39 @@
 -- type — but it is a real cross-user reference and it corrupts the category
 -- the Arena scores on. A trigger, not a CHECK: a CHECK constraint cannot
 -- contain a subquery.
+
+-- Pre-flight. A trigger enforces the invariant from here forward; it says
+-- nothing about the rows already in the table. Assert the invariant already
+-- holds before installing anything, so a database that violates it is seen
+-- here — at deploy time, by whoever is deploying — rather than discovered
+-- later as a user reporting that one session refuses to save.
+--
+-- If this raises: do not weaken it. Find the rows with the same query and
+-- decide, per row, whether to repoint activity_type_id at a type the session's
+-- own owner holds or to hand the type back to its original owner. The gate in
+-- the trigger below means such a row would not actually be frozen — its owner
+-- could still edit every other field — but a cross-user reference in this table
+-- is a data bug in its own right and should not be installed over silently.
+DO $preflight$
+DECLARE
+    violating BIGINT;
+BEGIN
+    SELECT count(*) INTO violating
+    FROM public.sessions s
+    WHERE NOT EXISTS (
+        SELECT 1 FROM public.activity_types atype
+        WHERE atype.id = s.activity_type_id AND atype.user_id = s.user_id
+    );
+
+    IF violating > 0 THEN
+        RAISE EXCEPTION '% sessions row(s) already reference another user''s activity type; fix the data before installing sessions_own_activity_type', violating;
+    END IF;
+
+    RAISE NOTICE 'pre-flight: 0 of % sessions rows violate the activity-type ownership invariant',
+        (SELECT count(*) FROM public.sessions);
+END;
+$preflight$;
+
 CREATE OR REPLACE FUNCTION public.reject_foreign_activity_type()
 RETURNS TRIGGER
 LANGUAGE plpgsql
@@ -18,6 +51,27 @@ SECURITY DEFINER
 SET search_path = ''
 AS $fn$
 BEGIN
+    -- Only validate when the reference, or the row's owner, actually moves.
+    --
+    -- Same precedent as reject_tier_change() in 20260819010000_profiles_tier
+    -- .sql, and for a stronger reason here: this trigger is BEFORE INSERT OR
+    -- UPDATE, so without this gate every UPDATE re-validates the whole row.
+    -- One pre-existing violating row would then be frozen for its owner — no
+    -- field on it could ever be edited again, on any statement — while DELETE
+    -- kept working, since the trigger does not cover DELETE. The pre-flight
+    -- above says no such row exists today; this makes sure that if one ever
+    -- appears, it costs its owner the ability to repoint that session and
+    -- nothing else.
+    --
+    -- The gate lives in the function body, not in a WHEN clause: a combined
+    -- INSERT OR UPDATE trigger cannot reference OLD in WHEN.
+    IF TG_OP = 'UPDATE'
+        AND NEW.activity_type_id IS NOT DISTINCT FROM OLD.activity_type_id
+        AND NEW.user_id IS NOT DISTINCT FROM OLD.user_id
+    THEN
+        RETURN NEW;
+    END IF;
+
     IF NOT EXISTS (
         SELECT 1 FROM public.activity_types atype
         WHERE atype.id = NEW.activity_type_id AND atype.user_id = NEW.user_id

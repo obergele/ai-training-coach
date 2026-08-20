@@ -1,3 +1,30 @@
+-- RLS intent: this migration changes no policy and adds none. It restores the
+-- table-level ACL that nine pre-CLI tables never got in a migration, so that
+-- the ownership policies already on them can be reached at all — Postgres
+-- checks the table ACL before it evaluates row security, so a table with no
+-- grant is closed to everyone regardless of what its policies say.
+--
+-- The intent per role, because they are not the same:
+--
+--   * authenticated — no widening. Every one of the seven owned tables keeps
+--     its four existing ownership policies (auth.uid() = user_id, on SELECT/
+--     INSERT/UPDATE/DELETE) and authenticated does not bypass RLS, so a user
+--     still reaches exactly their own rows and nothing else. The two shared
+--     lookup tables get SELECT only, matching their single view-only policy.
+--
+--   * service_role — a real widening, and the reason this migration is the one
+--     in this wave that most needs this header. service_role has
+--     rolbypassrls = true, so no policy is ever evaluated for it: on these
+--     tables the ACL below is not a restatement of a restriction, it IS the
+--     only restriction. After this migration service_role can read and write
+--     every user's rows on these tables unconditionally. That is intended and
+--     matches sessions/activity_types, but it is not a no-op — see the per-
+--     table note below.
+--
+--   * anon — nothing, anywhere in this file. 20260820010000_privacy_hardening
+--     .sql exists to keep it that way, and src/utils/ownership-rls.test.ts
+--     asserts it against a real database.
+
 -- Nine tables predate the CLI workflow, exactly like activity_types did in
 -- 20260819020000_competition_foundation.sql and sessions did in
 -- 20260819035000_sessions_dml_grant.sql: this project's local config leaves
