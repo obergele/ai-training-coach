@@ -2,7 +2,9 @@
 
 - **Date**: 2026-08-20
 - **Type**: feature
-- **Result**: approved (Tracks A and B), with Track C's browser checks recorded not-performed
+- **Result**: approved. Tracks A and B reviewed clean; the final whole-branch review found
+  two seam defects, all fixes landed; Track C's browser checks were initially blocked and
+  were later run and passed once `supabase/seed.sql` existed
 - **Iterations**: 1 review cycle per track; both merged with zero conflicts
 
 ## Input
@@ -116,7 +118,12 @@ and Track B's five `ArenaTabsProps` fields (`initialTab`, `competition`, `thisWe
 `lastWeek`, `yearGrid`) are all plain JSON — no `Date`, no function, no class
 instance — and the build confirms it.
 
-## Browser checks (Task C3) — NOT PERFORMED
+## Browser checks (Task C3) — NOT PERFORMED at the time
+
+> **Superseded.** These checks were blocked when this section was written, for the
+> reasons below. `supabase/seed.sql` was then added to remove the blocker, and all four
+> were run and passed. See "Browser checks, performed" at the end of this document.
+> The original reasoning is kept because it is why the seed fixture exists.
 
 Reached a rendered `/arena` legitimately within the time-box: **no**. Recorded
 honestly rather than reported as passed.
@@ -272,3 +279,52 @@ The local Supabase stack has no `seed.sql`, so it starts from zero rows in
 browser checks hits the same wall this run did. Seeding a minimal two-player competition
 fixture would unblock browser verification for Waves 4 onward, which will have far more
 visual behaviour worth checking than this shell did.
+
+## Browser checks, performed
+
+The blocker recorded above was the missing local fixture, so `supabase/seed.sql` was
+written to remove it: two players, a live competition, and dates relative to
+`CURRENT_DATE`. A dev server was then pointed at the local stack by overriding
+`NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` on the command
+line — `.env.local` was not edited and production was never involved — and the checks
+ran through a real Chromium at 360×780 with touch emulation, signing in through the
+actual login form.
+
+| # | Check | Result |
+|---|---|---|
+| 1 | `/arena?tab=all-time` cold-loads on the All-Time tab | **PASS** — `aria-selected=true` on first paint, and the panel rendered real seeded data ("10 weeks of 2026 — since 2026-06-15") |
+| 2 | Tab changes and swipes issue **zero network requests** | **PASS** — 0 application requests across two tab taps and one full swipe. Dev-only traffic (HMR, hot-update chunks, source maps) was filtered out; it does not exist in production. |
+| 3 | No horizontal overflow at 360 px | **PASS** — `scrollWidth=360`, `innerWidth=360` |
+| 4 | One back press leaves `/arena` rather than stepping through tab changes | **PASS** — `/arena?tab=this-week` → `/log` after three tab changes |
+
+A fifth assertion was added to stop check 2 passing vacuously: a swipe that changed no
+tab would trivially issue no requests. It confirms the swipe moved exactly one tab
+(LAST WEEK → THIS WEEK) via real pointer events, so the zero-request result is about a
+working interaction rather than a dead one.
+
+**Check 2 is the one that matters.** It is the empirical confirmation of decision D4 —
+writing the tab into the URL with `window.history.replaceState` instead of
+`router.replace`. The router call would have refetched the route's RSC payload on every
+tab change, and no unit test in this repo could have caught it.
+
+### Also settled: the pill styling
+
+Spec §3's segmented control — pill-shaped, dark gray, bold uppercase labels — was
+recorded above as shipping visually unverified. A 360 px screenshot confirms it renders
+as specified, with the active tab as a white pill on a dark gray track. The competitor
+tier's bottom nav was confirmed at the same time to read **History · Log · Arena**, left
+to right, at 120 px per item.
+
+### One cosmetic issue found, not fixed
+
+At 360 px the **full** tier's bottom nav is now visibly cramped. Wave 3 took it from
+seven items to eight, and each is 44–47 px wide: nothing clips and nothing overflows the
+viewport (measured — every link's right edge is inside 360 px and no label overflows its
+own box), but "Warmup" and "Workout" end up with no visible gap between them and read as
+one run-on string.
+
+This is exactly what the feature index predicted when it warned that "with 8 items the
+nav is tight at 360 px". It does not affect the competitor tier, which is who the Arena
+is for and which sees three items at 120 px each. Left alone deliberately: shortening
+nav labels is a product decision about pages this wave does not own, and it belongs with
+whoever decides what the full-tier nav should say — not smuggled into an Arena feature.
