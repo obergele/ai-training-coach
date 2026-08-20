@@ -19,11 +19,24 @@
 //
 // Always exits 0 and prints nothing on any error: a broken or absent roborev
 // install must never delay or block a session.
+//
+// `node:sqlite` is imported dynamically, inside a try, on purpose. It only
+// exists on Node 22+, and a STATIC import is resolved at module-link time —
+// before this file's own try/catch can run — so on Node 20 it would abort with
+// a stack trace and a non-zero exit at every session start, which is precisely
+// the failure this hook promises never to cause. This repo still pins
+// `@types/node` to ^20, so that runtime is expected, not hypothetical.
 
-import { DatabaseSync } from 'node:sqlite'
 import { existsSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
+
+let DatabaseSync
+try {
+    ;({ DatabaseSync } = await import('node:sqlite'))
+} catch {
+    process.exit(0)
+}
 
 const MAX_LISTED = 10
 
