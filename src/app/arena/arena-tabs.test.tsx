@@ -1,20 +1,12 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import type { CompetitionContext, WeekScore, YearGrid } from '@/utils/competition/types'
+import { makeCompetition, makeWeekScore, makeYearGrid } from '@/test/arena-fixtures'
 import { ArenaTabs, URL_SYNC_DEBOUNCE_MS } from './arena-tabs'
 
-const competition = {
-    competitionId: 'comp-1',
-    timezone: 'Europe/Helsinki',
-    startedOn: '2026-01-05',
-    me: 'p1',
-    p1: { displayName: 'Ada', accent: 'cyan' },
-    p2: { displayName: 'Linus', accent: 'lime' },
-} as CompetitionContext
-
-const week = { isoYear: 2026, isoWeek: 24 } as WeekScore
-const grid = { isoYear: 2026, weeks: [] } as unknown as YearGrid
+const competition = makeCompetition()
+const week = makeWeekScore()
+const grid = makeYearGrid()
 
 function renderTabs(initialTab: 'last-week' | 'this-week' | 'all-time' = 'this-week') {
     return render(
