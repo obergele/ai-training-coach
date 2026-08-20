@@ -42,3 +42,6 @@ next-env.d.ts
 
 # superpowers brainstorming companion
 .superpowers/
+
+# git worktrees for parallel agent tracks
+/.worktrees/

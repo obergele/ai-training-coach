@@ -176,6 +176,38 @@ Write every migration to be **idempotent** — `CREATE TABLE IF NOT EXISTS`, `DR
 
 Verify a migration by running `npx supabase db reset` and confirming every migration replays from an empty database without error. RLS policies should be proven by an integration test against the local stack, not asserted in a comment — see `src/utils/profile/profile-rls.test.ts` for the pattern. Such tests must self-skip when the stack is unreachable so `npm run test` stays green on a machine without Docker.
 
+### Local seed data
+
+`supabase/seed.sql` is loaded automatically after migrations replay on a local reset
+(`[db.seed]` in `config.toml`). It exists so UI work can actually be *looked at*: without
+it the local stack comes up with no users and no competition, `/arena` has nothing to
+render, and browser verification is impossible. Arena Wave 3 shipped with its four browser
+checks unperformed for exactly this reason.
+
+It seeds two players and a live competition:
+
+| Sign in as | Password | Tier | Slot |
+|---|---|---|---|
+| `ada@arena.test` | `password123!` | `full` | p1, cyan |
+| `linus@arena.test` | `password123!` | `competitor` | p2, lime |
+
+Sign in as Linus to see the competitor's reduced bottom nav; sign in as Ada to reach every
+page. Every date is relative to `CURRENT_DATE`, so the fixture never rots: there is always
+a current week in progress (4–3), a finished previous week (5–2), and roughly two months
+of completed weeks behind them for the All-Time grid, including one deliberately empty
+week.
+
+**This file never runs against production** — it is loaded only by a local reset. The
+credentials are local-only by definition, since the local stack uses the published
+development JWT secret.
+
+Two things to know if you edit it. Inserting into `auth.users` must set
+`confirmation_token`, `recovery_token`, `email_change` and `email_change_token_new` to
+`''`: they are nullable with no default, and GoTrue scans them into non-nullable Go
+strings, so leaving them `NULL` makes every sign-in fail with a 500 reading "Database
+error querying schema", which says nothing about the real cause. A matching
+`auth.identities` row is also required — password sign-in needs one, not just OAuth.
+
 ### Migrations: deploying to production
 
 **Deploying requires explicit human approval, every time.** An agent may prepare and verify a deploy, but must never carry one out on its own initiative. This is enforced by a `PreToolUse` hook (`.claude/hooks/guard-supabase-deploy.mjs`), not just by this document.
