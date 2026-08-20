@@ -139,6 +139,26 @@ describe('ArenaTabs', () => {
         expect(screen.getByTestId('arena-track')).toHaveStyle({ transform: 'translateX(-200%)' })
     })
 
+    // Regression for the 2026-08-20 Android report. The gesture logic was fine
+    // and touch-action was correct — but the element carrying the pointer
+    // handlers hugged its content, so on a 412x839 phone it was a 116px strip
+    // at the top of the screen, 14% of the viewport. A touch anywhere else
+    // landed on <main>, where no handler exists, and nothing happened.
+    // Measured: elementFromPoint at the screen's centre returned MAIN, and a
+    // real touch swipe there delivered zero events to the container.
+    //
+    // jsdom has no layout engine, so this asserts the CSS that produces the
+    // geometry rather than the geometry itself. It cannot prove the surface is
+    // big enough; it only stops the sizing being dropped silently again.
+    it('sizes the swipe surface to fill the screen rather than the panel content', () => {
+        renderTabs()
+
+        const swipe = screen.getByTestId('arena-swipe')
+
+        expect(swipe.className).toContain('flex-1')
+        expect(swipe.parentElement?.className).toMatch(/min-h-/)
+    })
+
     // F3: without touch-action: pan-y, a real touch browser arbitrates a
     // vertically-drifting swipe to the page scroller and fires pointercancel,
     // silently discarding the gesture. jsdom cannot exercise that arbitration

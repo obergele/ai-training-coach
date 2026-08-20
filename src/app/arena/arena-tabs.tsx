@@ -64,10 +64,35 @@ export function ArenaTabs({ initialTab, competition, thisWeek, lastWeek, yearGri
     }, [tab])
 
     return (
-        <div className="flex flex-col gap-4">
+        /**
+         * The min-height and the `flex-1` below are load-bearing, not styling.
+         *
+         * The pointer handlers live on the swipe container, so that element IS
+         * the gesture surface — a touch outside its box reaches no handler at
+         * all. Sized to its content it was a 116px strip at the top of an 839px
+         * phone screen, 14% of the viewport, and every swipe a thumb made
+         * lower down landed on <main> and did nothing. Stretching it to the
+         * space below the tab control is what makes the gesture reachable.
+         *
+         * `svh` rather than `vh`: on Android Chrome `vh` is the height with the
+         * URL bar hidden, so a `vh` box is taller than the visible page until
+         * the user scrolls. The subtracted 5rem is the page's top padding plus
+         * the fixed bottom nav — everything else is ours.
+         *
+         * The nav clearance is `pb-24` on the swipe container rather than on the
+         * page wrapper, so the 6rem of space above the nav sits INSIDE the
+         * gesture surface. Padding is part of an element's hit area; on the
+         * wrapper that strip was dead, and it is exactly where a thumb rests.
+         *
+         * `min-h` and `flex-1`, never a fixed height: a flex item keeps
+         * `min-height: auto`, so when features 07-09 put real content in these
+         * panels the surface grows with it instead of `overflow-hidden`
+         * clipping it.
+         */
+        <div className="flex min-h-[calc(100svh-5rem)] flex-col gap-4">
             <SegmentedTabs value={tab} onValueChange={setTab} />
 
-            <div data-testid="arena-swipe" className="overflow-hidden touch-pan-y" {...swipe}>
+            <div data-testid="arena-swipe" className="flex-1 overflow-hidden pb-24 touch-pan-y" {...swipe}>
                 <div
                     data-testid="arena-track"
                     className="flex transition-transform duration-200 ease-out"

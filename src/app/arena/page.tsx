@@ -1,5 +1,6 @@
 import { redirect } from 'next/navigation'
 import type { ReactNode } from 'react'
+import { cn } from '@/lib/utils'
 import { createClient } from '@/utils/supabase/server'
 import { loadArenaScreen } from '@/utils/competition/queries'
 import { ArenaEmptyState } from './arena-empty-state'
@@ -7,8 +8,16 @@ import { ArenaErrorState } from './arena-error-state'
 import { parseArenaTab } from './arena-tab'
 import { ArenaTabs } from './arena-tabs'
 
-function ArenaLayout({ children }: { children: ReactNode }) {
-    return <div className="mx-auto max-w-lg p-4 pb-24">{children}</div>
+/**
+ * `pb-24` keeps a state card clear of the fixed bottom nav.
+ *
+ * `ArenaTabs` deliberately does NOT get it: it owns the full height below the
+ * tab control and carries the same clearance inside its own swipe container,
+ * so that strip of screen is part of the gesture surface instead of dead space
+ * belonging to this wrapper.
+ */
+function ArenaLayout({ children, padBottom = true }: { children: ReactNode; padBottom?: boolean }) {
+    return <div className={cn('mx-auto max-w-lg p-4', padBottom && 'pb-24')}>{children}</div>
 }
 
 /**
@@ -59,7 +68,7 @@ export default async function ArenaPage({
     }
 
     return (
-        <ArenaLayout>
+        <ArenaLayout padBottom={false}>
             <ArenaTabs
                 initialTab={parseArenaTab(tab)}
                 competition={screen.data.competition}
