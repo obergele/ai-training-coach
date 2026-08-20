@@ -6,7 +6,14 @@ describe('navLinksFor', () => {
         expect(navLinksFor('full')).toHaveLength(NAV_LINKS.length)
     })
 
-    it('gives a competitor only Log and History', () => {
-        expect(navLinksFor('competitor').map((link) => link.href)).toEqual(['/history', '/log'])
+    // Owner's call on 2026-08-20: the competitor's nav must read
+    // History · Log · Arena, left to right. navLinksFor filters while
+    // preserving NAV_LINKS order, so this asserts the position too.
+    it('gives a competitor History, Log and Arena in that order', () => {
+        expect(navLinksFor('competitor').map((link) => link.href)).toEqual([
+            '/history',
+            '/log',
+            '/arena',
+        ])
     })
 })

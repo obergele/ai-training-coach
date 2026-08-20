@@ -99,12 +99,13 @@ describe('BottomNav - active state', () => {
 })
 
 describe('BottomNav - tier filtering', () => {
-    it('shows a competitor only Log and History', () => {
+    it('shows a competitor Log, History and Arena', () => {
         render(<BottomNav tier="competitor" />)
 
         expect(screen.getByRole('link', { name: /^log$/i })).toBeInTheDocument()
         expect(screen.getByRole('link', { name: /history/i })).toBeInTheDocument()
-        expect(screen.getAllByRole('link')).toHaveLength(2)
+        expect(screen.getByRole('link', { name: /arena/i })).toBeInTheDocument()
+        expect(screen.getAllByRole('link')).toHaveLength(3)
     })
 
     it('hides every owner-only destination from a competitor', () => {
@@ -134,12 +135,34 @@ describe('BottomNav - server/client boundary', () => {
         render(<BottomNav tier="competitor" />)
 
         expect(screen.getByRole('link', { name: /^log$/i })).toBeInTheDocument()
-        expect(screen.getAllByRole('link')).toHaveLength(2)
+        expect(screen.getAllByRole('link')).toHaveLength(3)
     })
 
     it('still resolves every entry for a full tier', () => {
         render(<BottomNav tier="full" />)
 
         expect(screen.getAllByRole('link')).toHaveLength(NAV_LINKS.length)
+    })
+})
+
+describe('BottomNav - arena entry', () => {
+    it('links to the arena route', () => {
+        render(<BottomNav tier="full" />)
+
+        expect(screen.getByRole('link', { name: /arena/i })).toHaveAttribute('href', '/arena')
+    })
+
+    it('marks the Arena tab active on /arena', () => {
+        mockUsePathname.mockReturnValue('/arena')
+        render(<BottomNav tier="full" />)
+
+        expect(screen.getByRole('link', { name: /arena/i })).toHaveAttribute('aria-current', 'page')
+    })
+
+    it('does not mark the Arena tab active elsewhere', () => {
+        mockUsePathname.mockReturnValue('/log')
+        render(<BottomNav tier="full" />)
+
+        expect(screen.getByRole('link', { name: /arena/i })).not.toHaveAttribute('aria-current')
     })
 })
