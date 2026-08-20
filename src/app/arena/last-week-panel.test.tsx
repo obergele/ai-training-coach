@@ -57,15 +57,6 @@ describe('LastWeekPanel', () => {
         expect(screen.queryByTestId('daily-showdown')).not.toBeInTheDocument()
     })
 
-    // The week before the rivalry started has no result to show, even though
-    // the RPC happily returns an all-zero week for it.
-    it('renders the empty state when the previous week predates the competition', () => {
-        renderPanel({ weekStart: '2026-01-05' }, 'p1', { startedOn: '2026-02-02' })
-
-        expect(screen.getByTestId('last-week-panel')).toHaveTextContent('NO PREVIOUS WEEK')
-        expect(screen.queryByTestId('glory-banner')).not.toBeInTheDocument()
-    })
-
     it('declares the winner in the countdown slot', () => {
         renderPanel()
 

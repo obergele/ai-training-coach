@@ -42,13 +42,20 @@ export function LastWeekPanel({
     lastWeek: WeekScore | null
 }) {
     /**
-     * Two paths reach the same empty state. `null` covers both the first week
-     * of the rivalry and a failed RPC — the shell does not distinguish them,
-     * and neither does this. The date comparison covers a previous week that
-     * predates the competition: both strings are 'yyyy-MM-dd', so a
-     * lexicographic compare is a chronological one.
+     * `null` is the only empty case this panel recognises, and it covers two
+     * causes it does not need to tell apart: the first week of the rivalry,
+     * and a failed RPC. Whether a *previous* week predates the competition is
+     * already decided upstream — `loadArenaScreen` in `queries.ts` computes
+     * `previousWeekExisted` from the week's real end date and only fetches
+     * `lastWeek` when that holds. `started_on` is not pinned to a Monday, so
+     * a week can overlap the competition's start without being contained by
+     * it; re-testing containment here against `lastWeek.weekStart` would
+     * treat a real, in-range week as absent whenever the start date fell
+     * midweek. Do not re-decide it here — this is one of three places that
+     * used to encode this rule, and the disagreement between them was the
+     * bug.
      */
-    if (!lastWeek || lastWeek.weekStart < competition.startedOn) {
+    if (!lastWeek) {
         return (
             <div data-testid="last-week-panel" className="py-8 text-center">
                 <p className="text-xl font-black tracking-wide uppercase">NO PREVIOUS WEEK</p>
