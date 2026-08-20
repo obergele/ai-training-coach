@@ -166,7 +166,10 @@ describe('ThisWeekPanel', () => {
 
         renderPanel({ p1: empty, p2: alsoEmpty })
 
-        expect(screen.queryByTestId('tug-fill')).not.toBeInTheDocument()
+        // The fill span is always mounted; an even score scales it to nothing.
+        expect(screen.getByTestId('tug-fill')).toHaveStyle({
+            transform: 'translateX(0%) scaleX(0)',
+        })
         for (const day of [0, 1, 2, 3, 4, 5, 6]) {
             expect(
                 screen.getByTestId(`showdown-left-${day}`).querySelector('[data-testid="workout-box"]'),
@@ -199,16 +202,16 @@ describe('ThisWeekPanel celebration', () => {
         expect(screen.getByTestId('hero-left-points')).toHaveAttribute('data-counting', 'true')
 
         const fill = screen.getByTestId('tug-fill')
-        const initialWidth = fill.style.width
+        const initialTransform = fill.style.transform
 
         await act(async () => {
             await vi.advanceTimersByTimeAsync(500)
         })
 
         // animateFrom reached the bar: Ada leads either way with this fixture,
-        // so the pre-log width the bar started at differs from the final one
-        // it transitions to.
-        expect(fill.style.width).not.toBe(initialWidth)
+        // so the pre-log position the bar started at differs from the final
+        // one it transitions to.
+        expect(fill.style.transform).not.toBe(initialTransform)
 
         expect(
             screen.getByTestId('showdown-left-2').querySelector('[data-testid="workout-box"]'),

@@ -1,5 +1,6 @@
 import type { CSSProperties } from 'react'
 import { useEffect, useState } from 'react'
+import { usePrefersReducedMotion } from '@/lib/use-prefers-reduced-motion'
 import { cn } from '@/lib/utils'
 import type { PlayerAccent } from '@/utils/competition/types'
 
@@ -36,49 +37,77 @@ export function TugOfWarBar({
     animateFrom,
     className,
 }: TugOfWarBarProps) {
-    const reducedMotion =
-        typeof window !== 'undefined' &&
-        typeof window.matchMedia === 'function' &&
-        window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    const reducedMotion = usePrefersReducedMotion()
 
     /**
-     * The bar animates by transitioning `width`, which it has always done. What
-     * it never had was a previous value: `position` arrives on the server prop,
-     * so on a fresh page load the fill paints at its final width and there is
-     * nothing to move from. `animateFrom` supplies that previous value for one
-     * frame — skipped under reduced motion, which paints `position` straight away.
+     * State holds the animation PHASE, never a copy of `position`.
+     *
+     * A copy is what froze this bar: `useState(animateFrom ?? position)`
+     * re-synced only inside the animating branch, and `animateFrom` is
+     * undefined on every ordinary render while `reducedMotion` is true for
+     * those users always — so in both cases later `position` props never
+     * reached the DOM. Points arrive here as a prop change and never as a
+     * remount, because arena-tabs keeps all three panels mounted and feeds
+     * This Week from the realtime hook, so a frozen copy meant an opponent's
+     * workout moved the toast and not the bar.
+     *
+     * `pending` is true only for the single frame the bar spends painting the
+     * pre-log position it is about to leave. Everything rendered below derives
+     * from `position` otherwise.
      */
-    const [shown, setShown] = useState(reducedMotion ? position : (animateFrom ?? position))
+    const animating = animateFrom !== undefined && !reducedMotion
+    const [pending, setPending] = useState(animating)
 
     useEffect(() => {
-        if (animateFrom === undefined || reducedMotion) return
+        if (!pending) return
         // Next frame, not this one: setting both values in the same paint gives
         // the browser no start state to interpolate from and the transition is
         // dropped silently.
-        const frame = window.requestAnimationFrame(() => setShown(position))
-        return () => window.cancelAnimationFrame(frame)
-    }, [animateFrom, position, reducedMotion])
+        const frame = window.requestAnimationFrame(() => setPending(false))
 
-    const safe = Number.isFinite(shown) ? shown : 0
+        return () => window.cancelAnimationFrame(frame)
+    }, [pending])
+
+    const target = pending && animating ? animateFrom : position
+    const safe = Number.isFinite(target) ? target : 0
     const clamped = Math.min(1, Math.max(-1, safe))
     const effective = tieSecured ? 0 : clamped
 
-    // The bar is symmetric about the centre, so a full 1.0 fills half its width.
-    const widthPercent = Math.abs(effective) * 50
+    /**
+     * The fill is one permanently-mounted span covering the whole bar, scaled
+     * down about its centre. Two things follow from that, and both are fixes.
+     *
+     * It animates `transform`, never `width`. Width is a layout property, and
+     * this is the wave's headline 500ms animation on a 360px phone one frame
+     * after a navigation — exactly what the "transform and opacity only"
+     * constraint exists to keep off the layout path.
+     *
+     * And it is never conditionally rendered. The span used to appear only
+     * when it had width, so the two most emotional celebrations — the week's
+     * first workout (0-0 → 1-0) and any tie-break (2-2 → 3-2) — started from a
+     * position of 0 with no span in the DOM at all. A freshly inserted element
+     * has no previous computed value to interpolate from, so the bar popped
+     * instead of sliding, and making a tie (2-3 → 3-3) removed the span
+     * outright rather than shrinking it back to centre.
+     *
+     * The bar is symmetric about the centre, so a full 1.0 covers half of it:
+     * `scale` is the fraction of the FULL width the fill occupies. Scaling
+     * about the centre leaves the fill straddling the centre line, so the
+     * translate — half the scaled width, in the dominant player's direction —
+     * pushes its inner edge back onto that line and it reads as growing
+     * outward from centre.
+     */
+    const scale = Math.abs(effective) / 2
     const side = effective < 0 ? 'left' : 'right'
     const accent = side === 'left' ? leftAccent : rightAccent
+    const offsetPercent = (side === 'left' ? -scale : scale) * 50
 
     // Custom properties are not part of CSSProperties, hence the cast. Setting
     // the accent this way, like the other three components, keeps the theming
     // pattern shared across the kit instead of hardcoding the colour here.
-    // (A conditional spread here would infer a union type that `as
-    // CSSProperties` cannot reconcile, so both keys are always present and
-    // the inactive one is left undefined, which renders nothing.)
     const fillStyle = {
-        width: `${widthPercent}%`,
+        transform: `translateX(${offsetPercent}%) scaleX(${scale})`,
         '--arena-accent': `var(--arena-${accent})`,
-        right: side === 'left' ? '50%' : undefined,
-        left: side === 'right' ? '50%' : undefined,
     } as CSSProperties
 
     return (
@@ -93,18 +122,16 @@ export function TugOfWarBar({
                 className,
             )}
         >
-            {widthPercent > 0 && (
-                <span
-                    data-testid="tug-fill"
-                    data-side={side}
-                    data-accent={accent}
-                    style={fillStyle}
-                    className={cn(
-                        'absolute inset-y-0 block rounded-sm bg-[var(--arena-accent)]',
-                        !frozen && 'transition-[width] duration-500 motion-reduce:transition-none',
-                    )}
-                />
-            )}
+            <span
+                data-testid="tug-fill"
+                data-side={side}
+                data-accent={accent}
+                style={fillStyle}
+                className={cn(
+                    'absolute inset-0 block origin-center rounded-sm bg-[var(--arena-accent)]',
+                    !frozen && 'transition-transform duration-500 motion-reduce:transition-none',
+                )}
+            />
 
             {frozen && (
                 <span
