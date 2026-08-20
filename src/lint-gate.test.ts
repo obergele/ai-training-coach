@@ -30,5 +30,21 @@ describe('lint gate (regression for 2026-06-26-lint-errors)', () => {
             errors.length,
             `Expected no ESLint errors but found ${errors.length}:\n${summary}`,
         ).toBe(0)
-    }, 60_000)
+        /**
+         * 300s, not 60s. Measured 2026-08-21: this test lints the whole project
+         * and takes ~71s on an OTHERWISE IDLE machine — already past the old
+         * 60s timeout, so it failed by construction, and reliably so whenever
+         * anything else was running. A wave of parallel agents each running the
+         * suite turned that into a recurring false failure that cost real time
+         * to chase.
+         *
+         * The timeout is the bandage, not the cure. This test re-runs the exact
+         * work `npm run lint` does, and AGENTS.md's Definition of Done already
+         * requires that script to pass — so every `npm run test` pays ~71s to
+         * re-prove something the lint step proves anyway. Moving the assertion
+         * out of Vitest and relying on `npm run lint` would remove that cost
+         * outright. Left in place here because deleting a regression guard for
+         * 2026-06-26-lint-errors.md deserves its own decision, not a drive-by.
+         */
+    }, 300_000)
 })
