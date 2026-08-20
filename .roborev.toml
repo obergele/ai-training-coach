@@ -1,0 +1,16 @@
+# roborev per-repository configuration.
+# Resolution order: CLI flag > this file > ~/.roborev/config.toml > roborev defaults.
+# Full option reference: https://www.roborev.io/configuration/
+
+# Agent that runs reviews for this repo.
+agent = 'claude-code'
+
+# Model passed to the agent. Overrides the global default_model.
+model = 'claude-sonnet-4-20250514'
+
+# Experimental: resume a prior completed review session on the same branch
+# instead of starting a fresh agent session for every commit. The daemon only
+# reuses a session whose reviewed commit is an ancestor of the new target and
+# within 50 commits of it, so rebased or force-pushed history starts fresh.
+# https://www.roborev.io/guides/reviewing-code/#session-reuse
+reuse_review_session = true
