@@ -4,6 +4,9 @@ import {
     API_URL,
     ANON_KEY,
     PASSWORD,
+    PRE_COMPETITION_DATE,
+    PRE_ISO_WEEK,
+    PRE_ISO_YEAR,
     addActivityType,
     checkStackIsUp,
     guardCIStackDown,
@@ -51,6 +54,14 @@ const TODAY = dayInZone(TIMEZONE)
 // Five weeks back, snapped to Monday: unambiguously a different ISO week from
 // today's, and Mon–Thu of it are four distinct dates inside one ISO week.
 const BACK_MONDAY = isoMondayOf(shiftDays(TODAY, -35))
+/**
+ * The fixture competition's lifetime floor: twelve weeks back, comfortably
+ * before BACK_MONDAY. The trigger counts only sessions on or after
+ * `started_on`, the same floor every RPC applies, so a competition left on the
+ * `CURRENT_DATE` default would make every back-dated test below measure the
+ * floor instead of the event type it is named for.
+ */
+const COMPETITION_STARTED_ON = isoMondayOf(shiftDays(TODAY, -84))
 
 describe.skipIf(!stackIsUp)('competition_events boundary', () => {
     const admin = makeAdminClient()
@@ -132,7 +143,7 @@ describe.skipIf(!stackIsUp)('competition_events boundary', () => {
 
         const competition = await admin
             .from('competitions')
-            .insert({ name: `Events Arena ${stamp}` })
+            .insert({ name: `Events Arena ${stamp}`, started_on: COMPETITION_STARTED_ON })
             .select('id, timezone')
             .single()
         expect(competition.error).toBeNull()
@@ -379,6 +390,158 @@ describe.skipIf(!stackIsUp)('competition_events boundary', () => {
         expect(byScore.get('0-1')).toMatchObject({ actor_slot: 'p2', event_type: 'lead_change' })
         expect(byScore.get('1-1')).toMatchObject({ actor_slot: 'p1', event_type: 'standard' })
         expect(byScore.get('2-1')).toMatchObject({ actor_slot: 'p1', event_type: 'lead_change' })
+    })
+
+    /**
+     * The disclosure regression, and the reason this table can be handed to the
+     * opponent at all. Every other reader floors on `started_on`
+     * (competition_rpcs.sql:155) precisely so a member cannot read the other
+     * player's pre-competition training history, aggregate but real. A
+     * broadcast score computed without that floor states a number the app's own
+     * RPC refuses to produce, on the opponent's screen, until the next
+     * navigation silently snaps it back.
+     *
+     * `started_on` is the day AFTER PRE_COMPETITION_DATE and inside the SAME
+     * ISO week, which is what makes this bite: the week gate cannot stand in
+     * for the floor, because both sessions fall in ISO week 1 of 2026.
+     */
+    it('counts nothing from before started_on, not even in the week it started', async () => {
+        const startedOn = shiftDays(PRE_COMPETITION_DATE, 1)
+        const created = await admin
+            .from('competitions')
+            .insert({ name: `Floor ${stamp}`, started_on: startedOn })
+            .select('id')
+            .single()
+        expect(created.error).toBeNull()
+        const floorId = created.data!.id
+
+        try {
+            // Newest competition, so the trigger resolves this actor to it.
+            const member = await admin
+                .from('competition_members')
+                .insert({ competition_id: floorId, user_id: memberAId, slot: 'p1', accent: 'cyan' })
+            expect(member.error).toBeNull()
+
+            // Trained before the Arena existed. Nobody else may learn of it.
+            await logSession(memberA, memberAId, aRun, PRE_COMPETITION_DATE)
+            // The first workout that actually belongs to the competition.
+            await logSession(memberA, memberAId, aRun, startedOn)
+
+            const { data: rows, error } = await admin
+                .from('competition_events')
+                .select('*')
+                .eq('competition_id', floorId)
+            expect(error).toBeNull()
+
+            // One event, for the in-window session only: the pre-competition
+            // workout is neither counted nor announced. Its row alone would
+            // have disclosed the slot, the category and the ISO week of a
+            // workout that predates the competition, which is the whole thing
+            // the floor is there to prevent.
+            expect(rows).toHaveLength(1)
+            expect(rows![0]).toMatchObject({
+                event_type: 'standard',
+                category: 'RUN',
+                p1_points: 1,
+                p2_points: 0,
+                iso_year: PRE_ISO_YEAR,
+                iso_week: PRE_ISO_WEEK,
+            })
+        } finally {
+            await admin.from('competitions').delete().eq('id', floorId)
+        }
+    })
+
+    it('secures the tie in the CURRENT week when the third RUN lands', async () => {
+        await logSession(memberA, memberAId, aGym, TODAY)
+        await logSession(memberA, memberAId, aRun, TODAY)
+        await logSession(memberA, memberAId, aRun, TODAY)
+        await logSession(memberA, memberAId, aRun, TODAY)
+
+        const rows = await eventsForCompetition()
+        const secured = rows.filter((row) => row.event_type === 'tie_secured')
+
+        expect(rows).toHaveLength(4)
+        expect(secured).toHaveLength(1)
+        expect(secured[0]).toMatchObject({ category: 'RUN', p1_points: 4, p2_points: 0 })
+    })
+
+    // The GYM half of the tie_secured rule: three runs are already in the week
+    // and the workout that completes the floor is the gym. The copy has to name
+    // a GYM here, not a 3rd RUN -- see notification-copy.ts.
+    it('secures the tie when the first GYM lands after three RUNs', async () => {
+        await logSession(memberA, memberAId, aRun, TODAY)
+        await logSession(memberA, memberAId, aRun, TODAY)
+        await logSession(memberA, memberAId, aRun, TODAY)
+        await logSession(memberA, memberAId, aGym, TODAY)
+
+        const rows = await eventsForCompetition()
+        const secured = rows.filter((row) => row.event_type === 'tie_secured')
+
+        expect(rows).toHaveLength(4)
+        expect(secured).toHaveLength(1)
+        expect(secured[0]).toMatchObject({ category: 'GYM', p1_points: 4, p2_points: 0 })
+    })
+
+    // Two healthy competitions, this user in both. The trigger takes the newest
+    // and emits there exactly once; the older Arena hears nothing. Until now
+    // this path was exercised only incidentally, by the broken-timezone test.
+    it('emits to the newest competition only when a user is in two healthy ones', async () => {
+        const created = await admin
+            .from('competitions')
+            .insert({ name: `Second Arena ${stamp}`, started_on: COMPETITION_STARTED_ON })
+            .select('id')
+            .single()
+        expect(created.error).toBeNull()
+        const secondId = created.data!.id
+
+        try {
+            const members = await admin.from('competition_members').insert([
+                { competition_id: secondId, user_id: memberAId, slot: 'p1', accent: 'cyan' },
+                { competition_id: secondId, user_id: memberBId, slot: 'p2', accent: 'lime' },
+            ])
+            expect(members.error).toBeNull()
+
+            await logSession(memberA, memberAId, aRun, TODAY)
+
+            const { data: newest } = await admin
+                .from('competition_events')
+                .select('*')
+                .eq('competition_id', secondId)
+            expect(newest).toHaveLength(1)
+            expect(newest![0]).toMatchObject({ actor_slot: 'p1', p1_points: 1, p2_points: 0 })
+
+            expect(await eventsForCompetition()).toEqual([])
+        } finally {
+            await admin.from('competitions').delete().eq('id', secondId)
+        }
+    })
+
+    /**
+     * The FR's acceptance case: "Both players log within the same second, two
+     * events, two toasts, both correct." Two separate HTTP requests, so two
+     * genuinely concurrent transactions, which is what the
+     * `pg_advisory_xact_lock` in the trigger is for: without it both can read a
+     * snapshot the other's row is not in yet and announce the same score twice.
+     *
+     * This test states the criterion; it cannot force the interleaving, so it
+     * is not by itself proof that the lock works. The two-session psql
+     * experiment recorded in the report is that proof.
+     */
+    it('gives both players a correct event when they log in the same instant', async () => {
+        await Promise.all([
+            logSession(memberA, memberAId, aRun, TODAY),
+            logSession(memberB, memberBId, bRun, TODAY),
+        ])
+
+        const rows = await eventsForCompetition()
+        const scores = rows.map((row) => `${row.p1_points}-${row.p2_points}`)
+
+        expect(rows).toHaveLength(2)
+        // Whoever landed second saw the other's row: 1-1. Whoever landed first
+        // saw only their own. Two 1-0s, or two 1-1s, is a lost update.
+        expect(scores).toContain('1-1')
+        expect(scores.filter((score) => score === '1-0' || score === '0-1')).toHaveLength(1)
     })
 
     // The condition the owner approved this trigger on. A competition row with

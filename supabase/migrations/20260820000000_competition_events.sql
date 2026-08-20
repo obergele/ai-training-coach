@@ -6,6 +6,11 @@
 -- trigger below; there is no INSERT, UPDATE or DELETE policy at all, and no
 -- DML grant for authenticated. No existing policy on sessions is relaxed.
 --
+-- Aggregate is not sufficient on its own. Every number written here is floored
+-- on the competition's started_on, the same floor public.get_competition_week
+-- and public.get_competition_year apply, so a broadcast row can never carry a
+-- count of training that happened before the Arena existed.
+--
 -- Before adding a column here, ask whether it would be safe on a billboard in
 -- front of the opponent. If not, it does not belong in this table.
 
@@ -63,6 +68,7 @@ AS $fn$
 DECLARE
     v_competition_id UUID;
     v_timezone TEXT;
+    v_started_on DATE;
     v_slot TEXT;
     v_other_slot TEXT;
     v_category TEXT;
@@ -88,8 +94,8 @@ BEGIN
         RETURN NEW;
     END IF;
 
-    SELECT m.competition_id, m.slot, c.timezone
-    INTO v_competition_id, v_slot, v_timezone
+    SELECT m.competition_id, m.slot, c.timezone, c.started_on
+    INTO v_competition_id, v_slot, v_timezone, v_started_on
     FROM public.competition_members m
     JOIN public.competitions c ON c.id = m.competition_id
     WHERE m.user_id = NEW.user_id
@@ -101,6 +107,16 @@ BEGIN
         RETURN NEW;
     END IF;
 
+    -- The competition's lifetime floor. A workout dated before the Arena
+    -- existed is not part of it: it scores nothing, and it must not put a row
+    -- on the one table the OPPONENT reads. The row on its own would disclose
+    -- the slot, the category and the ISO week of training that predates the
+    -- competition — aggregate, but real, and precisely what the floor exists to
+    -- keep private.
+    IF NEW.date < v_started_on THEN
+        RETURN NEW;
+    END IF;
+
     v_other_slot := CASE v_slot WHEN 'p1' THEN 'p2' ELSE 'p1' END;
     v_iso_year := EXTRACT(ISOYEAR FROM NEW.date)::INT;
     v_iso_week := EXTRACT(WEEK FROM NEW.date)::INT;
@@ -108,6 +124,16 @@ BEGIN
     SELECT EXTRACT(ISOYEAR FROM d)::INT, EXTRACT(WEEK FROM d)::INT
     INTO v_current_year, v_current_week
     FROM (SELECT (timezone(v_timezone, now()))::DATE AS d) AS today;
+
+    -- Two players logging in the same second are two concurrent transactions,
+    -- and the FR requires both to get a correct event. Without this lock each
+    -- can read a snapshot the other's row is not in yet: two tie_secured events
+    -- for one floor, or a lead_change judged from `v_my_points - 1` when two
+    -- rows actually arrived. Transaction-scoped, taken AFTER this row is
+    -- written, released at commit. READ COMMITTED gives the aggregate below a
+    -- fresh snapshot once the lock is granted, so the transaction that waits
+    -- counts the row of the one that went first.
+    PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtext(v_competition_id::TEXT));
 
     SELECT
         count(*) FILTER (WHERE m.slot = v_slot),
@@ -120,6 +146,15 @@ BEGIN
     JOIN public.competition_members m ON m.user_id = s.user_id AND m.competition_id = v_competition_id
     JOIN public.activity_types atype ON atype.id = s.activity_type_id
     WHERE atype.scores_points = true
+      -- The same lifetime floor as competition_rpcs.sql:155, and it has to be
+      -- here as well as in the early return above: started_on can fall
+      -- mid-week, so a session that IS in the competition can share its ISO
+      -- week with sessions that are not. Without this line the broadcast score
+      -- counts the opponent's pre-competition days, states a number the app's
+      -- own RPC refuses to produce, and silently corrects itself on the next
+      -- navigation. v_started_on came from the same public.competitions row the
+      -- lookup above read, so this is that join, already resolved.
+      AND s.date >= v_started_on
       AND EXTRACT(ISOYEAR FROM s.date)::INT = v_iso_year
       AND EXTRACT(WEEK FROM s.date)::INT = v_iso_week;
 
@@ -164,6 +199,19 @@ EXCEPTION
     -- sessions insert path at all: a missing toast is a far better failure
     -- than a workout that cannot be logged. AFTER INSERT, so NEW is already
     -- committed by the time anything here runs.
+    --
+    -- This handler is the OUTERMOST block of the function. Anything that raises
+    -- inside it propagates to the INSERT on public.sessions and fails the
+    -- workout log — the single outcome this trigger was approved to prevent. So
+    -- it must never contain DML, and in particular must never write to a
+    -- failure-log table: that is the tempting fix for the blind spot below and
+    -- it is the one thing that cannot go here.
+    --
+    -- The blind spot is real and accepted: RAISE WARNING is the only trace, and
+    -- PostgREST does not forward notices, so a totally dead trigger looks like
+    -- a healthy insert to the client. Detection belongs in a log-based alert on
+    -- the stable 'emit_competition_event failed for session %' prefix —
+    -- dashboard configuration, not migration content.
     WHEN OTHERS THEN
         RAISE WARNING 'emit_competition_event failed for session %: %', NEW.id, SQLERRM;
         RETURN NEW;
