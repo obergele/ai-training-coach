@@ -78,6 +78,8 @@ describe.skipIf(!stackIsUp)('ownership boundary across every user-owned table', 
     let userBId = ''
     let userA: SupabaseClient
     let userB: SupabaseClient
+    let bActivityTypeId = ''
+    let competitionId = ''
 
     // One row id per table, owned by user A, plus the row exactly as the
     // database returned it right after insert — the "original" a failed
@@ -208,11 +210,36 @@ describe.skipIf(!stackIsUp)('ownership boundary across every user-owned table', 
             original.profiles = profile.data
         }
 
+        // User B's own activity type — needed by the
+        // sessions_own_activity_type trigger tests below (Task C2), to prove
+        // a session pointing at the caller's OWN activity type still works.
+        const bActivityType = await admin
+            .from('activity_types')
+            .insert({ user_id: userBId, name: `Ownership Type B ${stamp}`, has_distance: false })
+            .select('id')
+            .single()
+        expect(bActivityType.error).toBeNull()
+        bActivityTypeId = bActivityType.data!.id
+
+        // A bare competition row — needed only as a valid UUID argument for
+        // the is_competition_member() REVOKE test below (Task C2). No
+        // membership rows: the test only proves anon cannot call the
+        // function at all, not anything about its membership logic, which
+        // is competition-rls.test.ts's job.
+        const competition = await admin
+            .from('competitions')
+            .insert({ name: `Ownership Test Arena ${stamp}` })
+            .select('id')
+            .single()
+        expect(competition.error).toBeNull()
+        competitionId = competition.data!.id
+
         userA = await signIn(emailA)
         userB = await signIn(emailB)
     })
 
     afterAll(async () => {
+        if (competitionId) await admin.from('competitions').delete().eq('id', competitionId)
         for (const id of [userAId, userBId]) {
             if (id) await admin.auth.admin.deleteUser(id)
         }
@@ -257,6 +284,51 @@ describe.skipIf(!stackIsUp)('ownership boundary across every user-owned table', 
             const { data } = await userA.from(table).select('*').eq('id', aRowId[table])
             expect(data).toHaveLength(1)
         })
+    })
+
+    // Task C2: assertions for 20260820010000_privacy_hardening.sql's three
+    // fixes. Kept in this same file (not a separate one) because they are
+    // ownership-boundary tests like everything else here — they just target
+    // a trigger and two REVOKEs instead of a table's RLS policies.
+
+    it('rejects a session pointing at another user\'s activity type', async () => {
+        requireFixture('activity_types')
+        const { error } = await userB.from('sessions').insert({
+            user_id: userBId,
+            activity_type_id: aRowId.activity_types,
+            date: '2026-08-20',
+            time: '07:00',
+            duration_minutes: 30,
+            load: 50,
+        })
+        expect(error).not.toBeNull()
+    })
+
+    it('still accepts a session pointing at the user\'s own activity type', async () => {
+        const { error } = await userB.from('sessions').insert({
+            user_id: userBId,
+            activity_type_id: bActivityTypeId,
+            date: '2026-08-20',
+            time: '07:00',
+            duration_minutes: 30,
+            load: 50,
+        })
+        expect(error).toBeNull()
+    })
+
+    it('anon cannot execute is_competition_member', async () => {
+        const anonClient = createClient(API_URL, ANON_KEY, { auth: { persistSession: false } })
+        const { error } = await anonClient.rpc('is_competition_member', { target: competitionId })
+        expect(error).not.toBeNull()
+    })
+
+    it('anon cannot write to any owned table', async () => {
+        const anonClient = createClient(API_URL, ANON_KEY, { auth: { persistSession: false } })
+        for (const table of OWNED_TABLES) {
+            requireFixture(table)
+            const { error } = await anonClient.from(table).insert(original[table])
+            expect(error, `${table}: expected anon insert to be rejected`).not.toBeNull()
+        }
     })
 })
 
