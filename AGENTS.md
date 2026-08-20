@@ -276,6 +276,33 @@ The following data is sensitive and must never be logged, exposed in error messa
 
 ---
 
+## Multi-user rules
+
+This app was single-user until 2026-08. Every one of these was true by
+accident before there was a second account; they are now load-bearing.
+
+1. **Every user-owned table has RLS enabled and four ownership policies**
+   keyed on `auth.uid() = user_id`. A new table without them is a leak.
+2. **Every Server Action that writes calls `auth.getUser()` first**, and takes
+   `user_id` from that — never from its arguments.
+3. **Every update or delete by id also filters by `user_id`.** RLS would catch
+   it, but the filter is what makes the intent readable at the call site.
+4. **`anon` gets no DML on any application table.** It is the unauthenticated
+   role; the publishable key reaches it from a browser.
+5. **New `SECURITY DEFINER` functions need an explicit `REVOKE EXECUTE ...
+   FROM PUBLIC, anon`.** Postgres grants EXECUTE to PUBLIC on creation.
+6. **The Arena's cross-user reads are the one sanctioned exception.** They go
+   through aggregate-only `SECURITY DEFINER` RPCs that verify membership, and
+   through `competition_events`, which holds no identifying column. Raw rows
+   never cross between users.
+7. **The service role key never appears in a route or an action.**
+8. **Nothing is logged that contains an email, a token, or a session payload.**
+
+`src/utils/ownership-rls.test.ts` enforces 1 and 4 against a real database.
+A new user-owned table must add itself to that suite.
+
+---
+
 ## Testing Rules
 
 - **No test runner is currently configured.** If adding tests, use Vitest with jsdom and `@testing-library/react`.
