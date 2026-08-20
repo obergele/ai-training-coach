@@ -45,6 +45,8 @@ next-env.d.ts
 
 # git worktrees for parallel agent tracks
 /.worktrees/
+# harness-created agent worktrees (Agent tool, isolation: "worktree")
+.claude/worktrees/
 
 # roborev snapshots
 /.roborev/
