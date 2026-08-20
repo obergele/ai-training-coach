@@ -334,10 +334,16 @@ export async function pushPlanToGoogle(slots: PlannedSlot[]) {
             }
         }
 
+        // .eq('user_id', userId) as well as the id: AGENTS.md multi-user rule
+        // 3. `rows` was already selected under this user's own id, so RLS and
+        // the earlier filter both cover this — the filter is what keeps the
+        // intent readable at the call site, and what stops a future refactor
+        // that widens the SELECT from silently widening this UPDATE too.
         await supabase
             .from('planned_sessions')
             .update({ google_event_id: result.id })
             .eq('id', row.id)
+            .eq('user_id', userId)
 
         pushedCount++
     }
