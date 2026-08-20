@@ -60,7 +60,7 @@ export function ArenaTabs({ initialTab, competition, thisWeek, lastWeek, yearGri
         <div className="flex flex-col gap-4">
             <SegmentedTabs value={tab} onValueChange={setTab} />
 
-            <div data-testid="arena-swipe" className="overflow-hidden" {...swipe}>
+            <div data-testid="arena-swipe" className="overflow-hidden touch-pan-y" {...swipe}>
                 <div
                     data-testid="arena-track"
                     className="flex transition-transform duration-200 ease-out"

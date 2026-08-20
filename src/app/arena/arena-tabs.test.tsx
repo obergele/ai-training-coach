@@ -119,6 +119,17 @@ describe('ArenaTabs', () => {
         expect(screen.getByTestId('arena-track')).toHaveStyle({ transform: 'translateX(-200%)' })
     })
 
+    // F3: without touch-action: pan-y, a real touch browser arbitrates a
+    // vertically-drifting swipe to the page scroller and fires pointercancel,
+    // silently discarding the gesture. jsdom cannot exercise that arbitration
+    // itself, so this only proves the class that tells the browser to leave
+    // vertical panning to the page while horizontal gestures reach us.
+    it('sets touch-action so vertical scroll survives while horizontal swipes reach the handlers', () => {
+        renderTabs()
+
+        expect(screen.getByTestId('arena-swipe')).toHaveClass('touch-pan-y')
+    })
+
     // replaceState, not pushState, and not router.replace: the first would
     // make every swipe a back-button step, the last would refetch the route's
     // RSC payload and break "no network request on tab change".
