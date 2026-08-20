@@ -259,4 +259,20 @@ describe('ArenaTabs', () => {
             expect(window.location.search).toContain('utm_source=push')
         })
     })
+
+    // The two tests above each prove one half of the same write; neither
+    // proves both happen together. This is the property the seed actually
+    // guarantees: celebrate stripped AND an unrelated parameter kept, in the
+    // one settled URL from the one debounced write.
+    it('strips celebrate while preserving an unrelated parameter in the same write', async () => {
+        replaceState.mockRestore()
+        window.history.replaceState(null, '', '/arena?tab=this-week&celebrate=1&utm_source=push')
+        vi.useFakeTimers({ shouldAdvanceTime: true })
+
+        render(<ArenaTabs {...baseProps} celebrate />)
+        await vi.advanceTimersByTimeAsync(URL_SYNC_DEBOUNCE_MS)
+
+        expect(window.location.search).toContain('utm_source=push')
+        expect(window.location.search).not.toContain('celebrate')
+    })
 })

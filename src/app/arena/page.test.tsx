@@ -23,8 +23,8 @@ vi.mock('next/navigation', () => ({
 // The real client component is Track B's; the page's contract is which props
 // it hands over, not what they render into.
 vi.mock('./arena-tabs', () => ({
-    ArenaTabs: ({ initialTab }: { initialTab: string }) => (
-        <div data-testid="arena-tabs" data-initial-tab={initialTab} />
+    ArenaTabs: ({ initialTab, celebrate }: { initialTab: string; celebrate: boolean }) => (
+        <div data-testid="arena-tabs" data-initial-tab={initialTab} data-celebrate={celebrate} />
     ),
 }))
 
@@ -78,6 +78,27 @@ describe('ArenaPage', () => {
         render(await ArenaPage({ searchParams: Promise.resolve({ tab: 'nonsense' }) }))
 
         expect(screen.getByTestId('arena-tabs')).toHaveAttribute('data-initial-tab', 'this-week')
+    })
+
+    it('passes celebrate=true through when the URL asks for it', async () => {
+        render(await ArenaPage({ searchParams: Promise.resolve({ celebrate: '1' }) }))
+
+        expect(screen.getByTestId('arena-tabs')).toHaveAttribute('data-celebrate', 'true')
+    })
+
+    it('passes celebrate=false through when the parameter is absent', async () => {
+        render(await ArenaPage({ searchParams: Promise.resolve({}) }))
+
+        expect(screen.getByTestId('arena-tabs')).toHaveAttribute('data-celebrate', 'false')
+    })
+
+    // A repeated ?celebrate=1&celebrate=0 arrives as an array; parseCelebrate
+    // reads the first entry. This proves that decision actually reaches
+    // ArenaTabs rather than being lost or transposed at the call site.
+    it('reads the first entry when celebrate is repeated in the URL', async () => {
+        render(await ArenaPage({ searchParams: Promise.resolve({ celebrate: ['1', '0'] }) }))
+
+        expect(screen.getByTestId('arena-tabs')).toHaveAttribute('data-celebrate', 'true')
     })
 
     it('shows an empty state and no tab control when there is no competition', async () => {
