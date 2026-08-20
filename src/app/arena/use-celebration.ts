@@ -1,6 +1,7 @@
 'use client'
 
-import { useRef } from 'react'
+import { useEffect, useRef } from 'react'
+import { usePrefersReducedMotion } from '@/lib/use-prefers-reduced-motion'
 
 /**
  * True for exactly one mount, then never again.
@@ -11,29 +12,51 @@ import { useRef } from 'react'
  * on a 150ms timer. So "the animation runs exactly once" is guaranteed twice
  * over: within a mount by the ref below, and across a refresh by the strip.
  *
- * Read during render, not in an effect: the choreography has to start on the
- * first painted frame or the score is visibly wrong before it animates.
- * matchMedia is safe here because this file is a client component and the
- * server never runs it — but guard it anyway, since jsdom and older Safari
- * both have it missing in some configurations.
+ * The decision is READ during render, not in an effect: the choreography has
+ * to start on the first painted frame or the score is visibly wrong before it
+ * animates. But the ref is only WRITTEN after the commit, and that separation
+ * is load-bearing rather than tidiness.
+ *
+ * Next wraps the App Router tree in React.StrictMode whenever `reactStrictMode`
+ * is unset, which it is here. StrictMode invokes the render function twice on
+ * mount and throws the first call's return value away. An earlier version spent
+ * the gate during render — the first invocation set the ref and returned true,
+ * React discarded it, and the second invocation saw a ref that was already
+ * spent and returned false. The celebration therefore never fired in `next dev`,
+ * which is exactly where anyone would go to watch it.
+ *
+ * Writing the flag in an effect makes both invocations of a render pass agree,
+ * because nothing has committed between them. Note this is why the analogous
+ * ref write at warmup/page.tsx:239 is safe and this one was not: that write is
+ * idempotent, and a single-fire gate is not.
+ *
+ * The motion preference comes from usePrefersReducedMotion rather than a bare
+ * `typeof window` guard around matchMedia. That guard answered "not reduced"
+ * on the server, so a server-rendered `?celebrate=1` painted the animation's
+ * start state into the HTML and a reduced-motion client then corrected it —
+ * showing that user the exact change they opted out of. See that hook for what
+ * the safe answer costs.
  */
 export function useCelebration(celebrate: boolean): boolean {
     const spent = useRef(false)
+    const reduced = usePrefersReducedMotion()
 
-    const reduced =
-        typeof window !== 'undefined' &&
-        typeof window.matchMedia === 'function' &&
-        window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    // Spending the gate belongs here and nowhere else. A ref written during
+    // render would make the two StrictMode invocations of a single pass
+    // disagree; written after the commit, they cannot. Writing it whenever the
+    // conditions hold — rather than only when this render fired — keeps it
+    // idempotent, so StrictMode's mount/unmount/mount of the effect is a no-op
+    // after the first.
+    useEffect(() => {
+        if (celebrate && !reduced) spent.current = true
+    }, [celebrate, reduced])
 
-    // Intentional read+write of a ref during render — the gate has to resolve
-    // on the very render that fires it. An effect-based flag (setState after
-    // mount) is too late: it would flip before this render's return value is
-    // ever observed, so the celebration could never be read as true.
+    // Reading a ref during render is what this rule exists to flag, and here
+    // it is the point: the gate has to resolve on the very render that fires
+    // it. A state flag would flip after this render's return value had already
+    // been observed, so the celebration could never be read as true.
     /* eslint-disable-next-line react-hooks/refs */
     if (!celebrate || reduced || spent.current) return false
-
-    /* eslint-disable-next-line react-hooks/refs */
-    spent.current = true
 
     return true
 }

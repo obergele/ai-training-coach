@@ -1,4 +1,5 @@
 import { describe, it, expect, vi } from 'vitest'
+import { StrictMode } from 'react'
 import { renderHook } from '@testing-library/react'
 import { useCelebration } from './use-celebration'
 
@@ -38,5 +39,18 @@ describe('useCelebration', () => {
     it('is false under prefers-reduced-motion even with the flag set', () => {
         mockReducedMotion(true)
         expect(renderHook(() => useCelebration(true)).result.current).toBe(false)
+    })
+})
+
+// Next wraps the App Router tree in React.StrictMode whenever reactStrictMode
+// is unset, which it is here, so this is what `next dev` actually runs.
+// StrictMode invokes the render function twice on mount and discards the first
+// call's return value; a gate that spends itself DURING render therefore
+// returns true to nobody and false to React.
+describe('useCelebration under StrictMode', () => {
+    it('fires on mount even though StrictMode invokes the render twice', () => {
+        mockReducedMotion(false)
+        const { result } = renderHook(() => useCelebration(true), { wrapper: StrictMode })
+        expect(result.current).toBe(true)
     })
 })
