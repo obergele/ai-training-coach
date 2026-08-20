@@ -87,6 +87,30 @@ describe('LastWeekPanel', () => {
         expect(screen.getByTestId('hero-right')).not.toHaveAttribute('data-desaturated')
     })
 
+    // Ada (p1) leads 4-1. The viewer is always drawn on the left, so a p1
+    // viewer must see the fill on their own (left) side and a p2 viewer must
+    // see it on their opponent's (right) side — the sign is slot-absolute and
+    // the panel negates it only for a p1 viewer. Asserting on the p1 case
+    // alone can't tell a correct flip from a broken one, since "always left"
+    // would also pass it; the p2 case is what actually exercises the sign.
+    it('mirrors the scoreboard and tug-of-war for a p2 viewer instead of always favouring p1', () => {
+        const p1View = renderPanel()
+
+        expect(screen.getByTestId('hero-left-points')).toHaveTextContent('4')
+        expect(screen.getByTestId('hero-right-points')).toHaveTextContent('1')
+        expect(screen.getByTestId('tug-fill')).toHaveAttribute('data-side', 'left')
+
+        p1View.unmount()
+
+        renderPanel({}, 'p2')
+
+        // Linus (p2, the viewer) is on the left with his real total; Ada, who
+        // is actually leading, is on the right, and the tug fill follows her.
+        expect(screen.getByTestId('hero-left-points')).toHaveTextContent('1')
+        expect(screen.getByTestId('hero-right-points')).toHaveTextContent('4')
+        expect(screen.getByTestId('tug-fill')).toHaveAttribute('data-side', 'right')
+    })
+
     // The tie condition outranks points, so the totals stay unequal on screen
     // while the banner says the week was tied.
     it('shows the real totals under a tie banner', () => {
@@ -96,6 +120,23 @@ describe('LastWeekPanel', () => {
         expect(screen.getByTestId('hero-left-points')).toHaveTextContent('4')
         expect(screen.getByTestId('hero-right-points')).toHaveTextContent('1')
         expect(screen.getByTestId('tug-bar')).toHaveAttribute('data-tie-secured', 'true')
+    })
+
+    // The headline supersession of feature 08: 0-0 is not a contested draw,
+    // it's an unplayed week. resolveOutcome() maps it to 'empty' before the
+    // draw branch is even reached, and neither player did anything to lose.
+    it('renders NO CONTEST with nobody desaturated when the week was never played', () => {
+        renderPanel({
+            outcome: 'empty',
+            p1: makePlayerWeek({ slot: 'p1', displayName: 'Ada', accent: 'cyan' }),
+            p2: makePlayerWeek({ slot: 'p2', displayName: 'Linus', accent: 'lime' }),
+        })
+
+        expect(screen.getByTestId('glory-banner')).toHaveAccessibleName('NO CONTEST')
+        expect(screen.getByTestId('hero-left-points')).toHaveTextContent('0')
+        expect(screen.getByTestId('hero-right-points')).toHaveTextContent('0')
+        expect(screen.getByTestId('hero-left')).not.toHaveAttribute('data-desaturated')
+        expect(screen.getByTestId('hero-right')).not.toHaveAttribute('data-desaturated')
     })
 
     it('freezes the bar and marks the starting centre', () => {
