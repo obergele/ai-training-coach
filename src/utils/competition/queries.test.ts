@@ -6,7 +6,9 @@ vi.mock('@/utils/supabase/server', () => ({
     createClient: vi.fn(async () => ({ rpc })),
 }))
 
-const { loadCurrentWeekScore, loadMyCompetition, loadWeekScore, loadYearGrid } = await import('./queries')
+const { loadCurrentWeekScore, loadMyCompetition, loadWeekScore, loadYearGrid, loadArenaScreen } = await import(
+    './queries'
+)
 
 const memberRows = [
     {
@@ -130,5 +132,80 @@ describe('competition queries', () => {
 
         expect(await loadYearGrid(2026)).toBeNull()
         expect(console.error).toHaveBeenCalled()
+    })
+
+    // Nested (not a sibling describe) so the beforeEach above — which resets
+    // rpc between every test — still applies here too.
+    describe('loadArenaScreen', () => {
+        const weekRows = [{ slot: 'p1', day_index: 0, category: 'RUN', workout_count: 2 }]
+        // YearCountRow is { iso_week, slot, points, run_count, gym_count } — the
+        // year RPC returns `points`, the week RPC returns `workout_count`.
+        const yearRows = [{ iso_week: 24, slot: 'p1', points: 2, run_count: 2, gym_count: 0 }]
+
+        it('resolves the competition context exactly once', async () => {
+            rpc.mockResolvedValueOnce({ data: memberRows, error: null })
+            rpc.mockResolvedValue({ data: [], error: null })
+
+            await loadArenaScreen(new Date('2026-06-10T09:00:00Z'))
+
+            const contextCalls = rpc.mock.calls.filter(([name]) => name === 'get_my_competition')
+            expect(contextCalls).toHaveLength(1)
+            expect(rpc).toHaveBeenCalledTimes(4)
+        })
+
+        it('asks for this week, last week and the current year', async () => {
+            rpc.mockResolvedValueOnce({ data: memberRows, error: null })
+            rpc.mockResolvedValue({ data: [], error: null })
+
+            // 2026-06-10 is a Wednesday in ISO week 24.
+            await loadArenaScreen(new Date('2026-06-10T09:00:00Z'))
+
+            const args = rpc.mock.calls.slice(1)
+            expect(args).toEqual(
+                expect.arrayContaining([
+                    ['get_competition_week', { p_competition_id: 'comp-1', p_iso_year: 2026, p_iso_week: 24 }],
+                    ['get_competition_week', { p_competition_id: 'comp-1', p_iso_year: 2026, p_iso_week: 23 }],
+                    ['get_competition_year', { p_competition_id: 'comp-1', p_iso_year: 2026 }],
+                ]),
+            )
+        })
+
+        it('composes every dataset on the happy path', async () => {
+            rpc.mockResolvedValueOnce({ data: memberRows, error: null })
+            rpc.mockResolvedValueOnce({ data: weekRows, error: null })
+            rpc.mockResolvedValueOnce({ data: weekRows, error: null })
+            rpc.mockResolvedValueOnce({ data: yearRows, error: null })
+
+            const screen = await loadArenaScreen(new Date('2026-06-10T09:00:00Z'))
+
+            expect(screen!.competition).toMatchObject({ competitionId: 'comp-1', me: 'p1' })
+            expect(screen!.thisWeek).not.toBeNull()
+            expect(screen!.lastWeek).not.toBeNull()
+            expect(screen!.yearGrid).not.toBeNull()
+        })
+
+        it('returns null when the caller is in no competition', async () => {
+            rpc.mockResolvedValueOnce({ data: [], error: null })
+
+            expect(await loadArenaScreen(new Date('2026-06-10T09:00:00Z'))).toBeNull()
+        })
+
+        // One failed aggregate must not blank the other two. This is what makes
+        // yearGrid and lastWeek nullable in the frozen props.
+        it('isolates a single failed aggregate', async () => {
+            rpc.mockResolvedValueOnce({ data: memberRows, error: null })
+            rpc.mockImplementation((name: string, args: { p_iso_week?: number }) => {
+                if (name === 'get_competition_year')
+                    return Promise.resolve({ data: null, error: { message: 'boom' } })
+                if (args?.p_iso_week === 23) return Promise.resolve({ data: null, error: { message: 'boom' } })
+                return Promise.resolve({ data: weekRows, error: null })
+            })
+
+            const screen = await loadArenaScreen(new Date('2026-06-10T09:00:00Z'))
+
+            expect(screen!.thisWeek).not.toBeNull()
+            expect(screen!.lastWeek).toBeNull()
+            expect(screen!.yearGrid).toBeNull()
+        })
     })
 })
