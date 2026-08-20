@@ -31,7 +31,11 @@ export type WorkoutBoxProps = {
     desaturated?: boolean
     /** Ghost only. True for today, so a past taunt stays static. */
     pulse?: boolean
-    /** Hook for feature 10's dopamine choreography. Renders no animation here. */
+    /**
+     * Feature 10's dopamine choreography: zoom and fade the box in once, for
+     * the day the workout just landed on. Skipped under prefers-reduced-motion,
+     * which paints the final box immediately.
+     */
     animate?: boolean
     className?: string
 }
@@ -73,6 +77,7 @@ export function WorkoutBox({
             className={cn(
                 workoutBox({ variant: effectiveVariant, desaturated }),
                 isPulsing && 'animate-arena-ghost-pulse motion-reduce:animate-none',
+                animate && 'animate-in zoom-in-75 fade-in duration-500 motion-reduce:animate-none',
                 className,
             )}
         >

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
 import { HeroScoreboard } from './hero-scoreboard'
 
 // Contract under test:
@@ -48,6 +48,16 @@ describe('HeroScoreboard', () => {
         expect(screen.getByRole('img')).toHaveAccessibleName('OTTO 4, RIVAL 3')
     })
 
+    // Last Week renders this same component for a week that ended days ago
+    // (last-week-panel.tsx). An unconditional role="status" made that static
+    // historical board a polite live region too, so a screen reader announced
+    // a score nobody had just scored.
+    it('is not a live region when nothing is animating', () => {
+        renderBoard()
+
+        expect(screen.queryByRole('status')).not.toBeInTheDocument()
+    })
+
     it('renders a nil-nil week', () => {
         renderBoard({ leftPoints: 0, rightPoints: 0 })
 
@@ -74,5 +84,149 @@ describe('HeroScoreboard', () => {
 
         expect(screen.getByTestId('hero-left')).toHaveAttribute('data-desaturated', 'true')
         expect(screen.getByTestId('hero-right')).not.toHaveAttribute('data-desaturated')
+    })
+})
+
+describe('HeroScoreboard dopamine hook', () => {
+    it('renders the final value in the accessible label from the first frame', () => {
+        renderBoard({ leftPoints: 4, animate: true })
+        // The count-up is decoration; a screen reader hears the real score at once.
+        expect(screen.getByRole('status')).toHaveTextContent('4')
+    })
+
+    it('counts up only when animate is set', () => {
+        const { rerender } = renderBoard({ leftPoints: 4 })
+        expect(screen.getByTestId('hero-left-points')).toHaveTextContent('4')
+        rerender(
+            <HeroScoreboard
+                leftPoints={4}
+                rightPoints={3}
+                leftAccent="cyan"
+                rightAccent="lime"
+                leftName="OTTO"
+                rightName="RIVAL"
+                animate
+            />,
+        )
+        expect(screen.getByTestId('hero-left-points')).toHaveAttribute('data-counting', 'true')
+    })
+
+    it('never animates the right (opponent) side', () => {
+        renderBoard({ animate: true })
+        expect(screen.getByTestId('hero-right-points')).not.toHaveAttribute('data-counting')
+    })
+
+    // The class used to be inert: `transition-transform` on a component that
+    // never set a transform, so the count-up was a bare digit swap 80ms in and
+    // the 500ms was never spent. The digit now starts below its resting place
+    // and slides up as the new number lands.
+    it('actually moves the digit it promises to transition', () => {
+        renderBoard({ leftPoints: 4, animate: true })
+
+        const digit = screen.getByTestId('hero-left-points')
+        expect(digit.className).toContain('transition-transform')
+        expect(digit.style.transform).toBe('translateY(0.35em)')
+    })
+
+    it('leaves a static board with no inline transform to animate', () => {
+        renderBoard({ leftPoints: 4 })
+
+        expect(screen.getByTestId('hero-left-points').style.transform).toBe('')
+    })
+})
+
+// Regression guard for the freeze this component shipped with. The rendered
+// digit was a useState copy of `value` that only re-synced inside the `animate`
+// branch, so every non-celebrating render returned early and the digits stayed
+// pinned at their mount value — permanently on the right (opponent) side,
+// which is never passed `animate`. New points reach this component as a PROP
+// change and never as a remount: arena-tabs keeps all three panels mounted and
+// feeds This Week from the realtime hook, so an opponent's workout raised a
+// toast reading "The score is now 3-2" over digits that still said 2-2.
+describe('HeroScoreboard follows its props', () => {
+    it('follows an opponent score change', () => {
+        const { rerender } = render(
+            <HeroScoreboard
+                leftPoints={2}
+                rightPoints={2}
+                leftAccent="cyan"
+                rightAccent="lime"
+                leftName="OTTO"
+                rightName="RIVAL"
+            />,
+        )
+        expect(screen.getByTestId('hero-right-points')).toHaveTextContent('2')
+
+        rerender(
+            <HeroScoreboard
+                leftPoints={2}
+                rightPoints={3}
+                leftAccent="cyan"
+                rightAccent="lime"
+                leftName="OTTO"
+                rightName="RIVAL"
+            />,
+        )
+
+        expect(screen.getByTestId('hero-right-points')).toHaveTextContent('3')
+    })
+
+    it('follows a viewer score change on a mount that never celebrated', () => {
+        const { rerender } = render(
+            <HeroScoreboard
+                leftPoints={2}
+                rightPoints={2}
+                leftAccent="cyan"
+                rightAccent="lime"
+                leftName="OTTO"
+                rightName="RIVAL"
+            />,
+        )
+        expect(screen.getByTestId('hero-left-points')).toHaveTextContent('2')
+
+        rerender(
+            <HeroScoreboard
+                leftPoints={3}
+                rightPoints={2}
+                leftAccent="cyan"
+                rightAccent="lime"
+                leftName="OTTO"
+                rightName="RIVAL"
+            />,
+        )
+
+        expect(screen.getByTestId('hero-left-points')).toHaveTextContent('3')
+    })
+
+    // The celebrating side is the one that holds animation state, so it is the
+    // one most likely to strand a stale value once the count-up is over.
+    it('lands on the real value after a celebration, then follows a later change', async () => {
+        const { rerender } = render(
+            <HeroScoreboard
+                leftPoints={3}
+                rightPoints={2}
+                leftAccent="cyan"
+                rightAccent="lime"
+                leftName="OTTO"
+                rightName="RIVAL"
+                animate
+            />,
+        )
+        expect(screen.getByTestId('hero-left-points')).toHaveTextContent('2')
+        await waitFor(() => expect(screen.getByTestId('hero-left-points')).toHaveTextContent('3'))
+
+        rerender(
+            <HeroScoreboard
+                leftPoints={4}
+                rightPoints={2}
+                leftAccent="cyan"
+                rightAccent="lime"
+                leftName="OTTO"
+                rightName="RIVAL"
+                animate
+            />,
+        )
+
+        expect(screen.getByTestId('hero-left-points')).toHaveTextContent('4')
     })
 })

@@ -3,6 +3,9 @@
 import { createClient } from '@/utils/supabase/server'
 import { revalidatePath } from 'next/cache'
 import { getMyTier } from '@/utils/profile/get-tier'
+import { parseISO, getISOWeek, getISOWeekYear } from 'date-fns'
+import { loadMyCompetition } from '@/utils/competition/queries'
+import { getCompetitionWeek } from '@/utils/competition/week'
 
 type SessionInput = {
     activity_type_id: string
@@ -20,6 +23,60 @@ type WeightLogInput = {
     weight_kg: number
     muscle_mass_kg?: number | null
     body_fat_mass_kg?: number | null
+}
+
+const ARENA_THIS_WEEK = '/arena?tab=this-week'
+
+/**
+ * Where to send the user after a successful log, or undefined to leave the
+ * existing /history behaviour alone.
+ *
+ * A session that did not change This Week opens the Arena WITHOUT the
+ * celebration: nothing on that screen moved, and an animation over an
+ * unchanged screen reads as a bug. Suppressing the redirect entirely instead
+ * would make the destination depend on the form's contents, which nobody could
+ * predict. Two ways a session fails to change it:
+ *
+ * - It is dated outside the current week, which is the week This Week renders.
+ * - Its activity type does not score. `scores_points = false` — "Sick" is the
+ *   documented case — makes buildDayEntries skip the row entirely, so the
+ *   points total does not move. Without this check a Sick day celebrated a
+ *   point that was never scored: the hero counted up from `points - 1` and the
+ *   bar swept in from a position that had never existed.
+ *
+ * `parseISO` and not `new Date(date)`: the bare 'yyyy-MM-dd' form parses as
+ * UTC midnight, which is the previous day in any negative-offset zone.
+ *
+ * Every failure to answer degrades to "no celebration", deliberately.
+ * `loadMyCompetition` returns null for a real query error as well as for a
+ * non-competing user, and the scores_points lookup below treats an error or a
+ * missing row the same way, so a blip sends a competitor to /history or to a
+ * quiet Arena rather than showing them a celebration that might be a lie. The
+ * alternative — surfacing the error — would fail a log that actually
+ * succeeded.
+ */
+async function arenaRedirectFor(
+    supabase: Awaited<ReturnType<typeof createClient>>,
+    activityTypeId: string,
+    date: string,
+): Promise<string | undefined> {
+    const competition = await loadMyCompetition()
+    if (!competition) return undefined
+
+    const current = getCompetitionWeek(new Date(), competition.timezone)
+    const logged = parseISO(date)
+    const isCurrentWeek =
+        getISOWeekYear(logged) === current.isoYear && getISOWeek(logged) === current.isoWeek
+
+    if (!isCurrentWeek) return ARENA_THIS_WEEK
+
+    const { data } = await supabase
+        .from('activity_types')
+        .select('scores_points')
+        .eq('id', activityTypeId)
+        .maybeSingle()
+
+    return data?.scores_points ? `${ARENA_THIS_WEEK}&celebrate=1` : ARENA_THIS_WEEK
 }
 
 export async function addSession(data: SessionInput) {
@@ -43,7 +100,12 @@ export async function addSession(data: SessionInput) {
 
     revalidatePath('/history')
     revalidatePath('/stats')
-    return { success: true }
+    revalidatePath('/arena')
+
+    return {
+        success: true,
+        redirectTo: await arenaRedirectFor(supabase, data.activity_type_id, data.date),
+    }
 }
 
 export async function addWeightLog(data: WeightLogInput) {
