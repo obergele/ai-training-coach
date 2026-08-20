@@ -1,4 +1,4 @@
-import { addWeeks, endOfISOWeek, format, getISOWeek, getISOWeekYear, setISOWeek, startOfISOWeek } from 'date-fns'
+import { addWeeks, endOfISOWeek, format, getISOWeek, getISOWeekYear, setISOWeek, startOfISOWeek, subDays } from 'date-fns'
 import { fromZonedTime, toZonedTime } from 'date-fns-tz'
 
 /**
@@ -47,4 +47,26 @@ export function getWeekReset(
         minutes: Math.floor(totalMs / 60_000) % 60,
         totalMs,
     }
+}
+
+/**
+ * The ISO week before the given one, in the competition's timezone.
+ *
+ * Derived from the week's own start date rather than by subtracting 1 from the
+ * week number: ISO years have 52 or 53 weeks, so week 1 is preceded by week 52
+ * in some years and week 53 in others. Reusing getWeekStartFor() keeps that
+ * knowledge in the one function already tested for it.
+ */
+export function getPreviousIsoWeek(
+    isoYear: number,
+    isoWeek: number,
+    timezone: string,
+): { isoYear: number; isoWeek: number } {
+    const [year, month, day] = getWeekStartFor(isoYear, isoWeek, timezone).split('-').map(Number)
+
+    // Local noon, not local midnight: a zone whose DST transition skips
+    // midnight would otherwise put this on the previous day.
+    const previousStart = subDays(new Date(year, month - 1, day, 12), 7)
+
+    return { isoYear: getISOWeekYear(previousStart), isoWeek: getISOWeek(previousStart) }
 }

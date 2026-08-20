@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { getCompetitionWeek, getWeekStartFor, getWeekReset } from './week'
+import { getCompetitionWeek, getWeekStartFor, getWeekReset, getPreviousIsoWeek } from './week'
 
 const TZ = 'Europe/Helsinki'
 
@@ -75,5 +75,29 @@ describe('getWeekReset', () => {
 
         expect(reset.totalMs).toBe(58 * 60 * 60 * 1000)
         expect(reset).toMatchObject({ days: 2, hours: 10 })
+    })
+})
+
+describe('getPreviousIsoWeek', () => {
+    const TZ = 'Europe/Helsinki'
+
+    it('steps back one week inside a year', () => {
+        expect(getPreviousIsoWeek(2026, 24, TZ)).toEqual({ isoYear: 2026, isoWeek: 23 })
+    })
+
+    // 2026-01-01 is a Thursday, which makes ISO year 2026 a 53-week year.
+    // Week 1 of 2027 is therefore preceded by week 53 of 2026, not week 52.
+    // This is the case a naive `isoWeek - 1 || 52` gets wrong.
+    it('crosses into a 53-week year', () => {
+        expect(getPreviousIsoWeek(2027, 1, TZ)).toEqual({ isoYear: 2026, isoWeek: 53 })
+    })
+
+    it('crosses into a 52-week year', () => {
+        expect(getPreviousIsoWeek(2026, 1, TZ)).toEqual({ isoYear: 2025, isoWeek: 52 })
+    })
+
+    it('gives the same answer in a far-away zone', () => {
+        expect(getPreviousIsoWeek(2027, 1, 'Pacific/Auckland')).toEqual({ isoYear: 2026, isoWeek: 53 })
+        expect(getPreviousIsoWeek(2027, 1, 'America/Anchorage')).toEqual({ isoYear: 2026, isoWeek: 53 })
     })
 })
