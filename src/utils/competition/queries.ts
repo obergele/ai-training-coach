@@ -8,7 +8,7 @@ import {
     type YearCountRow,
 } from './compose'
 import type { CompetitionContext, WeekScore, YearGrid } from './types'
-import { getCompetitionWeek } from './week'
+import { getCompetitionWeek, getPreviousIsoWeek } from './week'
 
 /** What `createClient()` resolves to — one client, reused for both RPC calls a loader makes. */
 type SupabaseServerClient = Awaited<ReturnType<typeof createClient>>
@@ -108,15 +108,15 @@ export async function loadCurrentWeekScore(): Promise<WeekScore | null> {
     return weekScoreFor(supabase, loaded.members, loaded.context, isoYear, isoWeek, now)
 }
 
-export async function loadYearGrid(isoYear: number): Promise<YearGrid | null> {
-    const supabase = await createClient()
-    const now = new Date()
-
-    const loaded = await loadContext(supabase)
-    if (!loaded) return null
-
+async function yearGridFor(
+    supabase: SupabaseServerClient,
+    members: MemberRow[],
+    context: CompetitionContext,
+    isoYear: number,
+    now: Date,
+): Promise<YearGrid | null> {
     const { data, error } = await supabase.rpc('get_competition_year', {
-        p_competition_id: loaded.context.competitionId,
+        p_competition_id: context.competitionId,
         p_iso_year: isoYear,
     })
 
@@ -125,5 +125,53 @@ export async function loadYearGrid(isoYear: number): Promise<YearGrid | null> {
         return null
     }
 
-    return buildYearGrid(loaded.members, (data ?? []) as YearCountRow[], isoYear, now)
+    return buildYearGrid(members, (data ?? []) as YearCountRow[], isoYear, now)
+}
+
+export async function loadYearGrid(isoYear: number): Promise<YearGrid | null> {
+    const supabase = await createClient()
+    const now = new Date()
+
+    const loaded = await loadContext(supabase)
+    if (!loaded) return null
+
+    return yearGridFor(supabase, loaded.members, loaded.context, isoYear, now)
+}
+
+/**
+ * Everything the /arena route needs, on one client, resolving the competition
+ * context once.
+ *
+ * The four loaders above each resolve their own context, which is right when a
+ * caller wants one dataset and wrong when it wants three: calling them
+ * separately costs seven round trips and four clients for one page render.
+ *
+ * `null` means the caller is in no competition — a normal state with a designed
+ * empty screen. A `null` *field* means that one RPC failed, which must not take
+ * the other two down with it.
+ */
+export type ArenaScreenData = {
+    competition: CompetitionContext
+    thisWeek: WeekScore | null
+    lastWeek: WeekScore | null
+    yearGrid: YearGrid | null
+}
+
+export async function loadArenaScreen(now: Date): Promise<ArenaScreenData | null> {
+    const supabase = await createClient()
+
+    const loaded = await loadContext(supabase)
+    if (!loaded) return null
+
+    const { members, context } = loaded
+    const current = getCompetitionWeek(now, context.timezone)
+    const previous = getPreviousIsoWeek(current.isoYear, current.isoWeek, context.timezone)
+
+    const [thisWeek, lastWeek, yearGrid] = await Promise.all([
+        weekScoreFor(supabase, members, context, current.isoYear, current.isoWeek, now),
+        weekScoreFor(supabase, members, context, previous.isoYear, previous.isoWeek, now),
+        yearGridFor(supabase, members, context, current.isoYear, now),
+    ])
+
+    return { competition: context, thisWeek, lastWeek, yearGrid }
 }
