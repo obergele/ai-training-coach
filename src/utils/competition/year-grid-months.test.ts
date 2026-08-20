@@ -1,22 +1,12 @@
 import { describe, it, expect } from 'vitest'
 import { makeYearGrid, makeYearWeek } from '@/test/arena-fixtures'
-import { groupWeeksByMonth, weeksInIsoYear } from './year-grid-months'
+import { groupWeeksByMonth } from './year-grid-months'
 
 const TZ = 'Europe/Helsinki'
 
 function allBoxes(rows: ReturnType<typeof groupWeeksByMonth>) {
     return rows.flatMap((row) => row.weeks)
 }
-
-describe('weeksInIsoYear', () => {
-    it('counts 53 weeks in a long ISO year', () => {
-        expect(weeksInIsoYear(2026)).toBe(53)
-    })
-
-    it('counts 52 weeks in a normal ISO year', () => {
-        expect(weeksInIsoYear(2025)).toBe(52)
-    })
-})
 
 describe('groupWeeksByMonth', () => {
     it('always returns twelve labelled rows', () => {

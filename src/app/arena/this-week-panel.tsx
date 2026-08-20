@@ -48,11 +48,10 @@ export function ThisWeekPanel({
     // value (the client's wall-clock day) that can disagree with the server
     // across a midnight boundary, which is exactly the hydration-mismatch
     // case this rule exists to flag elsewhere — here it is the point.
-    /* eslint-disable react-hooks/set-state-in-effect */
     useEffect(() => {
+        /* eslint-disable-next-line react-hooks/set-state-in-effect */
         setTodayIndex(todayIndexIn(thisWeek.timezone, new Date()))
     }, [thisWeek.timezone])
-    /* eslint-enable react-hooks/set-state-in-effect */
 
     const opponentSlot = competition.me === 'p1' ? 'p2' : 'p1'
     const left = thisWeek[competition.me]

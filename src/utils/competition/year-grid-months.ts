@@ -1,6 +1,6 @@
-import { getISOWeeksInYear, parseISO } from 'date-fns'
+import { parseISO } from 'date-fns'
 import type { YearGrid, YearWeek } from './types'
-import { getWeekStartFor } from './week'
+import { getWeekStartFor, weeksInIsoYear } from './week'
 
 /**
  * Turns a YearGrid into the twelve month rows spec §4.C asks for. Pure: no
@@ -33,12 +33,6 @@ export const MONTH_LABELS = [
     'JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN',
     'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC',
 ] as const
-
-export function weeksInIsoYear(isoYear: number): number {
-    // Any mid-year date resolves the ISO year unambiguously — the same trick
-    // buildYearGrid() uses for the same reason.
-    return getISOWeeksInYear(new Date(Date.UTC(isoYear, 5, 1)))
-}
 
 export function groupWeeksByMonth(grid: YearGrid | null, timezone: string): MonthRow[] {
     const rows: MonthRow[] = MONTH_LABELS.map((label, month) => ({ month, label, weeks: [] }))

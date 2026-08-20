@@ -57,6 +57,24 @@ describe('LastWeekPanel', () => {
         expect(screen.queryByTestId('daily-showdown')).not.toBeInTheDocument()
     })
 
+    /**
+     * The regression guard for db0b2ee. started_on is Wednesday 2026-06-03 and
+     * the week began Monday 2026-06-01 — before the competition, but it ended
+     * after it started, so the loader counted it and handed it over.
+     *
+     * The panel must render it rather than re-deciding. It used to apply a
+     * stricter containment test here and show NO PREVIOUS WEEK for a week the
+     * All-Time grid displayed as won. Re-introduce that check and this test
+     * fails; without it, nothing does.
+     */
+    it('renders a week that began before a mid-week start date', () => {
+        renderPanel({ weekStart: '2026-06-01' }, 'p1', { startedOn: '2026-06-03' })
+
+        expect(screen.getByTestId('glory-banner')).toHaveAccessibleName('ADA WINS WEEK 24')
+        expect(screen.getByTestId('last-week-panel')).not.toHaveTextContent('NO PREVIOUS WEEK')
+        expect(screen.getByTestId('daily-showdown')).toBeInTheDocument()
+    })
+
     it('declares the winner in the countdown slot', () => {
         renderPanel()
 

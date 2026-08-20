@@ -22,7 +22,9 @@ export function bannerText(
     switch (outcome) {
         case 'p1':
         case 'p2':
-            return `${winnerName ?? 'WINNER'} WINS WEEK ${isoWeek}`.toUpperCase()
+            // Truthiness, not `??`: an empty display name is as unusable as a
+            // missing one, and `??` would let it through as a blank line.
+            return `${winnerName || 'WINNER'} WINS WEEK ${isoWeek}`.toUpperCase()
         case 'draw':
             return 'DRAW'
         case 'tie-condition':
@@ -41,7 +43,9 @@ export function bannerText(
 
 export function GloryBanner({ outcome, isoWeek, winnerName }: GloryBannerProps) {
     const text = bannerText(outcome, isoWeek, winnerName)
-    const hasWinner = (outcome === 'p1' || outcome === 'p2') && winnerName !== null
+    // Same test bannerText applies, so the two cannot disagree and render a
+    // visible-but-blank name line.
+    const hasWinner = (outcome === 'p1' || outcome === 'p2') && Boolean(winnerName)
 
     return (
         <h2 data-testid="glory-banner" aria-label={text} className="text-center">

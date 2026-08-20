@@ -151,6 +151,15 @@ once per **minute**; below it, once per second, so the final hour reads
 `RESETS IN 0D 0H 42M` and moves. At or past zero it shows `RESETS IN 0D 0H` and stops.
 It never refetches — the next navigation picks up the new week.
 
+The sub-hour second-level cadence is intentional even though the display has only
+minute resolution, and it buys two concrete things. A 60-second timer started at an
+arbitrary offset shows a minutes value that can be up to 59 seconds stale, which matters
+most in the final hour when someone is actually watching the number. And the reset instant
+is detected by noticing that the remaining time has *grown* — `getWeekReset()` rolls to the
+next week rather than returning zero — so a 1 Hz tick freezes the readout within a second
+of the boundary instead of up to a minute late. The cost is at most 3600 extra wakeups in
+the last hour of a week, and only while the Arena is open.
+
 All arithmetic goes through feature 03's `getWeekReset(now, timezone)`, which is already
 DST-tested. This component does no date maths of its own.
 
@@ -232,6 +241,14 @@ draw does not exist anywhere in this system, on any screen.
 - `loser` is derived from the outcome alone: `p1` → the side holding p2, `p2` → the side
   holding p1, everything else → `null`. Draw, tie and no-contest desaturate nobody.
 - Nothing on this screen animates. No timers, no ticking state, no pulse.
+- **`WorkoutBox`'s `locked` variant is deliberately unused in this wave.** Feature 05 ships
+  it, and its own test frames it as "for a settled week" — which is exactly this screen. It
+  is left unused anyway: `DailyShowdownProps` is frozen in the seed and has no discriminator
+  to select it, and adding one would mean a Track B edit to a seed-owned file, which is the
+  ambiguity the seed strategy exists to prevent. An un-trained day therefore renders `empty`
+  on both week screens, identical in both. If the settled screen should dim its empty days,
+  that is a follow-up that adds the prop deliberately, not something a track invents
+  mid-wave.
 
 Because desaturation is a colour-only signal, the banner states the outcome in words —
 it is the panel's accessible heading, and it is the only thing a screen-reader user needs

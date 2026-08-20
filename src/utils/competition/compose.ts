@@ -1,4 +1,4 @@
-import { getISOWeek, getISOWeekYear, getISOWeeksInYear, parseISO } from 'date-fns'
+import { getISOWeek, getISOWeekYear, parseISO } from 'date-fns'
 import { displayNameOrFallback } from '@/utils/profile/profile'
 import {
     countCategory,
@@ -19,7 +19,7 @@ import type {
     YearGrid,
     YearWeek,
 } from './types'
-import { getCompetitionWeek, getWeekStartFor } from './week'
+import { getCompetitionWeek, getWeekStartFor, weeksInIsoYear } from './week'
 
 /**
  * Pure composition of the arena-04 RPC payloads. Nothing here does I/O and
@@ -176,8 +176,7 @@ export function buildYearGrid(
     const lastWeek =
         isoYear === current.isoYear
             ? current.isoWeek
-            // Any mid-year date resolves the ISO year unambiguously.
-            : getISOWeeksInYear(new Date(Date.UTC(isoYear, 5, 1)))
+            : weeksInIsoYear(isoYear)
 
     const bySlotAndWeek = new Map<string, YearCountRow>()
     for (const row of counts) bySlotAndWeek.set(`${row.iso_week}:${row.slot}`, row)
