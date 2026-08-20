@@ -47,22 +47,34 @@ async function loadMembers(supabase: SupabaseServerClient): Promise<MemberRow[] 
     return (data ?? []) as MemberRow[]
 }
 
-async function loadContext(
-    supabase: SupabaseServerClient,
-): Promise<{ members: MemberRow[]; context: CompetitionContext } | null> {
+/**
+ * `loadMembers` returns `null` only when the RPC itself errored — an
+ * outage, not a state of the caller's account. `toContext` returning `null`
+ * is the opposite: the RPC succeeded and the caller genuinely has no
+ * competition. Collapsing those into one `null` is exactly what let a
+ * transient outage render as "you are not part of a competition" (F2), so
+ * this stays a three-way result rather than a nullable one.
+ */
+type ContextResult =
+    | { status: 'ok'; members: MemberRow[]; context: CompetitionContext }
+    | { status: 'no-competition' }
+    | { status: 'error' }
+
+async function loadContext(supabase: SupabaseServerClient): Promise<ContextResult> {
     const members = await loadMembers(supabase)
-    if (!members) return null
+    if (!members) return { status: 'error' }
 
     const context = toContext(members)
-    if (!context) return null
+    if (!context) return { status: 'no-competition' }
 
-    return { members, context }
+    return { status: 'ok', members, context }
 }
 
 export async function loadMyCompetition(): Promise<CompetitionContext | null> {
     const supabase = await createClient()
+    const loaded = await loadContext(supabase)
 
-    return (await loadContext(supabase))?.context ?? null
+    return loaded.status === 'ok' ? loaded.context : null
 }
 
 async function weekScoreFor(
@@ -92,7 +104,7 @@ export async function loadWeekScore(isoYear: number, isoWeek: number): Promise<W
     const now = new Date()
 
     const loaded = await loadContext(supabase)
-    if (!loaded) return null
+    if (loaded.status !== 'ok') return null
 
     return weekScoreFor(supabase, loaded.members, loaded.context, isoYear, isoWeek, now)
 }
@@ -102,7 +114,7 @@ export async function loadCurrentWeekScore(): Promise<WeekScore | null> {
     const now = new Date()
 
     const loaded = await loadContext(supabase)
-    if (!loaded) return null
+    if (loaded.status !== 'ok') return null
 
     const { isoYear, isoWeek } = getCompetitionWeek(now, loaded.context.timezone)
 
@@ -134,7 +146,7 @@ export async function loadYearGrid(isoYear: number): Promise<YearGrid | null> {
     const now = new Date()
 
     const loaded = await loadContext(supabase)
-    if (!loaded) return null
+    if (loaded.status !== 'ok') return null
 
     return yearGridFor(supabase, loaded.members, loaded.context, isoYear, now)
 }
@@ -147,9 +159,8 @@ export async function loadYearGrid(isoYear: number): Promise<YearGrid | null> {
  * caller wants one dataset and wrong when it wants three: calling them
  * separately costs seven round trips and four clients for one page render.
  *
- * `null` means the caller is in no competition — a normal state with a designed
- * empty screen. A `null` *field* means that one RPC failed, which must not take
- * the other two down with it.
+ * A `null` *field* means that one aggregate RPC failed, which must not take
+ * the other two down with it — the screen still opens.
  */
 export type ArenaScreenData = {
     competition: CompetitionContext
@@ -158,11 +169,24 @@ export type ArenaScreenData = {
     yearGrid: YearGrid | null
 }
 
-export async function loadArenaScreen(now: Date): Promise<ArenaScreenData | null> {
+/**
+ * Three outcomes, not two: `'no-competition'` is a normal state — the caller
+ * genuinely has no rivalry, and `page.tsx` renders the designed empty card
+ * with no tab control. `'error'` is a failure — the context RPC itself broke,
+ * which used to collapse into the same `null` as `'no-competition'` and told
+ * a real competitor they were not in a competition during an outage (F2).
+ * `page.tsx` renders `ArenaErrorState` for `'error'`, never for the empty case.
+ */
+export type ArenaScreenResult =
+    | { status: 'ok'; data: ArenaScreenData }
+    | { status: 'no-competition' }
+    | { status: 'error' }
+
+export async function loadArenaScreen(now: Date): Promise<ArenaScreenResult> {
     const supabase = await createClient()
 
     const loaded = await loadContext(supabase)
-    if (!loaded) return null
+    if (loaded.status !== 'ok') return loaded
 
     const { members, context } = loaded
     const current = getCompetitionWeek(now, context.timezone)
@@ -185,5 +209,5 @@ export async function loadArenaScreen(now: Date): Promise<ArenaScreenData | null
         yearGridFor(supabase, members, context, current.isoYear, now),
     ])
 
-    return { competition: context, thisWeek, lastWeek, yearGrid }
+    return { status: 'ok', data: { competition: context, thisWeek, lastWeek, yearGrid } }
 }

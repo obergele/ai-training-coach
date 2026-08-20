@@ -178,16 +178,30 @@ describe('competition queries', () => {
 
             const screen = await loadArenaScreen(new Date('2026-06-10T09:00:00Z'))
 
-            expect(screen!.competition).toMatchObject({ competitionId: 'comp-1', me: 'p1' })
-            expect(screen!.thisWeek).not.toBeNull()
-            expect(screen!.lastWeek).not.toBeNull()
-            expect(screen!.yearGrid).not.toBeNull()
+            expect(screen.status).toBe('ok')
+            if (screen.status !== 'ok') throw new Error('expected an ok result')
+
+            expect(screen.data.competition).toMatchObject({ competitionId: 'comp-1', me: 'p1' })
+            expect(screen.data.thisWeek).not.toBeNull()
+            expect(screen.data.lastWeek).not.toBeNull()
+            expect(screen.data.yearGrid).not.toBeNull()
         })
 
-        it('returns null when the caller is in no competition', async () => {
+        // Distinct from F2's error status below: an empty roster is a normal
+        // state with a designed empty screen, not a failure.
+        it('reports a no-competition status when the caller is in no competition', async () => {
             rpc.mockResolvedValueOnce({ data: [], error: null })
 
-            expect(await loadArenaScreen(new Date('2026-06-10T09:00:00Z'))).toBeNull()
+            expect(await loadArenaScreen(new Date('2026-06-10T09:00:00Z'))).toEqual({ status: 'no-competition' })
+        })
+
+        // F2: a failed context RPC must not be reported the same way as a
+        // genuine "no competition" — the first is an outage, the second is
+        // normal, and page.tsx renders a different card for each.
+        it('reports an error status, distinct from no-competition, when the context RPC fails', async () => {
+            rpc.mockResolvedValueOnce({ data: null, error: { message: 'boom' } })
+
+            expect(await loadArenaScreen(new Date('2026-06-10T09:00:00Z'))).toEqual({ status: 'error' })
         })
 
         // The competition started on the Monday of the current ISO week
@@ -201,8 +215,9 @@ describe('competition queries', () => {
 
             const screen = await loadArenaScreen(new Date('2026-06-10T09:00:00Z'))
 
-            expect(screen!.lastWeek).toBeNull()
-            expect(screen!.thisWeek).not.toBeNull()
+            if (screen.status !== 'ok') throw new Error('expected an ok result')
+            expect(screen.data.lastWeek).toBeNull()
+            expect(screen.data.thisWeek).not.toBeNull()
 
             const weekCalls = rpc.mock.calls.filter(([name]) => name === 'get_competition_week')
             expect(weekCalls).toEqual([
@@ -225,9 +240,10 @@ describe('competition queries', () => {
 
             const screen = await loadArenaScreen(new Date('2026-06-10T09:00:00Z'))
 
-            expect(screen!.thisWeek).not.toBeNull()
-            expect(screen!.lastWeek).toBeNull()
-            expect(screen!.yearGrid).toBeNull()
+            if (screen.status !== 'ok') throw new Error('expected an ok result')
+            expect(screen.data.thisWeek).not.toBeNull()
+            expect(screen.data.lastWeek).toBeNull()
+            expect(screen.data.yearGrid).toBeNull()
         })
     })
 })

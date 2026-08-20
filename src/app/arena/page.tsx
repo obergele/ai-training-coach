@@ -30,7 +30,19 @@ export default async function ArenaPage({
 
     const [screen, { tab }] = await Promise.all([loadArenaScreen(new Date()), searchParams])
 
-    if (!screen) {
+    // 'no-competition' is a normal state — a designed empty screen with no
+    // tab control. 'error' is a failure — the context RPC itself broke, which
+    // must render the error card, not tell a real competitor they are not in
+    // a competition (F2).
+    if (screen.status === 'error') {
+        return (
+            <ArenaLayout>
+                <ArenaErrorState />
+            </ArenaLayout>
+        )
+    }
+
+    if (screen.status === 'no-competition') {
         return (
             <ArenaLayout>
                 <ArenaEmptyState />
@@ -38,7 +50,7 @@ export default async function ArenaPage({
         )
     }
 
-    if (!screen.thisWeek) {
+    if (!screen.data.thisWeek) {
         return (
             <ArenaLayout>
                 <ArenaErrorState />
@@ -50,10 +62,10 @@ export default async function ArenaPage({
         <ArenaLayout>
             <ArenaTabs
                 initialTab={parseArenaTab(tab)}
-                competition={screen.competition}
-                thisWeek={screen.thisWeek}
-                lastWeek={screen.lastWeek}
-                yearGrid={screen.yearGrid}
+                competition={screen.data.competition}
+                thisWeek={screen.data.thisWeek}
+                lastWeek={screen.data.lastWeek}
+                yearGrid={screen.data.yearGrid}
             />
         </ArenaLayout>
     )

@@ -42,7 +42,7 @@ const thisWeek = { isoYear: 2026, isoWeek: 24 } as WeekScore
 const yearGrid = { isoYear: 2026, weeks: [] } as unknown as YearGrid
 
 function screenData(overrides: Record<string, unknown> = {}) {
-    return { competition, thisWeek, lastWeek: null, yearGrid, ...overrides }
+    return { status: 'ok', data: { competition, thisWeek, lastWeek: null, yearGrid, ...overrides } }
 }
 
 beforeEach(() => {
@@ -80,7 +80,7 @@ describe('ArenaPage', () => {
     })
 
     it('shows an empty state and no tab control when there is no competition', async () => {
-        loadArenaScreen.mockResolvedValue(null)
+        loadArenaScreen.mockResolvedValue({ status: 'no-competition' })
 
         render(await ArenaPage({ searchParams: Promise.resolve({}) }))
 
@@ -94,6 +94,19 @@ describe('ArenaPage', () => {
         render(await ArenaPage({ searchParams: Promise.resolve({}) }))
 
         expect(screen.getByTestId('arena-error-state')).toBeInTheDocument()
+        expect(screen.queryByTestId('arena-tabs')).not.toBeInTheDocument()
+    })
+
+    // F2: a failed context RPC must render the error card, not the empty
+    // card — the previous behaviour told a real competitor they were not in
+    // a competition during an outage.
+    it('shows an error state, not the empty state, when the context RPC fails', async () => {
+        loadArenaScreen.mockResolvedValue({ status: 'error' })
+
+        render(await ArenaPage({ searchParams: Promise.resolve({}) }))
+
+        expect(screen.getByTestId('arena-error-state')).toBeInTheDocument()
+        expect(screen.queryByTestId('arena-empty-state')).not.toBeInTheDocument()
         expect(screen.queryByTestId('arena-tabs')).not.toBeInTheDocument()
     })
 
