@@ -32,10 +32,15 @@ export function todayIndexIn(timezone: string, now: Date): DayIndex {
 export function ThisWeekPanel({
     competition,
     thisWeek,
+    celebrate = false,
 }: {
     competition: CompetitionContext
     thisWeek: WeekScore
+    /** Wave 5 Track A drives the choreography off this. Unused here. */
+    celebrate?: boolean
 }) {
+    void celebrate
+
     /**
      * Read after mount, not during render. The server and the client can
      * disagree about the day across a midnight boundary, and that disagreement

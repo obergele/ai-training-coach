@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import type { CompetitionContext, WeekScore, YearGrid } from '@/utils/competition/types'
+import { parseCelebrate } from './page'
 
 const getUser = vi.fn()
 const loadArenaScreen = vi.fn()
@@ -117,5 +118,26 @@ describe('ArenaPage', () => {
         render(await ArenaPage({ searchParams: Promise.resolve({}) }))
 
         expect(screen.getByTestId('arena-tabs')).toBeInTheDocument()
+    })
+})
+
+describe('parseCelebrate', () => {
+    it('is true only for the exact string "1"', () => {
+        expect(parseCelebrate('1')).toBe(true)
+    })
+
+    it('is false when absent', () => {
+        expect(parseCelebrate(undefined)).toBe(false)
+    })
+
+    it('is false for any other value', () => {
+        expect(parseCelebrate('true')).toBe(false)
+        expect(parseCelebrate('0')).toBe(false)
+        expect(parseCelebrate('<script>')).toBe(false)
+    })
+
+    it('reads the first entry of a repeated parameter', () => {
+        expect(parseCelebrate(['1', '0'])).toBe(true)
+        expect(parseCelebrate(['0', '1'])).toBe(false)
     })
 })

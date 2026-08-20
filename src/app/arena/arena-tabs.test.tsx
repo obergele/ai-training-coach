@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { makeCompetition, makeWeekScore, makeYearGrid } from '@/test/arena-fixtures'
 import { ArenaTabs, URL_SYNC_DEBOUNCE_MS } from './arena-tabs'
@@ -8,16 +8,22 @@ const competition = makeCompetition()
 const week = makeWeekScore()
 const grid = makeYearGrid()
 
+/**
+ * Every prop `ArenaTabs` takes except `initialTab`, which each test picks
+ * explicitly. Spread it and override just the field a test cares about,
+ * rather than repeating the full prop list per call site.
+ */
+const baseProps = {
+    initialTab: 'this-week' as const,
+    competition,
+    thisWeek: week,
+    lastWeek: week,
+    yearGrid: grid,
+    celebrate: false,
+}
+
 function renderTabs(initialTab: 'last-week' | 'this-week' | 'all-time' = 'this-week') {
-    return render(
-        <ArenaTabs
-            initialTab={initialTab}
-            competition={competition}
-            thisWeek={week}
-            lastWeek={week}
-            yearGrid={grid}
-        />,
-    )
+    return render(<ArenaTabs {...baseProps} initialTab={initialTab} />)
 }
 
 function swipe(dx: number, dy = 0) {
@@ -225,5 +231,32 @@ describe('ArenaTabs', () => {
 
         expect(pushState).not.toHaveBeenCalled()
         expect(replaceState).toHaveBeenCalled()
+    })
+
+    // The suite's beforeEach mocks replaceState to a no-op so the other tests
+    // can assert on calls without touching real navigation. These two need the
+    // opposite: the actual URL, produced by the actual write, is the thing
+    // under test -- so each restores the real implementation first.
+    it('strips celebrate from the URL on the first sync, so a refresh cannot replay it', async () => {
+        replaceState.mockRestore()
+        window.history.replaceState(null, '', '/arena?tab=this-week&celebrate=1')
+
+        render(<ArenaTabs {...baseProps} celebrate />)
+
+        await waitFor(() => {
+            expect(window.location.search).not.toContain('celebrate')
+        })
+        expect(window.location.search).toContain('tab=this-week')
+    })
+
+    it('still preserves unknown parameters, so a feature 12 deep link survives', async () => {
+        replaceState.mockRestore()
+        window.history.replaceState(null, '', '/arena?tab=this-week&utm_source=push')
+
+        render(<ArenaTabs {...baseProps} />)
+
+        await waitFor(() => {
+            expect(window.location.search).toContain('utm_source=push')
+        })
     })
 })
