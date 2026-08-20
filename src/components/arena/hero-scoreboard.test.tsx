@@ -45,7 +45,7 @@ describe('HeroScoreboard', () => {
     it('reads the score out for screen readers', () => {
         renderBoard()
 
-        expect(screen.getByRole('img')).toHaveAccessibleName('OTTO 4, RIVAL 3')
+        expect(screen.getByRole('status')).toHaveAccessibleName('OTTO 4, RIVAL 3')
     })
 
     it('renders a nil-nil week', () => {
@@ -74,5 +74,35 @@ describe('HeroScoreboard', () => {
 
         expect(screen.getByTestId('hero-left')).toHaveAttribute('data-desaturated', 'true')
         expect(screen.getByTestId('hero-right')).not.toHaveAttribute('data-desaturated')
+    })
+})
+
+describe('HeroScoreboard dopamine hook', () => {
+    it('renders the final value in the accessible label from the first frame', () => {
+        renderBoard({ leftPoints: 4, animate: true })
+        // The count-up is decoration; a screen reader hears the real score at once.
+        expect(screen.getByRole('status')).toHaveTextContent('4')
+    })
+
+    it('counts up only when animate is set', () => {
+        const { rerender } = renderBoard({ leftPoints: 4 })
+        expect(screen.getByTestId('hero-left-points')).toHaveTextContent('4')
+        rerender(
+            <HeroScoreboard
+                leftPoints={4}
+                rightPoints={3}
+                leftAccent="cyan"
+                rightAccent="lime"
+                leftName="OTTO"
+                rightName="RIVAL"
+                animate
+            />,
+        )
+        expect(screen.getByTestId('hero-left-points')).toHaveAttribute('data-counting', 'true')
+    })
+
+    it('never animates the right (opponent) side', () => {
+        renderBoard({ animate: true })
+        expect(screen.getByTestId('hero-right-points')).not.toHaveAttribute('data-counting')
     })
 })

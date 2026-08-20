@@ -73,6 +73,7 @@ export function WorkoutBox({
             className={cn(
                 workoutBox({ variant: effectiveVariant, desaturated }),
                 isPulsing && 'animate-arena-ghost-pulse motion-reduce:animate-none',
+                animate && 'animate-in zoom-in-75 fade-in duration-500 motion-reduce:animate-none',
                 className,
             )}
         >

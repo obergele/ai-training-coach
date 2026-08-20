@@ -1,10 +1,21 @@
-import { describe, it, expect } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { describe, it, expect, vi } from 'vitest'
+import { render, screen, waitFor } from '@testing-library/react'
 import { TugOfWarBar } from './tug-of-war-bar'
 
 // Contract under test:
 // `position` is VIEWER-RELATIVE: -1 means the left player (always the viewer)
 // dominates, +1 the right player, 0 even. The fill grows outward from centre.
+
+const base = { leftAccent: 'cyan' as const, rightAccent: 'lime' as const }
+
+function mockReducedMotion(reduced: boolean) {
+    window.matchMedia = vi.fn().mockImplementation((query: string) => ({
+        matches: reduced && query.includes('reduce'),
+        media: query,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+    })) as never
+}
 
 describe('TugOfWarBar fill', () => {
     it('renders no fill when the score is even', () => {
@@ -93,5 +104,38 @@ describe('TugOfWarBar desaturation', () => {
         render(<TugOfWarBar position={0.4} leftAccent="cyan" rightAccent="lime" desaturated />)
 
         expect(screen.getByTestId('tug-bar')).toHaveAttribute('data-desaturated', 'true')
+    })
+})
+
+describe('TugOfWarBar dopamine hook', () => {
+    it('starts at the pre-log position, then settles on the real one', async () => {
+        mockReducedMotion(false)
+        const first = render(<TugOfWarBar {...base} position={0.4} animateFrom={0.2} />)
+        const fill = screen.getByTestId('tug-fill')
+        const initial = fill.style.width
+        await waitFor(() => expect(fill.style.width).not.toBe(initial))
+        // Unmount before the comparison render: RTL's default queries search
+        // the whole document.body, so two live renders would make 'tug-fill'
+        // ambiguous.
+        first.unmount()
+
+        // Settles exactly where a plain render would have painted it.
+        const { getByTestId } = render(<TugOfWarBar {...base} position={0.4} />)
+        expect(fill.style.width).toBe(getByTestId('tug-fill').style.width)
+    })
+
+    it('paints the final position immediately when animateFrom is absent', () => {
+        render(<TugOfWarBar {...base} position={0.4} />)
+        expect(screen.getByTestId('tug-fill').style.width).not.toBe('')
+    })
+
+    it('ignores animateFrom under reduced motion, painting the final position at once', () => {
+        mockReducedMotion(true)
+        const first = render(<TugOfWarBar {...base} position={0.4} animateFrom={0.2} />)
+        const fillWidth = screen.getByTestId('tug-fill').style.width
+        first.unmount()
+
+        const { getByTestId } = render(<TugOfWarBar {...base} position={0.4} />)
+        expect(fillWidth).toBe(getByTestId('tug-fill').style.width)
     })
 })

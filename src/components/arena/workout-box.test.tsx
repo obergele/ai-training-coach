@@ -120,4 +120,11 @@ describe('WorkoutBox dopamine hook', () => {
 
         expect(screen.getByTestId('workout-box')).toHaveAttribute('data-animate', 'true')
     })
+
+    it('animates in only when animate is set', () => {
+        const { rerender } = render(<WorkoutBox variant="single" categories={['RUN']} accent="cyan" />)
+        expect(screen.getByTestId('workout-box').className).not.toMatch(/animate-in/)
+        rerender(<WorkoutBox variant="single" categories={['RUN']} accent="cyan" animate />)
+        expect(screen.getByTestId('workout-box').className).toMatch(/animate-in/)
+    })
 })
