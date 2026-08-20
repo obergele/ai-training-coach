@@ -44,15 +44,15 @@ export function ThisWeekPanel({
      */
     const [todayIndex, setTodayIndex] = useState<DayIndex | null>(null)
 
+    // Read today's index on mount, not during render: intentionally reads a
+    // value (the client's wall-clock day) that can disagree with the server
+    // across a midnight boundary, which is exactly the hydration-mismatch
+    // case this rule exists to flag elsewhere — here it is the point.
+    /* eslint-disable react-hooks/set-state-in-effect */
     useEffect(() => {
-        // Wrapped rather than called directly: setting state as the effect
-        // body's own first statement is exactly the synchronous-cascading-
-        // render shape the lint gate's react-hooks/set-state-in-effect rule
-        // flags. week-countdown's tick() reads after mount the same way, for
-        // the same lint reason.
-        const readToday = () => setTodayIndex(todayIndexIn(thisWeek.timezone, new Date()))
-        readToday()
+        setTodayIndex(todayIndexIn(thisWeek.timezone, new Date()))
     }, [thisWeek.timezone])
+    /* eslint-enable react-hooks/set-state-in-effect */
 
     const opponentSlot = competition.me === 'p1' ? 'p2' : 'p1'
     const left = thisWeek[competition.me]

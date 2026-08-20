@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { act, render, screen } from '@testing-library/react'
 import { makeCompetition, makeDays, makePlayerWeek, makeWeekScore } from '@/test/arena-fixtures'
 import { ThisWeekPanel, todayIndexIn } from './this-week-panel'
 
@@ -124,6 +124,35 @@ describe('ThisWeekPanel', () => {
         expect(
             screen.getByTestId('showdown-right-0').querySelector('[data-testid="workout-box"]'),
         ).toHaveAttribute('data-variant', 'ghost')
+    })
+
+    // MIDWEEK is a Wednesday, index 2. The viewer has no workouts at all, so
+    // the opponent's activity on both day 0 and today (day 2) renders as a
+    // ghost on the viewer's side — only the effect-set todayIndex tells the
+    // two ghosts apart, so this is what would catch a dropped or hardcoded
+    // todayIndex prop that "shows ghost boxes" above cannot.
+    it('pulses the ghost for today only, not for other days', async () => {
+        const player = makePlayerWeek({ slot: 'p1', displayName: 'Ada', accent: 'cyan' })
+        const opponent = makePlayerWeek({
+            slot: 'p2',
+            displayName: 'Linus',
+            accent: 'lime',
+            days: makeDays({ 0: ['RUN'], 2: ['RUN'] }),
+        })
+
+        renderPanel({ p1: player, p2: opponent })
+
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(0)
+        })
+
+        expect(
+            screen.getByTestId('showdown-left-2').querySelector('[data-testid="workout-box"]'),
+        ).toHaveAttribute('data-pulse', 'true')
+
+        expect(
+            screen.getByTestId('showdown-left-0').querySelector('[data-testid="workout-box"]'),
+        ).not.toHaveAttribute('data-pulse', 'true')
     })
 
     it('centres the bar and shows no ghosts at nil-nil', () => {
