@@ -7,38 +7,42 @@
 // reached the session; a PR was opened describing the branch as fully reviewed
 // while seven verdicts sat unresolved.
 //
-// Why it reads SQLite instead of shelling out. `roborev fix --list` takes ~15s
-// on this machine, which is far too slow to sit in front of every session
-// start. A read-only query answers in milliseconds.
-//
 // Why it scopes by repo and not by branch. `roborev fix --list` filters to the
 // CURRENT branch, so reviews of commits made on other branches — notably inside
 // agent worktrees during a parallel wave — are invisible. Four of Wave 4's
 // seven failures were hidden exactly that way. This reports every open failing
 // review for this repository and names the branch each one is on.
 //
+// Two backends, because the fast one is not always available:
+//
+//   1. `node:sqlite`, read-only, when the runtime has it (Node 22+). Instant,
+//      and it carries job ids, which `/roborev-fix` can be pointed at directly.
+//   2. Otherwise `roborev export reviews`, twice — once for everything and once
+//      with --closed-only — differenced by review_id. ~1.5s with the metadata
+//      profile, and it works on any Node.
+//
+// The CLI is the fallback rather than the primary because `roborev fix --list`
+// takes ~15s and `list --json --open` ~7s; only `export` is quick enough to sit
+// in front of a session start, and `export` alone cannot tell open from closed.
+//
+// This is not hypothetical caution. `node:sqlite` needs Node 22+, and this
+// machine's `node` moved from v22.23.1 to v20.19.5 across a single VS Code
+// restart — the exact runtime roborev's own review of an earlier version of
+// this file warned about. A STATIC `import` of node:sqlite is resolved at
+// module-link time, before this file's try/catch exists, so on Node 20 it
+// aborted with a stack trace and a non-zero exit at every session start: the
+// precise failure this hook promises never to cause. Hence the dynamic import.
+//
 // Always exits 0 and prints nothing on any error: a broken or absent roborev
 // install must never delay or block a session.
-//
-// `node:sqlite` is imported dynamically, inside a try, on purpose. It only
-// exists on Node 22+, and a STATIC import is resolved at module-link time —
-// before this file's own try/catch can run — so on Node 20 it would abort with
-// a stack trace and a non-zero exit at every session start, which is precisely
-// the failure this hook promises never to cause. This repo still pins
-// `@types/node` to ^20, so that runtime is expected, not hypothetical.
 
+import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
-import { homedir } from 'node:os'
+import { homedir, platform } from 'node:os'
 import { join } from 'node:path'
 
-let DatabaseSync
-try {
-    ;({ DatabaseSync } = await import('node:sqlite'))
-} catch {
-    process.exit(0)
-}
-
 const MAX_LISTED = 10
+const CLI_TIMEOUT_MS = 8000
 
 /** Windows paths differ in separator and drive-letter case between sources. */
 function normalize(path) {
@@ -48,22 +52,30 @@ function normalize(path) {
         .toLowerCase()
 }
 
-function main() {
-    const dbPath = join(homedir(), '.roborev', 'reviews.db')
-    if (!existsSync(dbPath)) return
-
-    let cwd = process.cwd()
+function sessionCwd() {
     try {
-        // SessionStart delivers the session's cwd on stdin; fall back to ours.
         const raw = readFileSync(0, 'utf8')
-        if (raw.trim()) cwd = JSON.parse(raw).cwd || cwd
+        if (raw.trim()) return JSON.parse(raw).cwd || process.cwd()
     } catch {
         // No stdin, or not JSON. process.cwd() is already correct.
     }
+    return process.cwd()
+}
+
+/** Backend 1: read the database directly. Null when node:sqlite is absent. */
+async function viaSqlite(cwd) {
+    let DatabaseSync
+    try {
+        ;({ DatabaseSync } = await import('node:sqlite'))
+    } catch {
+        return null
+    }
+
+    const dbPath = join(homedir(), '.roborev', 'reviews.db')
+    if (!existsSync(dbPath)) return []
 
     const db = new DatabaseSync(dbPath, { readOnly: true })
     const here = normalize(cwd)
-
     const repo = db
         .prepare('SELECT id, root_path FROM repos')
         .all()
@@ -71,9 +83,9 @@ function main() {
             const root = normalize(row.root_path)
             return here === root || here.startsWith(`${root}/`)
         })
-    if (!repo) return
+    if (!repo) return []
 
-    const rows = db
+    return db
         .prepare(
             `SELECT j.id AS job, substr(c.sha, 1, 7) AS sha, j.branch AS branch, c.subject AS subject
              FROM reviews r
@@ -83,16 +95,78 @@ function main() {
              ORDER BY j.id`,
         )
         .all(repo.id)
+}
 
-    if (rows.length === 0) return
+function roborevBinary() {
+    const name = platform() === 'win32' ? 'roborev.exe' : 'roborev'
+    const local = join(homedir(), '.roborev', 'bin', name)
+    return existsSync(local) ? local : name
+}
+
+/** Backend 2: two exports, differenced. Works on any Node. */
+function viaCli(cwd) {
+    const bin = roborevBinary()
+    const run = (args) =>
+        JSON.parse(
+            execFileSync(bin, ['export', 'reviews', '--profile', 'metadata', ...args], {
+                cwd,
+                timeout: CLI_TIMEOUT_MS,
+                encoding: 'utf8',
+                stdio: ['ignore', 'pipe', 'ignore'],
+                windowsHide: true,
+            }),
+        ).reviews ?? []
+
+    // `export` has --closed-only but no --open-only, so open is the difference.
+    const all = run([])
+    const closed = new Set(run(['--closed-only']).map((r) => r.review_id))
+
+    // Scope to this repository by remote URL, falling back to the directory
+    // name — the same "repo, not branch" rule the sqlite backend applies.
+    let remote = null
+    try {
+        remote = execFileSync('git', ['remote', 'get-url', 'origin'], {
+            cwd,
+            timeout: CLI_TIMEOUT_MS,
+            encoding: 'utf8',
+            stdio: ['ignore', 'pipe', 'ignore'],
+            windowsHide: true,
+        }).trim()
+    } catch {
+        // No remote, or no git. Fall through to the directory-name match.
+    }
+    const here = normalize(cwd).split('/').pop()
+
+    return all
+        .filter((r) => String(r.verdict).toLowerCase() === 'fail' && !closed.has(r.review_id))
+        .filter((r) => (remote ? normalize(r.repo) === normalize(remote) : normalize(r.project) === here))
+        .map((r) => ({
+            job: null,
+            sha: String(r.commit_sha ?? '').slice(0, 7),
+            branch: r.branch,
+            subject: '',
+        }))
+}
+
+async function main() {
+    const cwd = sessionCwd()
+
+    let rows = await viaSqlite(cwd)
+    if (rows === null) {
+        try {
+            rows = viaCli(cwd)
+        } catch {
+            return // roborev absent, daemon down, or too slow. Stay silent.
+        }
+    }
+    if (!rows || rows.length === 0) return
 
     const listed = rows.slice(0, MAX_LISTED)
-    const lines = listed.map(
-        (r) => `  job ${r.job}  ${r.sha ?? '-'}  [${r.branch ?? '-'}]  ${r.subject ?? ''}`,
-    )
-    if (rows.length > listed.length) {
-        lines.push(`  … and ${rows.length - listed.length} more`)
-    }
+    const lines = listed.map((r) => {
+        const id = r.job === null ? '' : `job ${r.job}  `
+        return `  ${id}${r.sha || '-'}  [${r.branch ?? '-'}]  ${r.subject ?? ''}`.trimEnd()
+    })
+    if (rows.length > listed.length) lines.push(`  … and ${rows.length - listed.length} more`)
 
     const plural = rows.length === 1 ? '' : 's'
     const context = [
@@ -120,7 +194,7 @@ function main() {
 }
 
 try {
-    main()
+    await main()
 } catch {
     // Never let a reporting hook interfere with starting a session.
 }
