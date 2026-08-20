@@ -66,15 +66,18 @@ function ArenaToastPill({
             data-accent={toast.accent}
             style={accentVars}
             className={cn(
-                // pointer-events-auto: the container is transparent to taps so
-                // it cannot swallow one meant for the page underneath; the pill
-                // itself has to take them back to be dismissible.
-                'pointer-events-auto flex w-full items-center gap-3 rounded-full',
+                // The pill is transparent to pointers, and only its dismiss
+                // button takes them back. A ~328px-wide surface floating over
+                // the panel for five seconds would otherwise swallow every tap
+                // and every swipe that started under it, of which only the
+                // 44px button was ever meant to be hit.
+                'pointer-events-none flex w-full items-center gap-3 rounded-full',
                 'border-2 border-[var(--arena-accent)] bg-background/95 py-2 pr-2 pl-4 backdrop-blur-sm',
                 'shadow-[0_0_12px_-2px_var(--arena-accent)]',
-                // transform and opacity only. Dropped wholesale under
+                // transform and opacity only, and from the bottom, because that
+                // is the edge the stack is anchored to. Dropped wholesale under
                 // prefers-reduced-motion: the pill renders in its final state.
-                'animate-in fade-in slide-in-from-top-4 duration-300 motion-reduce:animate-none',
+                'animate-in fade-in slide-in-from-bottom-4 duration-300 motion-reduce:animate-none',
             )}
         >
             <div className="min-w-0 flex-1">
@@ -87,9 +90,9 @@ function ArenaToastPill({
                 type="button"
                 onClick={() => onDismiss(toast.id)}
                 aria-label={`Dismiss: ${toast.title}`}
-                // 44px target. The pill is 360px-wide furniture and this is the
-                // only thing on it a thumb is meant to hit.
-                className="text-muted-foreground hover:text-foreground flex h-11 w-11 shrink-0 items-center justify-center rounded-full"
+                // 44px target, and the only part of this pill that takes a
+                // pointer event at all -- see the pill's className above.
+                className="text-muted-foreground hover:text-foreground pointer-events-auto flex h-11 w-11 shrink-0 items-center justify-center rounded-full"
             >
                 <X className="h-4 w-4" aria-hidden="true" />
             </button>
@@ -100,15 +103,25 @@ function ArenaToastPill({
 /**
  * Feature 11's neon pill stack.
  *
- * Fixed above the tab strip rather than in the document flow, because the FR
- * forbids covering the hero scoreboard and a flow element would push it down
- * the page every time a toast arrived. Nothing here is focusable except the
- * dismiss button: a celebration that stole focus mid-workout-log would be a
- * worse bug than a missed toast.
+ * Fixed rather than in the document flow, because a flow element would push the
+ * page down every time a toast arrived. Anchored to the BOTTOM, above the fixed
+ * nav, because the FR forbids covering the hero scoreboard and there is no
+ * header on this screen to sit under: measured at 360px the tab strip occupies
+ * roughly 16-68px and the hero 128-230px from the top, so a top-anchored stack
+ * clipped the score digits at two pills and covered them at three.
+ *
+ * `bottom-20` is 5rem: the bottom nav is `fixed bottom-0 h-16` (4rem), leaving a
+ * 1rem gap. Three pills stack to about 200px, so the top of a full stack lands
+ * around 280px from the bottom edge -- comfortably below the hero on a 640px
+ * viewport, and further below on anything taller.
+ *
+ * Nothing here is focusable except the dismiss button: a celebration that stole
+ * focus mid-workout-log would be a worse bug than a missed toast.
  */
 export function ArenaToastStack({ toasts, onDismiss }: ArenaToastStackProps) {
-    // Newest last, oldest dropped — a stack that grew upward past three would
-    // reach the scoreboard.
+    // Newest last, so it renders closest to the nav and the older pills move
+    // up and away. Oldest dropped: a stack that grew past three would climb
+    // toward the scoreboard.
     const visible = toasts.slice(-MAX_VISIBLE)
 
     return (
@@ -126,7 +139,7 @@ export function ArenaToastStack({ toasts, onDismiss }: ArenaToastStackProps) {
              * instant as its first child is routinely missed by screen readers;
              * the region has to be there first for the insertion to be noticed.
              */
-            className="pointer-events-none fixed inset-x-0 top-2 z-50 mx-auto flex w-full max-w-lg flex-col gap-2 px-4"
+            className="pointer-events-none fixed inset-x-0 bottom-20 z-50 mx-auto flex w-full max-w-lg flex-col gap-2 px-4"
         >
             {visible.map((toast) => (
                 <ArenaToastPill key={toast.id} toast={toast} onDismiss={onDismiss} />

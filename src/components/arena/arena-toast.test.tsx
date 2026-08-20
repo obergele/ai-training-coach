@@ -41,18 +41,29 @@ describe('ArenaToastStack', () => {
         expect(screen.queryByTestId('arena-toast')).not.toBeInTheDocument()
     })
 
-    // Spec FR: a toast must never cover the hero scoreboard. It floats above
-    // the tab strip at the top of the viewport, and the container itself is
-    // transparent to pointers so it cannot swallow a tap meant for the page.
-    it('floats clear of the hero scoreboard and never blocks a tap', () => {
+    /**
+     * Named for what it can actually check. jsdom does no layout, so this is a
+     * class-list assertion and nothing more: it pins the anchor the FR's "must
+     * not cover the hero scoreboard" rule depends on, and it pins that the only
+     * thing taking a pointer event is the 44px dismiss button. Whether the
+     * rendered stack really clears the hero at 360px is a browser measurement,
+     * recorded in the round-1 fix report -- not something this file can prove.
+     */
+    it('anchors to the bottom, above the nav, and takes pointer events only on its dismiss button', () => {
         render(<ArenaToastStack toasts={[toast]} onDismiss={vi.fn()} />)
 
         const region = screen.getByRole('status')
 
         expect(region.className).toContain('fixed')
-        expect(region.className).toContain('top-2')
+        // 5rem: clear of the 4rem fixed bottom nav, and nowhere near the hero.
+        expect(region.className).toContain('bottom-20')
+        expect(region.className).not.toContain('top-')
         expect(region.className).toContain('pointer-events-none')
-        expect(screen.getByTestId('arena-toast').className).toContain('pointer-events-auto')
+
+        expect(screen.getByTestId('arena-toast').className).toContain('pointer-events-none')
+        expect(screen.getByRole('button', { name: /dismiss/i }).className).toContain(
+            'pointer-events-auto',
+        )
     })
 
     it('dismisses on tap', async () => {
