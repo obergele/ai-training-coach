@@ -15,18 +15,36 @@ import { getCompetitionWeek, getPreviousIsoWeek, getWeekStartFor } from './week'
 type SupabaseServerClient = Awaited<ReturnType<typeof createClient>>
 
 /**
- * Server-only. Every Arena screen reaches its opponent's data through these
- * four functions and through nothing else.
+ * Server-only competition data access.
  *
- * Each returns null on any failure rather than throwing: a screen that cannot
- * read the competition renders an empty state, it does not crash. Every RPC
- * result is checked for `error` before its `data` is used.
+ * `loadArenaScreen`, at the bottom of this file, is what the `/arena` route
+ * actually uses: one context RPC plus three aggregate RPCs, in parallel, on
+ * one Supabase client. It is the only loader `page.tsx` calls.
  *
- * Two round trips per screen is deliberate. The context RPC is what supplies
- * the competition id, and passing that id explicitly is what makes the
- * membership check in each aggregate function the authorization boundary.
- * Both round trips share the one Supabase client `createClient()` builds for
- * the loader — a second client would be redundant, not safer.
+ * `loadMyCompetition`, `loadWeekScore`, `loadCurrentWeekScore` and
+ * `loadYearGrid` below are single-dataset loaders — each resolves its own
+ * context and fetches exactly one thing. They remain a supported public
+ * interface: a future screen that genuinely needs only one dataset (a past
+ * year's grid for a year selector, say) should call the one it needs rather
+ * than pulling in `loadArenaScreen`'s three-RPC batch for a single value. But
+ * as of this writing they have **no production caller** — do not read their
+ * presence here as evidence that some screen composes its data by calling
+ * several of them; grep for callers before assuming one is load-bearing.
+ * Calling more than one of these on the same request re-resolves the
+ * competition context once per call, which is the seven-round-trip cost
+ * `loadArenaScreen` exists to avoid for `/arena` specifically.
+ *
+ * Each loader returns null on any failure rather than throwing: a screen that
+ * cannot read the competition renders an empty state, it does not crash.
+ * Every RPC result is checked for `error` before its `data` is used.
+ * `loadArenaScreen` is the one exception — see its own doc comment below for
+ * why it reports a failed context RPC distinctly from "no competition".
+ *
+ * Two round trips per single-dataset screen is deliberate. The context RPC is
+ * what supplies the competition id, and passing that id explicitly is what
+ * makes the membership check in each aggregate function the authorization
+ * boundary. Both round trips share the one Supabase client `createClient()`
+ * builds for the loader — a second client would be redundant, not safer.
  *
  * Each exported loader reads the clock exactly once, into a `now` that is
  * then threaded down as a parameter rather than re-read. `compose.ts` takes
@@ -35,6 +53,10 @@ type SupabaseServerClient = Awaited<ReturnType<typeof createClient>>
  * could straddle a clock boundary — most concretely Sunday midnight — and
  * have its two reads disagree about which week is current, scoring the
  * just-requested week as finished when it was still in progress when asked.
+ * The single-dataset loaders below read `now` internally; `loadArenaScreen`
+ * takes it as an explicit parameter instead, for the same reason applied one
+ * level up — a future change to how "the current week" is derived should not
+ * have two homes that can disagree.
  */
 async function loadMembers(supabase: SupabaseServerClient): Promise<MemberRow[] | null> {
     const { data, error } = await supabase.rpc('get_my_competition')
