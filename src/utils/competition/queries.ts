@@ -1,3 +1,4 @@
+import { addDays, format } from 'date-fns'
 import { createClient } from '@/utils/supabase/server'
 import {
     buildWeekScore,
@@ -8,7 +9,7 @@ import {
     type YearCountRow,
 } from './compose'
 import type { CompetitionContext, WeekScore, YearGrid } from './types'
-import { getCompetitionWeek, getPreviousIsoWeek } from './week'
+import { getCompetitionWeek, getPreviousIsoWeek, getWeekStartFor } from './week'
 
 /** What `createClient()` resolves to — one client, reused for both RPC calls a loader makes. */
 type SupabaseServerClient = Awaited<ReturnType<typeof createClient>>
@@ -167,9 +168,20 @@ export async function loadArenaScreen(now: Date): Promise<ArenaScreenData | null
     const current = getCompetitionWeek(now, context.timezone)
     const previous = getPreviousIsoWeek(current.isoYear, current.isoWeek, context.timezone)
 
+    // A week that ended before the competition started has no rows and never
+    // will — asking the RPC for it would just compose a phantom 0-0 result.
+    // Both values are 'yyyy-MM-dd', so a plain string comparison is correct.
+    const previousWeekStart = getWeekStartFor(previous.isoYear, previous.isoWeek, context.timezone)
+    const [py, pm, pd] = previousWeekStart.split('-').map(Number)
+    // Local noon, not local midnight — same reasoning as getPreviousIsoWeek.
+    const previousWeekEnd = format(addDays(new Date(py, pm - 1, pd, 12), 6), 'yyyy-MM-dd')
+    const previousWeekExisted = previousWeekEnd >= context.startedOn
+
     const [thisWeek, lastWeek, yearGrid] = await Promise.all([
         weekScoreFor(supabase, members, context, current.isoYear, current.isoWeek, now),
-        weekScoreFor(supabase, members, context, previous.isoYear, previous.isoWeek, now),
+        previousWeekExisted
+            ? weekScoreFor(supabase, members, context, previous.isoYear, previous.isoWeek, now)
+            : Promise.resolve(null),
         yearGridFor(supabase, members, context, current.isoYear, now),
     ])
 

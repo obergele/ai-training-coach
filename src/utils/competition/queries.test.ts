@@ -190,6 +190,28 @@ describe('competition queries', () => {
             expect(await loadArenaScreen(new Date('2026-06-10T09:00:00Z'))).toBeNull()
         })
 
+        // The competition started on the Monday of the current ISO week
+        // (2026-06-08, ISO week 24), so the previous ISO week (23, ending
+        // 2026-06-07) entirely predates the rivalry. No row of it can exist,
+        // so the RPC must not even be asked — F1.
+        it('nulls the previous week without an RPC when it predates the competition', async () => {
+            const freshStart = memberRows.map((row) => ({ ...row, started_on: '2026-06-08' }))
+            rpc.mockResolvedValueOnce({ data: freshStart, error: null })
+            rpc.mockResolvedValue({ data: weekRows, error: null })
+
+            const screen = await loadArenaScreen(new Date('2026-06-10T09:00:00Z'))
+
+            expect(screen!.lastWeek).toBeNull()
+            expect(screen!.thisWeek).not.toBeNull()
+
+            const weekCalls = rpc.mock.calls.filter(([name]) => name === 'get_competition_week')
+            expect(weekCalls).toEqual([
+                ['get_competition_week', { p_competition_id: 'comp-1', p_iso_year: 2026, p_iso_week: 24 }],
+            ])
+            // context + this-week + year — no round trip for last week.
+            expect(rpc).toHaveBeenCalledTimes(3)
+        })
+
         // One failed aggregate must not blank the other two. This is what makes
         // yearGrid and lastWeek nullable in the frozen props.
         it('isolates a single failed aggregate', async () => {
