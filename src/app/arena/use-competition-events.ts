@@ -39,7 +39,11 @@ export type UseCompetitionEventsResult = {
 /** Module constant: a fresh [] each render would be a new identity every time. */
 const NO_TOASTS: ArenaToast[] = []
 
-/** Three is what fits above the hero on a 360px screen without covering it. */
+/**
+ * Three pills stack to about 200px, which is what the bottom-anchored stack
+ * fits above the nav on a 360x640 screen without reaching the hero. Measured in
+ * a browser, not assumed.
+ */
 const MAX_TOASTS = 3
 
 /**
@@ -61,25 +65,6 @@ type CompetitionEventRow = {
     created_at: string
 }
 
-/**
- * `useRouter()` throws rather than returning null when no app-router context is
- * mounted. Every consumer of this hook is inside the real Arena, where one
- * always is — but a reconnect refresh is a nice-to-have, and the same trade the
- * event trigger was approved on applies here: the live layer must never be the
- * reason the Arena fails to render. A missed refresh is recoverable; a screen
- * that throws on mount is not.
- *
- * `useContext` has already run by the time the invariant throws, so this calls
- * exactly one hook on every render and the hook order never varies.
- */
-function useOptionalRouter(): { refresh: () => void } | null {
-    try {
-        return useRouter()
-    } catch {
-        return null
-    }
-}
-
 export function useCompetitionEvents({
     competition,
     thisWeek,
@@ -89,7 +74,15 @@ export function useCompetitionEvents({
 }): UseCompetitionEventsResult {
     const [week, setWeek] = useState<WeekScore>(thisWeek)
     const [toasts, setToasts] = useState<ArenaToast[]>(NO_TOASTS)
-    const router = useOptionalRouter()
+    /**
+     * Bare, and unguarded on purpose. This is the house pattern
+     * (activity-form.tsx:57), the Arena is a client component under the app
+     * router so the context always exists, and a deploy that somehow lost it
+     * should fail loudly here rather than quietly dropping the reconnect
+     * refresh. Unit tests that render an Arena component outside a router mock
+     * `next/navigation`, exactly as page.test.tsx and bottom-nav.test.tsx do.
+     */
+    const router = useRouter()
 
     /**
      * Read from inside the subscription callback, which is built once per
@@ -130,11 +123,19 @@ export function useCompetitionEvents({
             const current = weekRef.current
 
             /**
-             * One gate, covering both the score and the toast. A back-dated log
-             * scores in its own week: rewriting the visible score with it would
-             * show a total that belongs to another month, and the copy quotes
-             * that score out loud ("The score is now 3-2"), so a toast for
-             * another week would state a number that is false on this screen.
+             * One gate, covering both the score and the toast, for two
+             * different reasons.
+             *
+             * The score: a back-dated log scores in its own week, so applying
+             * it here would show a total that belongs to another month.
+             *
+             * The toast: every §6 line is unqualified present tense — "just
+             * finished their 3rd RUN", "logged their second session today",
+             * "The score is now 3-2" — so on a screen showing THIS week it
+             * reads as a claim about this week, whichever week the row is
+             * really about. A "Shield Activated" pill beside SafetyNetPips
+             * showing 1 of 3 runs does not look like news from last month; it
+             * looks like a bug.
              */
             if (row.iso_year !== current.isoYear || row.iso_week !== current.isoWeek) return
 
@@ -172,14 +173,21 @@ export function useCompetitionEvents({
                 { p1: context.p1.displayName, p2: context.p2.displayName },
             )
 
-            // Oldest out. The event id is the toast id, so a duplicate delivery
-            // cannot stack the same celebration twice under a different key.
-            setToasts((current) =>
-                [
+            /**
+             * Oldest out, and the same event never twice. Realtime can redeliver
+             * an INSERT after a reconnect, and the event id IS the toast id: a
+             * second copy would put two React children under one key, and
+             * `dismiss` would then remove both at once. The id check is what
+             * prevents that — reusing the id alone never did.
+             */
+            setToasts((current) => {
+                if (current.some((toast) => toast.id === row.id)) return current
+
+                return [
                     ...current,
                     { id: row.id, title, body, accent: context[row.actor_slot].accent },
-                ].slice(-MAX_TOASTS),
-            )
+                ].slice(-MAX_TOASTS)
+            })
         }
 
         // Realtime does not backfill, so a drop means events may have been
@@ -195,8 +203,14 @@ export function useCompetitionEvents({
          */
         try {
             supabase = createClient()
-            channel = supabase
-                .channel(`competition_events:${competitionId}`)
+            /**
+             * Assigned before the chain, not after it. `.channel()` registers
+             * with the client the moment it is called; if `.on()` or
+             * `.subscribe()` then threw, a `channel` still holding null would
+             * leave that registration with nothing to remove it on unmount.
+             */
+            channel = supabase.channel(`competition_events:${competitionId}`)
+            channel
                 .on(
                     'postgres_changes',
                     {
@@ -229,11 +243,13 @@ export function useCompetitionEvents({
                      */
                     if (status === 'SUBSCRIBED' && missedSomething) {
                         missedSomething = false
-                        router?.refresh()
+                        router.refresh()
                     }
                 })
         } catch {
-            return
+            // Deliberately falls through to the cleanup below rather than
+            // returning: whatever was registered before the throw still has to
+            // come off the client on unmount.
         }
 
         return () => {

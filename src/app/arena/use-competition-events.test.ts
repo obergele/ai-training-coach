@@ -13,7 +13,6 @@ let status: StatusListener | null = null
 let channelMock: { on: ReturnType<typeof vi.fn>; subscribe: ReturnType<typeof vi.fn> }
 let supabaseMock: { channel: ReturnType<typeof vi.fn>; removeChannel: ReturnType<typeof vi.fn> }
 const refresh = vi.fn()
-let routerIsMounted = true
 let clientIsBuildable = true
 
 vi.mock('@/utils/supabase/client', () => ({
@@ -24,15 +23,10 @@ vi.mock('@/utils/supabase/client', () => ({
     },
 }))
 
-vi.mock('next/navigation', () => ({
-    // The real one throws rather than returning null when no app-router
-    // context is mounted, which is what every unit test that renders an Arena
-    // component without a router around it looks like.
-    useRouter: () => {
-        if (!routerIsMounted) throw new Error('invariant expected app router to be mounted')
-        return { refresh }
-    },
-}))
+// The hook calls useRouter() bare, the way every other client component in
+// this app does. A unit test renders outside the app router, so the module is
+// mocked here rather than the call being guarded in the hook.
+vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh }) }))
 
 const competition: CompetitionContext = {
     competitionId: 'c1',
@@ -104,7 +98,6 @@ beforeEach(() => {
     subscription = {}
     insert = null
     status = null
-    routerIsMounted = true
     clientIsBuildable = true
     refresh.mockClear()
 
@@ -252,28 +245,30 @@ describe('useCompetitionEvents', () => {
         expect(supabaseMock.removeChannel).not.toHaveBeenCalled()
     })
 
-    // The live layer must never be the reason the Arena fails to render — the
-    // same trade the event trigger was approved on. Without this, filling the
-    // seeded stub would take down every test that renders ArenaTabs without a
-    // router around it.
-    it('still runs when no app router is mounted, losing only the reconnect refresh', () => {
-        routerIsMounted = false
-
+    // A redelivered INSERT after a reconnect carries the row id it carried the
+    // first time. Two children under one React key is the visible symptom; a
+    // dismiss that clears both at once is the one that annoys a user.
+    it('ignores a redelivered event rather than stacking it twice', () => {
         const { result } = renderHook(() => useCompetitionEvents({ competition, thisWeek }))
 
-        emit({ event_type: 'lead_change', p1_points: 1, p2_points: 2 })
+        emit({ id: 'e1', event_type: 'lead_change', p1_points: 1, p2_points: 2 })
+        emit({ id: 'e1', event_type: 'lead_change', p1_points: 1, p2_points: 2 })
 
-        expect(result.current.week.p2.points).toBe(2)
-        expect(result.current.toasts).toHaveLength(1)
+        expect(result.current.toasts.map((toast) => toast.id)).toEqual(['e1'])
+    })
 
-        act(() => {
-            status!('CHANNEL_ERROR')
+    // .channel() registers with the client before .on() and .subscribe() run,
+    // so a throw part-way through the chain must still leave something for the
+    // cleanup to remove.
+    it('removes a channel that was registered before the subscribe chain threw', () => {
+        channelMock.subscribe.mockImplementation(() => {
+            throw new Error('websocket refused')
         })
-        act(() => {
-            status!('SUBSCRIBED')
-        })
 
-        expect(refresh).not.toHaveBeenCalled()
+        const { unmount } = renderHook(() => useCompetitionEvents({ competition, thisWeek }))
+        unmount()
+
+        expect(supabaseMock.removeChannel).toHaveBeenCalledWith(channelMock)
     })
 
     it('refreshes the week on reconnect rather than replaying missed toasts', () => {
