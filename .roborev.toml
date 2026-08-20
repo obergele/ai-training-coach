@@ -6,7 +6,7 @@
 agent = 'claude-code'
 
 # Model passed to the agent. Overrides the global default_model.
-model = 'claude-sonnet-4-20250514'
+model = 'claude-sonnet-5'
 
 # Experimental: resume a prior completed review session on the same branch
 # instead of starting a fresh agent session for every commit. The daemon only
