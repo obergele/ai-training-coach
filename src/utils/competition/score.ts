@@ -17,12 +17,25 @@ export function countCategory(days: DayEntry[], category: WorkoutCategory): numb
 }
 
 /**
+ * The tie condition's floor, in one place. Three screens render these numbers
+ * as pips and labels and two functions derive the rule from them, so a change
+ * here ("make it 4 runs") lands everywhere at once.
+ */
+export const SAFETY_NET_RUN_TARGET = 3
+export const SAFETY_NET_GYM_TARGET = 1
+
+/**
  * At LEAST 3 RUN and at LEAST 1 GYM — a floor, not an equality. Both counts
  * only ever grow within a week, so "once secured, stays secured" follows and
  * needs no stored latch.
  */
+export function isSafetyNetSecuredFromCounts(runCount: number, gymCount: number): boolean {
+    return runCount >= SAFETY_NET_RUN_TARGET && gymCount >= SAFETY_NET_GYM_TARGET
+}
+
+/** The same rule from a day-by-day breakdown, which is what week screens hold. */
 export function isSafetyNetSecured(days: DayEntry[]): boolean {
-    return countCategory(days, 'RUN') >= 3 && countCategory(days, 'GYM') >= 1
+    return isSafetyNetSecuredFromCounts(countCategory(days, 'RUN'), countCategory(days, 'GYM'))
 }
 
 /**
