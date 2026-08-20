@@ -1,0 +1,57 @@
+import { describe, it, expect } from 'vitest'
+import { buildNotificationCopy, type CompetitionEvent } from './notification-copy'
+
+const base: CompetitionEvent = {
+    id: 'e1',
+    competitionId: 'c1',
+    actorSlot: 'p1',
+    eventType: 'standard',
+    category: 'RUN',
+    p1Points: 3,
+    p2Points: 2,
+    isoYear: 2026,
+    isoWeek: 34,
+    createdAt: '2026-08-20T10:00:00Z',
+}
+
+const names = { p1: 'Ada', p2: 'Linus' }
+
+describe('buildNotificationCopy', () => {
+    it('lead_change', () => {
+        expect(buildNotificationCopy({ ...base, eventType: 'lead_change' }, names)).toEqual({
+            title: 'Lead Stolen!',
+            body: 'Ada just logged a RUN session and took the lead (3-2).',
+        })
+    })
+
+    it('tie_secured', () => {
+        expect(buildNotificationCopy({ ...base, eventType: 'tie_secured' }, names)).toEqual({
+            title: 'Shield Activated',
+            body: 'Ada just finished their 3rd RUN. They have secured the tie.',
+        })
+    })
+
+    it('double_day', () => {
+        expect(buildNotificationCopy({ ...base, eventType: 'double_day' }, names)).toEqual({
+            title: 'Double Day',
+            body: 'Ada logged their second session today.',
+        })
+    })
+
+    it('standard', () => {
+        expect(buildNotificationCopy({ ...base, eventType: 'standard' }, names)).toEqual({
+            title: 'Workout Logged',
+            body: 'The score is now 3-2.',
+        })
+    })
+
+    it('names the p2 actor when the actor is p2', () => {
+        const copy = buildNotificationCopy({ ...base, actorSlot: 'p2', eventType: 'double_day' }, names)
+        expect(copy.body).toBe('Linus logged their second session today.')
+    })
+
+    it('falls back to OTHER when the category is null', () => {
+        const copy = buildNotificationCopy({ ...base, eventType: 'lead_change', category: null }, names)
+        expect(copy.body).toBe('Ada just logged a workout and took the lead (3-2).')
+    })
+})
