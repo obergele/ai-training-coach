@@ -226,3 +226,77 @@ evidence — and each verified the claims that mattered by hand instead: re-deri
 unsatisfiable assertion, tracing the lint rule's source in `node_modules`, checking file
 scope with `git diff --stat`, and confirming a regression test was falsifiable. That is a
 better use of a review seat than a duplicate `npm test`.
+
+## Final whole-branch review and fix wave
+
+Run on the most capable model over all 19 commits at once. Verdict: **ready with one fix**.
+It found one Important defect that no single-track review could have seen, which is exactly
+what the whole-branch pass exists for.
+
+### The seam defect: two tabs contradicting each other
+
+`LastWeekPanel` guarded its empty state with `lastWeek.weekStart < competition.startedOn`
+— a **containment** test, demanding the whole week start on or after `started_on`. Two
+other places encode the same rule as an **overlap** test:
+
+- `queries.ts:224` — `previousWeekEnd >= context.startedOn`
+- `compose.ts:175` — `firstWeek = getISOWeek(startedOn)`
+
+`started_on` has no Monday constraint: the migration declares it
+`DATE NOT NULL DEFAULT CURRENT_DATE`, so it is whatever weekday the row was created on.
+
+For a competition starting Wednesday 2026-02-04 (ISO week 6 = Mon 02-02 → Sun 02-08), the
+loader computes `'2026-02-08' >= '2026-02-04'` → true and fetches a genuine week 6 result.
+The panel then computes `'2026-02-02' < '2026-02-04'` → true and renders **NO PREVIOUS
+WEEK** — while one swipe left, the All-Time grid shows week 6 solid cyan, "Week 6, Ada won".
+Two tabs of the same feature disagreeing about the first week of the rivalry, the week
+people are most likely to go looking for.
+
+**Nothing could have caught it.** `makeCompetition()` hard-codes `startedOn: '2026-01-05'`
+and `seed.sql` uses `date_trunc('week', CURRENT_DATE)` — both Mondays. Neither the unit
+suite nor the browser pass could reach a mid-week start.
+
+This was a **plan defect**, not implementer drift: the guard was specified in the design doc
+and written into the plan's code. The fix was to delete the comparison, keeping only
+`if (!lastWeek)` — the loader already made this decision with correct week-end arithmetic,
+and re-implementing the overlap test in the panel would have put date maths in a component
+that `AGENTS.md` forbids, and made it a rule written in three places instead of two.
+
+The irony is on the record: this is the same shape as the Wave 7 item this wave's seed
+commit had to come back and close in `score.ts` — one rule, two sites, both tested, no bug
+today.
+
+`db0b2ee` fix · `8ea1b62` dropped the year grid's unread `p1Points`/`p2Points` and the test
+that pinned them (spec updated to match). Scoped re-review: both ADDRESSED at the root, no
+new breakage, ready to PR. The re-reviewer traced the 2026-02-04 scenario itself rather
+than accepting the fix report.
+
+### Triaged as ship, deliberately
+
+- The unfalsifiable "runs no animation at all" test is **kept on purpose**. It cannot fail
+  today — `pulse` needs both `variant === 'ghost'` and `day === todayIndex`, and this panel
+  passes neither — but it is a live tripwire for Wave 5's feature 10, which touches exactly
+  this file and might thread `todayIndex` in alongside ghosts.
+- `GloryBanner`'s `aria-label` is uppercased where every other label in the wave is sentence
+  case, so a screen reader with capital announcement may read "A-D-A wins week 33". It
+  matches the spec's table verbatim, so it ships; worth revisiting if anyone hears it.
+- Only `GloryBanner` exposes a heading, so `H`-key navigation finds nothing on This Week or
+  All-Time. Mitigated: each `role="tabpanel"` is `aria-labelledby` its tab, so every panel
+  still has an accessible name.
+- The year grid is the one screen that is **not** viewer-relative — p1's accent is always
+  the left half of a split box. Spec §4.C never asks for viewer-relativity and the labels
+  name both players, so threading it through would be real code for a two-state cosmetic.
+
+### Recorded for Wave 5, not done here
+
+Hoist the tug-of-war sign into a shared `viewerTugPosition(p1Points, p2Points, me)` beside
+`tugOfWarPosition` in `score.ts`. Both week panels currently duplicate the negation *and* a
+five-line comment explaining it. It is not a defect — both panels are regression-tested on
+the p2 path — but feature 10 already touches `this-week-panel.tsx`, so it is the natural
+moment. The slot→side mapping should **not** be hoisted: it is trivial indexing and it is
+the one decision these panels exist to make.
+
+### Final state
+
+491 tests / 51 files, 0 lint errors, typecheck clean, `next build` clean, and the browser
+pass re-run after the fix wave at the same 30/32 — no regression.
