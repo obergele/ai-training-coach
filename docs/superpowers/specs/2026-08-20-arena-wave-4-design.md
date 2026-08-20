@@ -164,8 +164,13 @@ stated UI impact.
 - `SafetyNetPips` — one per player, `runTarget={SAFETY_NET_RUN_TARGET}`,
   `gymTarget={SAFETY_NET_GYM_TARGET}`.
 - `TugOfWarBar` — `position` is `tugOfWarPosition(p1Points, p2Points)`, whose sign is
-  slot-absolute. The panel negates it when the viewer is `p2`, because the bar's contract
-  is viewer-relative.
+  slot-absolute and **positive when p1 leads**. The bar's own contract is viewer-relative
+  and inverted from that: negative means the *left* player dominates, and the left player
+  is always the viewer. So the panel negates when the viewer is `p1` — their own lead has
+  to push left — and passes the value through unchanged for `p2`, where a p1-positive
+  value already points at the right side, which is where p1 is sitting. Getting this
+  backwards shows each player losing while they are winning, and no unit test of either
+  function on its own can catch it.
 - `DailyShowdown` — `showGhosts`, `todayIndex` derived from the competition timezone.
 
 ### The safety-net floor, written once
@@ -245,12 +250,14 @@ export type WeekBoxState =
 export type WeekBox = { isoWeek: number; state: WeekBoxState; p1Points: number; p2Points: number }
 export type MonthRow = { month: number; label: string; weeks: WeekBox[] }
 
-export function groupWeeksByMonth(
-    grid: YearGrid | null,
-    competition: CompetitionContext,
-    now: Date,
-): MonthRow[]
+export function groupWeeksByMonth(grid: YearGrid | null, timezone: string): MonthRow[]
 ```
+
+It takes no `now`. It does not need one: `YearGrid.weeks` already stops at the current
+week, so every future week is simply absent, and `resolveOutcome()` already stamped the
+current week `in-progress` when the grid was built server-side. A second clock read here
+could only disagree with the first. The box state is therefore just the week's outcome,
+or `out-of-range` when the grid does not carry that week at all.
 
 It always returns twelve rows, and it covers **every** ISO week of the year — 52 or 53
 boxes — not merely the competition's range. Weeks the grid does not carry become
