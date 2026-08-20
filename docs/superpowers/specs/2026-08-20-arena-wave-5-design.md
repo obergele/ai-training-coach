@@ -15,7 +15,7 @@ Confirmed 2026-08-20, before any code was written.
 
 | Question | Decision |
 |---|---|
-| Feature 11 trips AGENTS.md escalation rule #3 (new table, new RLS, new trigger on an existing table). Approved? | **Approved, defensive trigger.** `SECURITY DEFINER`, pinned `search_path`, and an `EXCEPTION` handler so any unexpected state returns without inserting rather than raising. Logging a workout can never fail because of the event layer. |
+| Feature 11 needs a new table, new RLS, and a new trigger on an existing table, all at once. Approved? | **Approved, defensive trigger.** `SECURITY DEFINER`, pinned `search_path`, and an `EXCEPTION` handler so any unexpected state returns without inserting rather than raising. Logging a workout can never fail because of the event layer. |
 | Do the two Wave 7 hardening items belong to feature 13? | **Yes, both.** `REVOKE EXECUTE` on `is_competition_member()`, and `REVOKE` of `anon`'s legacy DML on the pre-CLI application tables. |
 
 ## Why this shape
@@ -133,7 +133,7 @@ today, and neither track has to teach it about realtime.
 | `src/utils/ownership-rls.test.ts` *(create)* | The suite: cross-user SELECT/UPDATE/DELETE denial across the ten pre-existing user-owned tables, positive owner-access tests, and the two shared lookup tables proven read-only. |
 | `supabase/migrations/20260820010000_privacy_hardening.sql` *(create)* | `sessions.activity_type_id` ownership enforcement; `REVOKE EXECUTE` on `is_competition_member()`; `REVOKE` of `anon`'s legacy DML on the pre-CLI tables. |
 | `src/utils/competition/competition-rls.test.ts` *(modify)* | Wave 2's RPCs adversarially: zero rows for a non-member, and an exact-column-shape assertion so a future careless `SELECT *` fails here. |
-| `AGENTS.md` *(modify)* | The "Multi-user rules" section. |
+| `AGENTS.md` *(modify)* | Add a new "Multi-user rules" section — the file has none today. |
 | Server Action + route audit | Read-only sweep of `session/actions.ts`, `(auth)/actions.ts`, `api/import/route.ts`, `api/google/*`, and the three read pages. Fixes land here **except** in `src/app/log/actions.ts`. |
 
 `src/app/log/actions.ts` belongs to Track A for this wave. Track C reports any gap
@@ -244,6 +244,13 @@ judged against *today's* state, so for any other week they would be untrue.
 `standard` is emitted for everything else. The trigger comments this.
 
 ### The live-stack tests stay in `npm run test`
+
+**This consciously supersedes one of feature request 13's non-functional
+requirements**, which says "if a local Supabase instance is required, keep those
+tests in a separate script." It does not get its own script. The `skipIf` guard
+already delivers what that requirement was protecting — a fast green run for a
+developer without Docker — and a second script is one more thing to forget to
+run in CI.
 
 Feature 13 asks for option 1 — real SQL against a real database — and the repo
 already has the pattern: `competition-rls.test.ts` probes the local API and wraps
