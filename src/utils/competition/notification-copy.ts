@@ -37,10 +37,32 @@ export function buildNotificationCopy(
                     ? `${actor} just logged a ${event.category} session and took the lead (${score}).`
                     : `${actor} just logged a workout and took the lead (${score}).`,
             }
+        /**
+         * Two branches of the trigger produce this event: the 3rd RUN of the
+         * week, and the FIRST GYM logged once three runs are already in it —
+         * both complete the same 3-runs-and-1-gym safety net. Spec §6 writes
+         * only the first, and that sentence is kept byte-identical for the case
+         * it describes.
+         *
+         * Ruling of 2026-08-20, a deliberate and narrow deviation from the
+         * "§6 copy is verbatim" constraint: reusing the RUN sentence for the
+         * GYM branch tells a player their opponent finished a run they did not
+         * do. A factual falsehood about someone's training is worse than
+         * departing from a document that never contemplated the second branch,
+         * and narrowing the trigger instead would delete a legitimate shield
+         * moment. Parameterised on event.category, exactly like lead_change
+         * above. "1st GYM" is precise: that branch only fires when the gym
+         * count is exactly one.
+         */
         case 'tie_secured':
             return {
                 title: 'Shield Activated',
-                body: `${actor} just finished their 3rd RUN. They have secured the tie.`,
+                body:
+                    event.category === 'RUN'
+                        ? `${actor} just finished their 3rd RUN. They have secured the tie.`
+                        : event.category
+                          ? `${actor} just finished their 1st ${event.category}. They have secured the tie.`
+                          : `${actor} just finished their workout. They have secured the tie.`,
             }
         case 'double_day':
             return { title: 'Double Day', body: `${actor} logged their second session today.` }

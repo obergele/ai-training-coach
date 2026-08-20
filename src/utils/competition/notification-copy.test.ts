@@ -31,6 +31,23 @@ describe('buildNotificationCopy', () => {
         })
     })
 
+    // The trigger's OTHER tie_secured branch: the first GYM of a week that
+    // already holds three runs. Spec §6 only writes the 3rd-RUN wording, and
+    // emitting it here would tell the opponent about a run that never happened.
+    it('tie_secured names the GYM when the gym is what secured it', () => {
+        expect(
+            buildNotificationCopy({ ...base, eventType: 'tie_secured', category: 'GYM' }, names),
+        ).toEqual({
+            title: 'Shield Activated',
+            body: 'Ada just finished their 1st GYM. They have secured the tie.',
+        })
+    })
+
+    it('tie_secured falls back to a plain workout when the category is null', () => {
+        const copy = buildNotificationCopy({ ...base, eventType: 'tie_secured', category: null }, names)
+        expect(copy.body).toBe('Ada just finished their workout. They have secured the tie.')
+    })
+
     it('double_day', () => {
         expect(buildNotificationCopy({ ...base, eventType: 'double_day' }, names)).toEqual({
             title: 'Double Day',
