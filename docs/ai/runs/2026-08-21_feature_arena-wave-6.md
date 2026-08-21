@@ -119,7 +119,7 @@ docker exec supabase_db_Sport-tracker psql -U postgres -d postgres -c "
 select
   (select count(*) from public.push_subscriptions s
      join auth.users u on u.id=s.user_id
-    where u.email='linus\@arena.test')                       as linus_devices,
+    where u.email='linus@arena.test')                        as linus_devices,
   (select status_code from net._http_response order by created desc limit 1) as last_status,
   (select content     from net._http_response order by created desc limit 1) as last_body,
   (select event_type  from public.competition_events order by created_at desc limit 1) as last_event;"
