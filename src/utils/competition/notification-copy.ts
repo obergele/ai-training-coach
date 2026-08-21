@@ -34,15 +34,15 @@ export function buildNotificationCopy(
      * one sentence here that is true of EVERY event — every row carries a
      * points snapshot — which is what makes it usable as the fallback below.
      */
-    const scoreLine = { title: 'Workout Logged', body: `The score is now ${score}.` }
+    const scoreLine = { title: 'Treeni lisätty', body: `Tilanne on nyt ${score}.` }
 
     switch (event.eventType) {
         case 'lead_change':
             return {
-                title: 'Lead Stolen!',
+                title: 'Johtoasema vaihtunut',
                 body: event.category
-                    ? `${actor} just logged a ${event.category} session and took the lead (${score}).`
-                    : `${actor} just logged a workout and took the lead (${score}).`,
+                    ? `${actor} kävi treenaamassa, kun sä vaan laiskottelet (${score}).`
+                    : `${actor} kävi treenaamassa, kun sä vaan laiskottelet (${score}).`,
             }
         /**
          * Two branches of the trigger produce this event: the 3rd RUN of the
@@ -63,16 +63,14 @@ export function buildNotificationCopy(
          */
         case 'tie_secured':
             return {
-                title: 'Shield Activated',
+                title: 'Viikkotavoite suoritettu',
                 body:
                     event.category === 'RUN'
-                        ? `${actor} just finished their 3rd RUN. They have secured the tie.`
-                        : event.category
-                          ? `${actor} just finished their 1st ${event.category}. They have secured the tie.`
-                          : `${actor} just finished their workout. They have secured the tie.`,
+                        ? `${actor} juoksi kolmannen kerran tällä viikolle.`
+                        : `${actor} kävi treenamassa ja saavutti viikkotavoitteen.`,
             }
         case 'double_day':
-            return { title: 'Double Day', body: `${actor} logged their second session today.` }
+            return { title: 'Tuplapäivä!', body: `${actor} treenasi jo toista kertaa tänään.` }
         case 'standard':
             return scoreLine
         /**
