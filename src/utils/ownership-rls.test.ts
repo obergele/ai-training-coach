@@ -39,11 +39,11 @@ const stackIsUp = await checkStackIsUp()
 // `describe.skipIf(!stackIsUp)` lets this suite skip green when Docker is
 // down — fine on a laptop, not fine in CI. This is the broadest ownership
 // suite in the app: it is the only proof that a user cannot reach another
-// user's rows on any of the ten owned tables. Letting it vanish silently
+// user's rows on any of the eleven owned tables. Letting it vanish silently
 // would hide the security boundary going untested behind a passing build.
 guardCIStackDown(
     stackIsUp,
-    'ownership-rls.test.ts is the app-wide privacy boundary across all ten user-owned ' +
+    'ownership-rls.test.ts is the app-wide privacy boundary across all eleven user-owned ' +
         'tables and must not be allowed to skip silently — fix the stack instead of ignoring this.',
 )
 

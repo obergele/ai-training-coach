@@ -21,23 +21,18 @@ const VALID = {
  * A minimal query-builder fake. delete().eq().eq() has to resolve, and the
  * test needs to see BOTH eq calls -- the endpoint one and the user_id one --
  * because filtering by owner as well as by id is AGENTS.md multi-user rule 3.
+ *
+ * The same `eq` mock drives both links of the chain: the first call returns
+ * an object exposing `eq` again for the second call, which resolves the
+ * delete. Both invocations land in `eq.mock.calls`, which is what the test
+ * asserts on.
  */
 function stubUser(user: { id: string } | null) {
     const eq = vi.fn()
     const deleteResult = { error: null as { code: string } | null }
-    eq.mockImplementation(() => ({ eq, then: undefined, ...deleteResult }))
+    eq.mockImplementationOnce(() => ({ eq })).mockImplementation(() => Promise.resolve(deleteResult))
 
-    const chain = {
-        eq: vi.fn((col: string, val: unknown) => {
-            eq(col, val)
-            return {
-                eq: vi.fn((c2: string, v2: unknown) => {
-                    eq(c2, v2)
-                    return Promise.resolve(deleteResult)
-                }),
-            }
-        }),
-    }
+    const chain = { eq }
 
     mockGetUser.mockResolvedValue({ data: { user }, error: null })
     mockFrom.mockReturnValue({ upsert: mockUpsert, delete: vi.fn(() => chain) })

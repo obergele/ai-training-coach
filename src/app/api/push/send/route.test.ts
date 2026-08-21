@@ -71,7 +71,10 @@ describe('POST /api/push/send', () => {
     })
 
     it('rejects a wrong secret of the same length', async () => {
-        expect((await send({ event_id: EVENT_ID }, 'wrong-secret-0123456789abcd')).status).toBe(401)
+        // Same length as SECRET, differing only in the last byte -- this is
+        // the fixture that actually forces secretMatches past the length
+        // check and into the real timingSafeEqual comparison.
+        expect((await send({ event_id: EVENT_ID }, 'test-secret-0123456789abcdeg')).status).toBe(401)
         expect(mockSend).not.toHaveBeenCalled()
     })
 
