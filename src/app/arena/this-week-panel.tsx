@@ -76,7 +76,33 @@ export function ThisWeekPanel({
      * animation would just stop happening.
      */
     const celebrateOnce = useCelebration(celebrate)
-    const [celebrating] = useState(celebrateOnce)
+    const [celebrating, setCelebrating] = useState(celebrateOnce)
+
+    /**
+     * Latch the first KNOWN mode, which is not always the first render's.
+     *
+     * usePrefersReducedMotion deliberately answers "reduced" on the server,
+     * so that SSR never paints an animation's start state to someone who
+     * opted out. The cost is that a hydrating render reads reduced = true and
+     * useCelebration returns null; React corrects the preference immediately
+     * afterwards, but a plain useState initialiser has already taken the null
+     * and kept it forever.
+     *
+     * Feature 10 never hit that: its celebration arrives by router.push from
+     * the log form, a client-side navigation with no hydration in it, so the
+     * very first render already knows the real preference. Feature 12's push
+     * notification is a service worker opening or navigating a window, which
+     * is ALWAYS a full document load — so the deep link took the one path
+     * where the gate was already shut. It shipped animating nothing.
+     *
+     * Guarded on `!celebrating` so it stays a once-per-mount latch: the mode
+     * is written once and never revised, exactly as before.
+     * celebration-hydration.test.tsx is what holds this.
+     */
+    useEffect(() => {
+        /* eslint-disable-next-line react-hooks/set-state-in-effect */
+        if (celebrateOnce && !celebrating) setCelebrating(celebrateOnce)
+    }, [celebrateOnce, celebrating])
 
     /**
      * Read after mount, not during render. The server and the client can

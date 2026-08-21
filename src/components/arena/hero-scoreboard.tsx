@@ -89,6 +89,24 @@ function Points({ side, value, animate }: { side: PlayerSide; value: number; ani
 
     useEffect(() => {
         if (!animate) return
+
+        /**
+         * START the count-up here, not only end it.
+         *
+         * On a server-rendered load `animate` arrives false — the panel above
+         * cannot know the motion preference until after hydration — and flips
+         * true a render later. A `counting` that only ever initialised from
+         * useState had already settled on false by then, so the digit sat at
+         * its final value and the count-up never ran. That is precisely how
+         * feature 12's push deep link shipped animating nothing.
+         *
+         * On the client-side-navigation path this is a no-op: `counting` is
+         * already true from the initialiser and React bails out of the
+         * identical update.
+         */
+        /* eslint-disable-next-line react-hooks/set-state-in-effect */
+        setCounting(true)
+
         const timer = window.setTimeout(() => setCounting(false), COUNT_UP_DELAY_MS)
 
         return () => window.clearTimeout(timer)
@@ -161,6 +179,13 @@ export function HeroScoreboard({
 
     useEffect(() => {
         if (!animate) return
+
+        // Opened here as well as closed, for the same reason `counting` is
+        // above: on a server-rendered load `animate` turns on a render after
+        // mount, and a board that could only ever go live at mount would
+        // announce nothing for a celebration arriving by deep link.
+        /* eslint-disable-next-line react-hooks/set-state-in-effect */
+        setLive(true)
 
         const timer = window.setTimeout(() => setLive(false), LIVE_REGION_MS)
 
