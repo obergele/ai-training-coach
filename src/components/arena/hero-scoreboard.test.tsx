@@ -1,5 +1,5 @@
-import { describe, it, expect } from 'vitest'
-import { render, screen, waitFor } from '@testing-library/react'
+import { describe, it, expect, afterEach, vi } from 'vitest'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import { HeroScoreboard } from './hero-scoreboard'
 
 // Contract under test:
@@ -94,7 +94,7 @@ describe('HeroScoreboard dopamine hook', () => {
         expect(screen.getByRole('status')).toHaveTextContent('4')
     })
 
-    it('counts up only when animate is set', () => {
+    it('marks the celebrating side only when animate is set', () => {
         const { rerender } = renderBoard({ leftPoints: 4 })
         expect(screen.getByTestId('hero-left-points')).toHaveTextContent('4')
         rerender(
@@ -108,12 +108,12 @@ describe('HeroScoreboard dopamine hook', () => {
                 animate
             />,
         )
-        expect(screen.getByTestId('hero-left-points')).toHaveAttribute('data-counting', 'true')
+        expect(screen.getByTestId('hero-left-points')).toHaveAttribute('data-celebrating', 'true')
     })
 
     it('never animates the right (opponent) side', () => {
         renderBoard({ animate: true })
-        expect(screen.getByTestId('hero-right-points')).not.toHaveAttribute('data-counting')
+        expect(screen.getByTestId('hero-right-points')).not.toHaveAttribute('data-celebrating')
     })
 
     // The class used to be inert: `transition-transform` on a component that
@@ -228,5 +228,63 @@ describe('HeroScoreboard follows its props', () => {
         )
 
         expect(screen.getByTestId('hero-left-points')).toHaveTextContent('4')
+    })
+})
+
+/**
+ * M4. `animate` traces back to `celebrating`, which this-week-panel latches
+ * into state on mount and never clears — deliberately, so the choreography
+ * survives the later render that resolves `todayIndex`. Tying the live region
+ * straight to that prop therefore left the hero a `role="status"` carrying an
+ * sr-only score for the rest of the session, long after the last thing on it
+ * had stopped moving.
+ */
+describe('HeroScoreboard live region', () => {
+    afterEach(() => {
+        vi.useRealTimers()
+    })
+
+    async function settle() {
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(2000)
+        })
+    }
+
+    it('stops being a live region once the celebration is over', async () => {
+        vi.useFakeTimers()
+        renderBoard({ leftPoints: 4, animate: true })
+
+        expect(screen.getByRole('status')).toHaveTextContent('4')
+
+        await settle()
+
+        expect(screen.queryByRole('status')).not.toBeInTheDocument()
+        // Back to the static board, named the way it always was.
+        expect(screen.getByRole('img')).toHaveAccessibleName('OTTO 4, RIVAL 3')
+    })
+
+    // The consequence that reaches a user: ArenaToastStack is already a polite
+    // live region announcing "The score is now 3-2". A hero still live from a
+    // celebration minutes ago makes a screen reader say it twice.
+    it('does not announce a later opponent score change a second time', async () => {
+        vi.useFakeTimers()
+        const { rerender } = renderBoard({ leftPoints: 4, animate: true })
+
+        await settle()
+
+        rerender(
+            <HeroScoreboard
+                leftPoints={4}
+                rightPoints={4}
+                leftAccent="cyan"
+                rightAccent="lime"
+                leftName="OTTO"
+                rightName="RIVAL"
+                animate
+            />,
+        )
+
+        expect(screen.queryByRole('status')).not.toBeInTheDocument()
+        expect(screen.getByRole('img')).toHaveAccessibleName('OTTO 4, RIVAL 4')
     })
 })

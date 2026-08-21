@@ -28,6 +28,24 @@ const COUNT_UP_OFFSET = 'translateY(0.35em)'
 /** Short enough that the whole celebration, slide included, stays under 1.2s. */
 const COUNT_UP_DELAY_MS = 80
 
+/**
+ * The digit's `duration-500`, as a number. Tailwind needs the class name
+ * literal, so the value lives in two places and they move together.
+ */
+const COUNT_UP_DURATION_MS = 500
+
+/**
+ * How long the board stays a live region.
+ *
+ * Deliberately longer than the count-up, which is over at 580ms: a polite
+ * region whose content is removed a couple of hundred ms after it was queued
+ * is dropped outright by some screen readers. Held instead to the end of the
+ * ~1.2s the whole celebration choreography runs to — one extra beat before the
+ * board reverts to a static image costs nothing. The floor keeps that ordering
+ * true if either count-up constant is ever raised past it.
+ */
+const LIVE_REGION_MS = Math.max(1_200, COUNT_UP_DELAY_MS + COUNT_UP_DURATION_MS)
+
 function accentVars(accent: PlayerAccent): CSSProperties {
     return { '--arena-accent': `var(--arena-${accent})` } as CSSProperties
 }
@@ -73,7 +91,11 @@ function Points({ side, value, animate }: { side: PlayerSide; value: number; ani
     return (
         <span
             data-testid={`hero-${side}-points`}
-            data-counting={animate ? 'true' : undefined}
+            // Marks the side the celebration is playing on, for as long as
+            // this-week-panel's latch holds `animate` true — which is the
+            // panel's whole lifetime. Named for the side, not the phase: the
+            // ~580ms rising phase is `rising` above and is not exposed.
+            data-celebrating={animate ? 'true' : undefined}
             aria-hidden="true"
             // Transform only, and only while animating: a static board must not
             // carry an inline transform it never changes.
@@ -112,8 +134,29 @@ export function HeroScoreboard({
      * polite live region too, so a screen reader would announce a week that
      * ended days ago as if it had just changed. The static case keeps the
      * `role="img"` and label it has always had.
+     *
+     * `animate` cannot answer "is something moving" on its own, which is what
+     * this used to be: this-week-panel latches `celebrating` into state on
+     * mount and never clears it — deliberately, see its comment — so the prop
+     * stays true for the panel's whole lifetime. The hero therefore stayed
+     * `role="status"` with an sr-only score for the rest of the session, and
+     * every later change to it, an opponent's realtime event above all, was
+     * announced twice: once here and once by ArenaToastStack's "The score is
+     * now 3-2". So the window is timed here rather than inherited.
+     *
+     * Started from the prop and only ever cleared, exactly like `counting`
+     * above: a board that mounts static never becomes live, and one that
+     * mounts celebrating goes static once and stays there.
      */
-    const live = animate
+    const [live, setLive] = useState(animate)
+
+    useEffect(() => {
+        if (!animate) return
+
+        const timer = window.setTimeout(() => setLive(false), LIVE_REGION_MS)
+
+        return () => window.clearTimeout(timer)
+    }, [animate])
 
     return (
         <div

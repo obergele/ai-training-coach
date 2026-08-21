@@ -199,7 +199,7 @@ describe('ThisWeekPanel celebration', () => {
     it('animates the hero and the bar, and — once today resolves — today\'s box', async () => {
         renderPanel({}, 'p1', true)
 
-        expect(screen.getByTestId('hero-left-points')).toHaveAttribute('data-counting', 'true')
+        expect(screen.getByTestId('hero-left-points')).toHaveAttribute('data-celebrating', 'true')
 
         const fill = screen.getByTestId('tug-fill')
         const initialTransform = fill.style.transform
@@ -221,7 +221,7 @@ describe('ThisWeekPanel celebration', () => {
     it('renders the identical final state without celebrating', async () => {
         renderPanel({}, 'p1', false)
 
-        expect(screen.getByTestId('hero-left-points')).not.toHaveAttribute('data-counting')
+        expect(screen.getByTestId('hero-left-points')).not.toHaveAttribute('data-celebrating')
 
         await act(async () => {
             await vi.advanceTimersByTimeAsync(500)
