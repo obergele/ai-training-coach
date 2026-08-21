@@ -152,10 +152,29 @@ ON CONFLICT (endpoint) DO UPDATE
       auth    = excluded.auth;
 ```
 
-is what makes a shared phone correct: the row follows whoever most recently enabled
-notifications on that browser. It also satisfies the FR criterion that a second
-device adds a second subscription rather than replacing the first — two devices are
-two endpoints, and only a matching endpoint conflicts.
+satisfies the FR criterion that a second device adds a second subscription rather
+than replacing the first: two devices are two endpoints, and only a matching
+endpoint conflicts. Re-enabling on the same browser refreshes that row's keys
+rather than growing a duplicate.
+
+**Correction, made during implementation (Task 7).** An earlier draft of this
+section claimed the upsert also makes a shared phone correct, with the row
+following whoever most recently enabled notifications. **It does not.** The
+UPDATE policy is `USING (auth.uid() = user_id)`, so when the conflicting row
+belongs to a different user the update is refused and the statement fails with
+`42501`. The row does not transfer.
+
+Making it transfer would need `USING (true)`, which would let any authenticated
+user who learns an endpoint reassign that subscription to themselves, and would
+break AGENTS.md multi-user rule 1. That is a worse trade than the problem it
+solves. The real behaviour, which the route implements:
+
+- **Same user, same browser, re-enabling** — the common case — upserts cleanly
+  and refreshes the keys.
+- **Two devices, one user** — two endpoints, no conflict, two rows.
+- **A different user on the same browser** — refused with a 409 and an honest
+  message. There is no logout in this app, so reaching that state takes
+  deliberate effort, and a clear refusal beats a silent hijack.
 
 **There is no delete-on-logout, and the reason is that there is no logout.**
 `signOut` appears nowhere in `src/`. The FR's shared-device edge case has no hook to

@@ -1,0 +1,189 @@
+# Arena Wave 6 — web push, deep linking, and the taunt animation
+
+Feature 12, the last item in the Arena breakdown. Built 2026-08-21 on branch
+`arena-wave-6` off `main` at `97852ae`.
+
+- **Spec**: `docs/superpowers/specs/2026-08-21-arena-wave-6-design.md`
+- **Plan**: `docs/superpowers/plans/2026-08-21-arena-wave-6.md`
+- **Feature request**: `docs/ai/feature-requests/2026-08-18-arena-12-web-push.md`
+- **Shape**: serial, one track, eleven tasks, 93 TDD steps
+- **Status**: built and verified locally. **The Android device pass is outstanding**, and
+  the production deploy is prepared but NOT executed.
+
+## What the feature request got wrong
+
+Four things, all found before any code was written, three of which would have shipped
+green through unit tests.
+
+1. **`?celebrate=1` as the deep-link target.** That flag means *"the viewer just
+   scored"* — `this-week-panel` reconstructs the pre-workout tug-of-war position by
+   removing a point from the **viewer's** slot, and the hero counted up the viewer's own
+   digit. A push is only ever about the opponent, so the FR's link would have animated a
+   point the reader did not score, from a bar position wrong by two points of swing. The
+   FR was written 2026-08-18; feature 10 fixed the meaning of `celebrate` during Wave 5,
+   after it. Resolved by widening the flag to `'self' | 'opponent'`.
+2. **"Prefer a `SECURITY DEFINER` RPC over the service role key."** The ranking never
+   asks who calls the function. A webhook carries no session, so `auth.uid()` is NULL and
+   the only role available is `anon` — the role every browser holds through the
+   publishable key — and the function returns another user's push endpoints. Option 1 is
+   not a safer option 2; it is option 2 with the boundary moved somewhere less
+   defensible.
+3. **`updateSession()` 307s the webhook to `/login`.** Not mentioned anywhere in the FR,
+   and fatal: no notification would ever have been sent, with no error to explain it.
+4. **`COMPETITOR_ROUTES` 403s `/api/push/subscribe`.** Linus is the competitor-tier
+   player — half the competition — so the toggle would have failed for exactly one of the
+   two people the Arena exists for.
+
+A fifth was found in the **spec itself**, during Task 7: the `ON CONFLICT (endpoint)`
+upsert does not transfer a subscription between users, because the UPDATE policy is
+`USING (auth.uid() = user_id)`. The spec has been corrected in place.
+
+## The five things that live nowhere else
+
+### 1. The exact local Vault configuration
+
+Two secrets, per environment, **never created by a migration**. That separation is the
+whole reason Vault was chosen over a dashboard-baked trigger argument.
+
+```bash
+docker exec supabase_db_Sport-tracker psql -U postgres -d postgres \
+  -c "select vault.create_secret('http://host.docker.internal:3000/api/push/send', 'push_send_url');"
+
+openssl rand -hex 32      # keep this: it also goes in .env.local
+
+docker exec supabase_db_Sport-tracker psql -U postgres -d postgres \
+  -c "select vault.create_secret('<the hex string>', 'push_webhook_secret');"
+```
+
+`host.docker.internal`, not `localhost`: the **database** makes this call, from inside its
+own container, so `localhost` would resolve to Postgres itself.
+
+`vault.create_secret` fails on a duplicate name. To change one, look the id up in
+`vault.secrets` and call `vault.update_secret(id, new_secret)`.
+
+**A local database reset drops both.** They are environment configuration, not migration
+content — that is the design, and it is the cost of it. Re-create them after every reset
+or the trigger silently no-ops (correctly, but silently).
+
+### 2. Secret rotation is two ordered steps
+
+The shared secret exists in two places by necessity: **Vault**, read by
+`notify_push_endpoint()` which lives in the database and cannot read `process.env`; and
+**`PUSH_WEBHOOK_SECRET`**, read by the route.
+
+**Vault is authoritative.** Rotate it first, then the environment variable — never the
+reverse. A half-rotation stops every notification while every test still passes, because
+nothing in the test suite crosses that boundary.
+
+### 3. How the phone must be connected
+
+**A LAN address will not work.** Service workers and the Push API require a secure
+context, and `http://192.168.x.x:3000` is not one — registration fails outright, which
+presents as the feature being broken rather than the transport being wrong.
+
+Use Chrome DevTools port forwarding, which makes the phone see a real `localhost`:
+
+1. Enable Developer options and USB debugging on the phone; connect by USB.
+2. On the dev machine open `chrome://inspect/#devices`, tick **Discover USB devices**.
+3. **Port forwarding…** → add `3000` → `localhost:3000`. Tick "Enable port forwarding".
+4. On the phone, open Chrome to `http://localhost:3000`.
+
+Fallback if USB is unavailable: an HTTPS tunnel (`cloudflared tunnel --url
+http://localhost:3000`), and update the Vault `push_send_url` to match.
+
+**Which route was actually used is recorded in the device-pass section below**, because
+the two are not equivalent.
+
+### 4. What was NOT verified automatically
+
+- **The delivery trigger has no automated test.** PostgREST cannot reach `vault.*` or
+  `net.*` — they are outside the exposed schemas, and exposing them to make a test
+  convenient would be a far worse trade than the missing test. Verified by hand through
+  `psql`; see below. This joins the two Wave 2 test gaps the index already records for the
+  same reason.
+- **A plan inaccuracy worth recording**: the plan's suggested probe query selects a `url`
+  column from `net._http_response`. That column does not exist — the response table holds
+  `id, status_code, content_type, headers, content, timed_out, error_msg, created`, and
+  the URL lives in `net.http_request_queue`, which the background worker drains.
+- **`get-tier.ts` still logs `Failed to load tier: Auth session missing!`** on every
+  logged-out render. Visible throughout this wave's dev-server output. Pre-existing, and
+  already on the index's Wave 7 list; not touched here.
+
+### 5. The production deploy, prepared and NOT executed
+
+Needs separate explicit human approval. Nothing below has been run.
+
+1. `npx supabase db push` for the three new migrations (`20260821000000`,
+   `20260821001000`, `20260821002000`), under the approval sequence in AGENTS.md.
+2. Vercel environment variables: `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`,
+   `PUSH_WEBHOOK_SECRET`, `SUPABASE_SECRET_KEY`.
+3. Two production Vault secrets, with `push_send_url` pointing at the **production
+   origin**, not `host.docker.internal`.
+4. Confirm `npx supabase migration list --linked` shows local and remote matching.
+
+Note that `20260820010000_privacy_hardening.sql` and `20260820005000` from Wave 5 are
+**also still undeployed**. A deploy now carries them too, and their revokes change
+production's grant surface. Read Wave 5's run log before approving.
+
+## Local end-to-end verification
+
+Dev server run against the **local** stack, not the hosted project:
+
+```bash
+NEXT_PUBLIC_SUPABASE_URL=http://127.0.0.1:55321 \
+NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=<local publishable key> \
+npm run dev
+```
+
+| Check | Result |
+|---|---|
+| `POST /api/push/send` with no secret | **401 from the route**, not 307 to `/login` — the middleware fix works |
+| Same with the shared secret, unknown event id | `200 {"sent":0}` |
+| `sessions` INSERT → trigger → `competition_events` → pg_net → route | `net._http_response` shows **200 `{"sent":0}`** |
+| `get_push_targets` on that event | returns the event, both display names, and **only Linus's** subscription |
+| Real send to a bogus FCM endpoint | FCM answered **410 Gone**; the wrapper classified it `gone` and the route **deleted the row** |
+| Trigger with `push_send_url` removed | no request queued, and the INSERT still succeeded |
+
+The 410 result is the strongest of these. It exercised the whole path against the **real**
+push service: VAPID keys signed correctly (FCM accepted the JWT and answered semantically
+rather than with a 401), `web-push` transmitted, the wrapper classified, and the automatic
+cleanup criterion — *"a subscription that returns 404/410 is deleted automatically"* —
+happened for real rather than against a mock.
+
+## The Android device pass — OUTSTANDING
+
+Everything above stops at the network boundary. These need a real phone and cannot be
+faked. Sign in as **`linus@arena.test`** (`password123!`) deliberately: he is the
+competitor tier, the user the allow-list would have 403'd.
+
+- [ ] Install to the home screen. The manifest icon and name appear.
+- [ ] `/settings` shows the Notifications card with "Enable notifications".
+- [ ] Tapping it raises the Chrome permission prompt. **If it does not, the gesture rule
+      was broken** and `requestPermission()` is being called after an await.
+- [ ] Accepting shows "Notifications are on for this device", and a row appears in
+      `push_subscriptions`.
+- [ ] With the app closed, logging a TENNIS session as Ada puts a notification on the lock
+      screen carrying feature 11's copy.
+- [ ] Tapping it opens This Week with the **opponent's** score counting up and the bar
+      swinging toward them.
+- [ ] With the app already open, a second event's notification **focuses the existing tab**
+      rather than opening a new one.
+- [ ] A **Sick** session as Ada produces no push at all (it scores nothing, so feature 11
+      writes no event).
+- [ ] Turning notifications off deletes the row and silences the next event.
+- [ ] With both players subscribed, logging as Ada notifies **only Linus** — never the
+      actor. One 200 per event in `net._http_response`, not two.
+
+**Connection route used:** _(record USB port forwarding or tunnel here)_
+
+## Wave 7 follow-ups raised by this wave
+
+- **The opponent celebration pops no day box.** `daily-showdown.tsx` hardcodes
+  `animate={false}` for the right column, so only the viewer's own workout animates a box.
+  Deliberate here — the box means "your workout landed here" — but if the taunt should be
+  complete, that component needs a side the way the hero got one.
+- **`notify_push_endpoint` has no failure alert**, exactly like `emit_competition_event`.
+  Same fix, second stable prefix: `notify_push_endpoint failed for event %`.
+- **The delivery trigger has no automated test**, for the PostgREST reason above. Would
+  need a direct `pg` connection in the test stack — the same thing the Wave 2
+  `search_path` gap needs.
