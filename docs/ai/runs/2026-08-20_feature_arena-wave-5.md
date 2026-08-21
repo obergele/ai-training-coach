@@ -19,8 +19,10 @@ Features 10, 11 and 13, built 2026-08-20 → 2026-08-21 on branch `arena-wave-5`
 ## Result
 
 Zero-conflict three-way merge. 58 test files, **681 tests passing** against a freshly reset
-stack with all five Wave 5 migrations applied in sequence. `next build` clean. Security review
-clean. Cross-user realtime **proven in a real browser**.
+stack with all three Wave 5 migrations applied in sequence (`db reset` replays the whole
+directory, so its output lists more than this wave added — that is where an earlier "five" in
+this document came from). `next build` clean. Security review clean. Cross-user realtime
+**proven in a real browser**.
 
 ## What the seed bought
 
@@ -171,8 +173,15 @@ took 55–80 s.
 1. Gym and Home workouts still do not score; a gym session must also be logged on `/log`.
 2. Editing or deleting a session emits no event — the trigger is INSERT-only, so a delivered
    toast's score can be stale. The Arena re-renders correctly on next load.
-3. **Nothing is deployed.** All five migrations are the record of intent; applying them to
+3. An event row carries a points snapshot and nothing else, so the live layer cannot settle
+   `outcome`, `runCount`/`gymCount`/`safetyNetSecured` or `days`. `tie_secured` and `double_day`
+   make claims about all four — the shield, the frozen bar, the tied countdown, today's box — so
+   they now cost the receiving client a `router.refresh()` instead of a local write, and the panel
+   resettles from the server as a whole. `standard` and `lead_change` claim only the score, which
+   IS in the row, and keep the instant no-round-trip path. Anything that later widens the row (a
+   run/gym count, a day breakdown) could move those two back onto the fast path.
+4. **Nothing is deployed.** All three migrations are the record of intent; applying them to
    production needs explicit human approval, every time.
-4. Feature 12 will need a Supabase Database Webhook that no migration captures.
+5. Feature 12 will need a Supabase Database Webhook that no migration captures.
    `competition_events` is now in the `supabase_realtime` publication, which is the piece it
    builds on.
