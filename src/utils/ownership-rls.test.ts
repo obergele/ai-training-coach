@@ -54,12 +54,15 @@ guardCIStackDown(
 const PG_PERMISSION_DENIED = '42501'
 const PG_RAISE_EXCEPTION = 'P0001'
 
-// The ten user-owned tables (feature request's eleventh, push_subscriptions,
-// does not exist yet — feature 12 must add its own row here when it lands).
+// The eleven user-owned tables. push_subscriptions arrived with feature 12
+// (Wave 6). Its endpoint is UNIQUE across ALL users, not per user, which is
+// why every fixture below gives it a distinct one — two rows sharing an
+// endpoint would fail on the constraint rather than on a policy, and the
+// matrix would then pass for the wrong reason.
 const OWNED_TABLES = [
     'sessions', 'activity_types', 'weekly_goals', 'weight_logs', 'gym_logs',
     'home_logs', 'planned_sessions', 'google_calendar_credentials',
-    'planner_settings', 'profiles',
+    'planner_settings', 'profiles', 'push_subscriptions',
 ] as const
 type OwnedTable = (typeof OWNED_TABLES)[number]
 
@@ -93,6 +96,9 @@ const TOUCH: Record<OwnedTable, Record<string, unknown>> = {
     google_calendar_credentials: { refresh_token: 'HACKED-TOKEN' },
     planner_settings: { session_duration_minutes: 999 },
     profiles: { display_name: 'HACKED' },
+    // Never the endpoint: it is UNIQUE, so a cross-user UPDATE of it would
+    // fail on the constraint instead of on the policy.
+    push_subscriptions: { p256dh: 'HACKED' },
 }
 
 describe.skipIf(!stackIsUp)('ownership boundary across every user-owned table', () => {
@@ -242,6 +248,12 @@ describe.skipIf(!stackIsUp)('ownership boundary across every user-owned table', 
         await insertOwnedRow('planner_settings', {
             user_id: userAId,
         })
+        await insertOwnedRow('push_subscriptions', {
+            user_id: userAId,
+            endpoint: `https://fcm.googleapis.com/fcm/send/own-a-${stamp}`,
+            p256dh: `p256dh-a-${stamp}`,
+            auth: `auth-a-${stamp}`,
+        })
 
         // profiles: no manual insert. public.handle_new_user() already
         // created the row when the auth user above was created.
@@ -296,6 +308,12 @@ describe.skipIf(!stackIsUp)('ownership boundary across every user-owned table', 
         // neither yet — user A's fixture rows are what the denial tests use.
         bWrite.google_calendar_credentials = { user_id: userBId, refresh_token: `refresh-b-${stamp}` }
         bWrite.planner_settings = { user_id: userBId }
+        bWrite.push_subscriptions = {
+            user_id: userBId,
+            endpoint: `https://fcm.googleapis.com/fcm/send/own-b-${stamp}`,
+            p256dh: `p256dh-b-${stamp}`,
+            auth: `auth-b-${stamp}`,
+        }
 
         // Rows anon attempts. Fresh ids and fresh unique keys throughout: the
         // point of these payloads is that nothing but the missing privilege
@@ -316,6 +334,12 @@ describe.skipIf(!stackIsUp)('ownership boundary across every user-owned table', 
         }
         anonWrite.google_calendar_credentials = { user_id: userBId, refresh_token: `anon-${stamp}` }
         anonWrite.planner_settings = { user_id: userBId }
+        anonWrite.push_subscriptions = {
+            user_id: userAId,
+            endpoint: `https://fcm.googleapis.com/fcm/send/anon-${stamp}`,
+            p256dh: `p256dh-anon-${stamp}`,
+            auth: `auth-anon-${stamp}`,
+        }
         // profiles is the one payload that could not succeed even with the
         // privilege: `id` must reference an auth.users row, and every such
         // row already has a profile (handle_new_user creates it), so any id
