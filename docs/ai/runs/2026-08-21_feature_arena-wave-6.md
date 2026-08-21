@@ -78,21 +78,52 @@ nothing in the test suite crosses that boundary.
 ### 3. How the phone must be connected
 
 **A LAN address will not work.** Service workers and the Push API require a secure
-context, and `http://192.168.x.x:3000` is not one — registration fails outright, which
-presents as the feature being broken rather than the transport being wrong.
+context. `http://192.168.x.x:3000` is not one, so `navigator.serviceWorker` is undefined
+and the toggle renders its "this browser does not support notifications" state — which
+looks like the feature being broken rather than the transport being wrong. `localhost` is
+trustworthy by definition, which is why forwarding beats a LAN IP.
 
-Use Chrome DevTools port forwarding, which makes the phone see a real `localhost`:
+USB port forwarding, step by step:
 
-1. Enable Developer options and USB debugging on the phone; connect by USB.
-2. On the dev machine open `chrome://inspect/#devices`, tick **Discover USB devices**.
-3. **Port forwarding…** → add `3000` → `localhost:3000`. Tick "Enable port forwarding".
-4. On the phone, open Chrome to `http://localhost:3000`.
+1. On the phone: Settings > About phone > tap **Build number** seven times, then
+   Settings > System > Developer options > enable **USB debugging**.
+2. Connect by USB and set the connection mode to **File transfer / MTP**. Charging-only
+   mode blocks ADB on many devices.
+3. Accept the **Allow USB debugging?** prompt on the phone.
+4. Open **Chrome on the phone** — the device only appears below once Chrome is running.
+5. On the desktop, open `chrome://inspect/#devices` and tick **Discover USB devices**.
+   The phone should be listed by model.
+6. Click **Port forwarding...**, add `3000` -> `localhost:3000`, tick **Enable port
+   forwarding**, Done. Optionally add `55321` -> `localhost:55321` as well; that is only
+   needed for feature 11's in-app realtime toasts, not for push.
+7. On the phone, browse to `http://localhost:3000`.
+
+**Leave the `chrome://inspect` tab open.** Port forwarding stops when it closes.
+
+Why port 3000 alone is enough for the push test: login is a Server Action, so the phone
+never speaks to Supabase for auth, and the only file importing the browser Supabase
+client is `use-competition-events.ts` (the realtime toasts). Everything the push flow
+needs — sign-in, /settings, /api/push/subscribe, the Arena render — is same-origin.
+The client bundle points at `http://127.0.0.1:55321`, which on an unforwarded phone is
+the phone's own loopback, so realtime is the one thing that silently does nothing.
 
 Fallback if USB is unavailable: an HTTPS tunnel (`cloudflared tunnel --url
-http://localhost:3000`), and update the Vault `push_send_url` to match.
+http://localhost:3000`), and update the Vault `push_send_url` to match the tunnel origin.
 
-**Which route was actually used is recorded in the device-pass section below**, because
-the two are not equivalent.
+**Connection route actually used:** _(record USB forwarding or tunnel here)_
+
+One command to watch the whole chain while testing:
+
+```bash
+docker exec supabase_db_Sport-tracker psql -U postgres -d postgres -c "
+select
+  (select count(*) from public.push_subscriptions s
+     join auth.users u on u.id=s.user_id
+    where u.email='linus\@arena.test')                       as linus_devices,
+  (select status_code from net._http_response order by created desc limit 1) as last_status,
+  (select content     from net._http_response order by created desc limit 1) as last_body,
+  (select event_type  from public.competition_events order by created_at desc limit 1) as last_event;"
+```
 
 ### 4. What was NOT verified automatically
 
