@@ -1,7 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import type { CompetitionContext, WeekScore, YearGrid } from '@/utils/competition/types'
-import { parseCelebrate } from './page'
 
 const getUser = vi.fn()
 const loadArenaScreen = vi.fn()
@@ -80,16 +79,26 @@ describe('ArenaPage', () => {
         expect(screen.getByTestId('arena-tabs')).toHaveAttribute('data-initial-tab', 'this-week')
     })
 
-    it('passes celebrate=true through when the URL asks for it', async () => {
+    it('passes the self mode through when the URL asks for it', async () => {
         render(await ArenaPage({ searchParams: Promise.resolve({ celebrate: '1' }) }))
 
-        expect(screen.getByTestId('arena-tabs')).toHaveAttribute('data-celebrate', 'true')
+        expect(screen.getByTestId('arena-tabs')).toHaveAttribute('data-celebrate', 'self')
     })
 
-    it('passes celebrate=false through when the parameter is absent', async () => {
+    // Feature 12's deep link. The wire value is the word, not a second
+    // magic digit, and it has to survive the page as its own mode rather
+    // than collapsing into the self celebration.
+    it('passes the opponent mode through for a push deep link', async () => {
+        render(await ArenaPage({ searchParams: Promise.resolve({ celebrate: 'opponent' }) }))
+
+        expect(screen.getByTestId('arena-tabs')).toHaveAttribute('data-celebrate', 'opponent')
+    })
+
+    it('passes no mode through when the parameter is absent', async () => {
         render(await ArenaPage({ searchParams: Promise.resolve({}) }))
 
-        expect(screen.getByTestId('arena-tabs')).toHaveAttribute('data-celebrate', 'false')
+        // null, so React omits the attribute entirely.
+        expect(screen.getByTestId('arena-tabs')).not.toHaveAttribute('data-celebrate')
     })
 
     // A repeated ?celebrate=1&celebrate=0 arrives as an array; parseCelebrate
@@ -98,7 +107,7 @@ describe('ArenaPage', () => {
     it('reads the first entry when celebrate is repeated in the URL', async () => {
         render(await ArenaPage({ searchParams: Promise.resolve({ celebrate: ['1', '0'] }) }))
 
-        expect(screen.getByTestId('arena-tabs')).toHaveAttribute('data-celebrate', 'true')
+        expect(screen.getByTestId('arena-tabs')).toHaveAttribute('data-celebrate', 'self')
     })
 
     it('shows an empty state and no tab control when there is no competition', async () => {
@@ -142,23 +151,3 @@ describe('ArenaPage', () => {
     })
 })
 
-describe('parseCelebrate', () => {
-    it('is true only for the exact string "1"', () => {
-        expect(parseCelebrate('1')).toBe(true)
-    })
-
-    it('is false when absent', () => {
-        expect(parseCelebrate(undefined)).toBe(false)
-    })
-
-    it('is false for any other value', () => {
-        expect(parseCelebrate('true')).toBe(false)
-        expect(parseCelebrate('0')).toBe(false)
-        expect(parseCelebrate('<script>')).toBe(false)
-    })
-
-    it('reads the first entry of a repeated parameter', () => {
-        expect(parseCelebrate(['1', '0'])).toBe(true)
-        expect(parseCelebrate(['0', '1'])).toBe(false)
-    })
-})

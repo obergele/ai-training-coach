@@ -6,6 +6,7 @@ import { loadArenaScreen } from '@/utils/competition/queries'
 import { ArenaEmptyState } from './arena-empty-state'
 import { ArenaErrorState } from './arena-error-state'
 import { parseArenaTab } from './arena-tab'
+import { parseCelebrate } from './celebrate-mode'
 import { ArenaTabs } from './arena-tabs'
 
 /**
@@ -18,15 +19,6 @@ import { ArenaTabs } from './arena-tabs'
  */
 function ArenaLayout({ children, padBottom = true }: { children: ReactNode; padBottom?: boolean }) {
     return <div className={cn('mx-auto max-w-lg p-4', padBottom && 'pb-24')}>{children}</div>
-}
-
-/**
- * A boolean flag and nothing else. It is compared, never rendered, so no
- * value a stranger can put in the URL reaches the DOM. `?celebrate=1&celebrate=0`
- * is a real shape Next hands over as an array; the first entry wins.
- */
-export function parseCelebrate(value: string | string[] | undefined): boolean {
-    return (Array.isArray(value) ? value[0] : value) === '1'
 }
 
 /**

@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest'
 import { StrictMode } from 'react'
 import { renderHook } from '@testing-library/react'
+import type { CelebrateMode } from './celebrate-mode'
 import { useCelebration } from './use-celebration'
 
 function mockReducedMotion(reduced: boolean) {
@@ -13,32 +14,49 @@ function mockReducedMotion(reduced: boolean) {
 }
 
 describe('useCelebration', () => {
-    it('is false when the flag is not set', () => {
+    it('is null when no mode is set', () => {
         mockReducedMotion(false)
-        expect(renderHook(() => useCelebration(false)).result.current).toBe(false)
+        expect(renderHook(() => useCelebration(null)).result.current).toBeNull()
     })
 
-    it('is true on the first render when the flag is set', () => {
+    it('returns the mode on the first render', () => {
         mockReducedMotion(false)
-        expect(renderHook(() => useCelebration(true)).result.current).toBe(true)
+        expect(renderHook(() => useCelebration('self')).result.current).toBe('self')
     })
 
-    it('stays true across re-renders of the same mount, then never fires again', () => {
+    it('stays set across re-renders of the same mount, then never fires again', () => {
         mockReducedMotion(false)
         const { result, rerender } = renderHook(({ f }) => useCelebration(f), {
-            initialProps: { f: true },
+            initialProps: { f: 'self' as CelebrateMode | null },
         })
-        expect(result.current).toBe(true)
-        rerender({ f: false })
-        expect(result.current).toBe(false)
-        rerender({ f: true })
+        expect(result.current).toBe('self')
+        rerender({ f: null })
+        expect(result.current).toBeNull()
+        rerender({ f: 'self' })
         // The mount already spent its one celebration.
-        expect(result.current).toBe(false)
+        expect(result.current).toBeNull()
     })
 
-    it('is false under prefers-reduced-motion even with the flag set', () => {
+    it('is null under prefers-reduced-motion even with a mode set', () => {
         mockReducedMotion(true)
-        expect(renderHook(() => useCelebration(true)).result.current).toBe(false)
+        expect(renderHook(() => useCelebration('self')).result.current).toBeNull()
+    })
+
+    it('returns the mode it was given, so the caller knows who scored', () => {
+        mockReducedMotion(false)
+        expect(renderHook(() => useCelebration('opponent')).result.current).toBe('opponent')
+    })
+
+    // The single-fire gate is about the celebration, not about which one.
+    // Two different modes in one session still get exactly one animation.
+    it('spends the gate across modes, not per mode', () => {
+        mockReducedMotion(false)
+        const { result, rerender } = renderHook(({ f }) => useCelebration(f), {
+            initialProps: { f: 'self' as CelebrateMode | null },
+        })
+        expect(result.current).toBe('self')
+        rerender({ f: 'opponent' })
+        expect(result.current).toBeNull()
     })
 })
 
@@ -50,7 +68,7 @@ describe('useCelebration', () => {
 describe('useCelebration under StrictMode', () => {
     it('fires on mount even though StrictMode invokes the render twice', () => {
         mockReducedMotion(false)
-        const { result } = renderHook(() => useCelebration(true), { wrapper: StrictMode })
-        expect(result.current).toBe(true)
+        const { result } = renderHook(() => useCelebration('self'), { wrapper: StrictMode })
+        expect(result.current).toBe('self')
     })
 })

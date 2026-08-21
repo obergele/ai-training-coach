@@ -11,6 +11,7 @@ import {
     tugOfWarPosition,
 } from '@/utils/competition/score'
 import type { CompetitionContext, DayIndex, WeekScore } from '@/utils/competition/types'
+import type { CelebrateMode } from './celebrate-mode'
 import { DailyShowdown } from './daily-showdown'
 import { WeekCountdown } from './week-countdown'
 import { useCelebration } from './use-celebration'
@@ -33,13 +34,21 @@ export function todayIndexIn(timezone: string, now: Date): DayIndex {
 export function ThisWeekPanel({
     competition,
     thisWeek,
-    celebrate = false,
+    celebrate = null,
 }: {
     competition: CompetitionContext
     thisWeek: WeekScore
-    /** True immediately after logging a current-week session. Plays the
-     *  once-per-mount celebration choreography (feature 10). */
-    celebrate?: boolean
+    /**
+     * Which celebration to play once on mount, or null for none.
+     *
+     * 'self' arrives from src/app/log/actions.ts after the viewer logs a
+     * current-week session. 'opponent' arrives from a feature 12 push
+     * notification, which is only ever about the other player. The mode
+     * decides whose point comes off below and which digit counts up —
+     * read it from the wrong player and this panel states something false
+     * about who trained.
+     */
+    celebrate?: CelebrateMode | null
 }) {
     /**
      * useCelebration fires true for exactly one RENDER of its own hook
@@ -104,20 +113,27 @@ export function ThisWeekPanel({
     /**
      * Slot-absolute, then flipped to viewer-relative exactly as `position` is
      * on the line above — the two must be computed the same way or the bar
-     * animates the wrong direction. The viewer just scored exactly one
-     * point, so removing it reconstructs where the bar stood a moment ago.
+     * animates the wrong direction. Exactly one point was just scored, so
+     * removing it from the SCORER reconstructs where the bar stood a moment
+     * ago. Which player that is depends on the mode, and reading it from the
+     * viewer unconditionally is the bug feature 12 would otherwise have
+     * shipped: a push is always about the opponent.
      *
-     * "Exactly one point" is guaranteed by arenaRedirectFor in
-     * src/app/log/actions.ts, which only appends `celebrate=1` for a session
-     * that is in the current week, on or after the competition's `started_on`,
-     * and of an activity type that scores. A Sick day and a below-the-floor
-     * date both reach the Arena without the flag, so this branch never runs
-     * for a workout that moved nothing.
+     * "Exactly one point" holds for both modes, for two different reasons.
+     * For 'self' it is arenaRedirectFor in src/app/log/actions.ts, which only
+     * appends `celebrate=1` for a session in the current week, on or after
+     * the competition's `started_on`, and of an activity type that scores. A
+     * Sick day and a below-the-floor date both reach the Arena without the
+     * flag. For 'opponent' it is the deep link itself: that URL is only ever
+     * reached by tapping a notification, and a notification only exists
+     * because emit_competition_event wrote a row, which it does only for a
+     * session that scored.
      */
     const animateFrom = celebrating
         ? (() => {
-              const p1Before = competition.me === 'p1' ? thisWeek.p1.points - 1 : thisWeek.p1.points
-              const p2Before = competition.me === 'p2' ? thisWeek.p2.points - 1 : thisWeek.p2.points
+              const scorer = celebrating === 'self' ? competition.me : opponentSlot
+              const p1Before = scorer === 'p1' ? thisWeek.p1.points - 1 : thisWeek.p1.points
+              const p2Before = scorer === 'p2' ? thisWeek.p2.points - 1 : thisWeek.p2.points
               const absoluteBefore = tugOfWarPosition(p1Before, p2Before)
               return competition.me === 'p1' ? -absoluteBefore : absoluteBefore
           })()
@@ -134,7 +150,7 @@ export function ThisWeekPanel({
                 rightAccent={right.accent}
                 leftName={left.displayName}
                 rightName={right.displayName}
-                animate={celebrating ? 'left' : null}
+                animate={celebrating === 'self' ? 'left' : celebrating === 'opponent' ? 'right' : null}
             />
 
             <div className="flex items-center justify-between gap-4">
@@ -169,7 +185,7 @@ export function ThisWeekPanel({
                 right={right}
                 showGhosts
                 todayIndex={todayIndex}
-                animateDay={celebrating ? todayIndex : null}
+                animateDay={celebrating === 'self' ? todayIndex : null}
             />
         </div>
     )
