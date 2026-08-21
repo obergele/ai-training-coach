@@ -39,7 +39,15 @@ export const config = {
          * - _next/static (static files)
          * - _next/image (image optimization files)
          * - favicon.ico (favicon file)
+         * - manifest.json, sw.js (feature 12: a service worker script and a
+         *   web app manifest must be fetchable without a session, or the app
+         *   cannot install and the worker cannot register)
+         * - api/push/send (feature 12: the delivery webhook arrives from
+         *   Postgres with no session cookie. Without this exclusion
+         *   updateSession() 307s it to /login and every notification is
+         *   silently lost. The route is not left unguarded -- it requires the
+         *   shared secret and is never reachable from a browser.)
          */
-        '/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)',
+        '/((?!_next/static|_next/image|favicon.ico|manifest.json|sw.js|api/push/send|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)',
     ],
 }

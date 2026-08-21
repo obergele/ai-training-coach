@@ -9,7 +9,7 @@ const { mockUpdateSession, mockMaybeSingle } = vi.hoisted(() => ({
 vi.mock('@/utils/supabase/middleware', () => ({ updateSession: mockUpdateSession }))
 
 import { NextRequest, NextResponse } from 'next/server'
-import { middleware } from './middleware'
+import { middleware, config } from './middleware'
 
 function stubSession(tier: 'full' | 'competitor' | null, user: { id: string } | null = { id: 'user-1' }) {
     mockMaybeSingle.mockResolvedValue({ data: tier ? { tier } : null, error: null })
@@ -81,5 +81,61 @@ describe('middleware tier gate', () => {
 
         expect(result).toBe(response)
         expect(supabase.from).not.toHaveBeenCalled()
+    })
+})
+
+/**
+ * The matcher is an exported value, so its regex is an ordinary thing a test
+ * can evaluate. The suite above mocks updateSession and exercises the
+ * handler, which never sees an excluded path at all -- so without this the
+ * exclusions are unasserted, and a future edit narrowing the pattern would
+ * silently kill every push notification.
+ */
+describe('middleware matcher', () => {
+    /**
+     * ANCHORED. Next.js applies a matcher to the WHOLE pathname, but
+     * `new RegExp(src).test(p)` searches anywhere in the string -- which
+     * reports '/api/push/send' as matched, because the search succeeds at
+     * offset 4 on '/push/send'. Unanchored, this helper would say the
+     * exclusion is broken when it is fine, and mask a real break just as
+     * easily.
+     */
+    const matches = (pathname: string) =>
+        new RegExp('^' + config.matcher[0] + '$').test(pathname)
+
+    // The webhook one is load-bearing: a Postgres-originated request has no
+    // session cookie, so if the middleware sees it at all, updateSession()
+    // redirects it to /login and the push is lost with no error anywhere.
+    it('does not run on the push webhook, the service worker or the manifest', () => {
+        expect(matches('/api/push/send')).toBe(false)
+        expect(matches('/sw.js')).toBe(false)
+        expect(matches('/manifest.json')).toBe(false)
+    })
+
+    // The subscribe route IS session-authenticated and must still go through
+    // the middleware, or an unauthenticated caller reaches the handler.
+    it('still runs on the subscribe route', () => {
+        expect(matches('/api/push/subscribe')).toBe(true)
+    })
+
+    it('still runs on ordinary pages', () => {
+        expect(matches('/arena')).toBe(true)
+        expect(matches('/settings')).toBe(true)
+    })
+
+    /**
+     * The dot before the extension group must stay LITERAL, which is why the
+     * matcher writes it doubled. A single backslash inside a single-quoted JS
+     * string is not a recognised escape, so the parser drops it and the regex
+     * gets a bare dot matching ANY character -- '/reportXpng' would then count
+     * as a static asset and skip the middleware entirely.
+     *
+     * Checked both ways against Node before being written down: with the
+     * doubled backslash the second line is true, with a single one it is
+     * false. That second line is the assertion that discriminates.
+     */
+    it('excludes real image extensions but not a wildcard match', () => {
+        expect(matches('/photo.png')).toBe(false)
+        expect(matches('/photoXpng')).toBe(true)
     })
 })
