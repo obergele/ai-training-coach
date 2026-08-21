@@ -29,6 +29,13 @@ export function buildNotificationCopy(
     const actor = event.actorSlot === 'p1' ? names.p1 : names.p2
     const score = `${event.p1Points}-${event.p2Points}`
 
+    /**
+     * §6's `standard` line, named because two branches return it. It is the
+     * one sentence here that is true of EVERY event — every row carries a
+     * points snapshot — which is what makes it usable as the fallback below.
+     */
+    const scoreLine = { title: 'Workout Logged', body: `The score is now ${score}.` }
+
     switch (event.eventType) {
         case 'lead_change':
             return {
@@ -67,6 +74,30 @@ export function buildNotificationCopy(
         case 'double_day':
             return { title: 'Double Day', body: `${actor} logged their second session today.` }
         case 'standard':
-            return { title: 'Workout Logged', body: `The score is now ${score}.` }
+            return scoreLine
+        /**
+         * Unreachable for every member of the union, and worth writing anyway:
+         * `eventType` arrives from a Postgres column, and the type system has
+         * no vote on what a database returns. Without this the switch fell off
+         * the end and returned `undefined`, and the caller destructures the
+         * result inside a websocket callback — so one unexpected value would
+         * throw where nothing is listening. What kept that from happening was
+         * the CHECK constraint at 20260820000000:21, i.e. the database rather
+         * than this file.
+         *
+         * The fallback states only the score, which every event has. Inventing
+         * a new sentence for an event nobody has defined would be worse than
+         * saying less.
+         *
+         * `unhandled` is what keeps the switch exhaustive at COMPILE time now
+         * that a default exists: add a fifth event type and `event.eventType`
+         * stops narrowing to `never` here, and this line stops building.
+         */
+        default: {
+            const unhandled: never = event.eventType
+            void unhandled
+
+            return scoreLine
+        }
     }
 }

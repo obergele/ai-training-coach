@@ -347,4 +347,34 @@ describe('useCompetitionEvents', () => {
 
         expect(refresh).not.toHaveBeenCalled()
     })
+
+    /**
+     * M5. Client construction and subscribe are both wrapped, with an explicit
+     * "a missing toast beats a blank screen" rationale, and the trigger carries
+     * the same rationale in SQL. The message handler was the one link with no
+     * guard — and it runs inside a websocket callback, so anything it throws
+     * escapes into the realtime client rather than into an error boundary.
+     */
+    it('survives an event_type outside the four the code knows', () => {
+        const { result } = renderHook(() => useCompetitionEvents({ competition, thisWeek }))
+
+        expect(() => emit({ event_type: 'photo_finish', p1_points: 1, p2_points: 5 })).not.toThrow()
+
+        expect(result.current.week.p2.points).toBe(5)
+        expect(result.current.toasts[0]).toMatchObject({ title: 'Workout Logged' })
+    })
+
+    // A different malformed row, so the handler's own guard is exercised rather
+    // than buildNotificationCopy's fallback: `context['p3']` is undefined and
+    // reading `.accent` off it throws.
+    it('survives a malformed row and keeps working afterwards', () => {
+        const { result } = renderHook(() => useCompetitionEvents({ competition, thisWeek }))
+
+        expect(() => emit({ id: 'bad', actor_slot: 'p3' })).not.toThrow()
+
+        emit({ id: 'e2', p1_points: 1, p2_points: 6 })
+
+        expect(result.current.week.p2.points).toBe(6)
+        expect(result.current.toasts.map((toast) => toast.id)).toEqual(['e2'])
+    })
 })

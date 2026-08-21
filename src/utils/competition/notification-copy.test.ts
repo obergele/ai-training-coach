@@ -71,4 +71,25 @@ describe('buildNotificationCopy', () => {
         const copy = buildNotificationCopy({ ...base, eventType: 'lead_change', category: null }, names)
         expect(copy.body).toBe('Ada just logged a workout and took the lead (3-2).')
     })
+
+    /**
+     * M5. The switch is exhaustive over the union, so nothing in TypeScript
+     * stops it returning `undefined` for a value that reaches it from outside
+     * the type system — and every value here comes from a Postgres column. The
+     * CHECK constraint at 20260820000000:21 is what prevents it today, i.e. the
+     * database, not this function; and the caller destructures the result
+     * inside a websocket callback, where a TypeError takes the Arena down.
+     *
+     * §6's own `standard` line is the fallback because it is true of every
+     * event: the row always carries the score. Nothing new is invented, so the
+     * verbatim-copy constraint is untouched.
+     */
+    it('falls back to the score line for an event type it does not know', () => {
+        const copy = buildNotificationCopy(
+            { ...base, eventType: 'photo_finish' as CompetitionEvent['eventType'] },
+            names,
+        )
+
+        expect(copy).toEqual({ title: 'Workout Logged', body: 'The score is now 3-2.' })
+    })
 })

@@ -137,102 +137,131 @@ export function useCompetitionEvents({
         let channel: ReturnType<BrowserClient['channel']> | null = null
 
         function apply(row: CompetitionEventRow) {
-            const context = contextRef.current
-            const current = weekRef.current
-
             /**
-             * One gate, covering both the update and the toast, for two
-             * different reasons.
+             * The handler is guarded end to end, for the same reason the
+             * client construction below is, and it was the one link in this
+             * chain that was not. It runs inside a websocket callback: a throw
+             * here escapes into the realtime client rather than into an error
+             * boundary, so no React tree catches it, nothing is logged where a
+             * user would look, and the live layer simply stops.
              *
-             * The update: a back-dated log scores in its own week, so writing
-             * its points in here would show a total that belongs to another
-             * month, and refreshing for it would spend a round trip re-reading
-             * the week the row is not about.
+             * What could throw is not hypothetical. `event_type` and
+             * `actor_slot` are Postgres columns, so their values are policed by
+             * the database — the CHECK at 20260820000000:21 — and not by
+             * TypeScript. A row outside those constraints arrives here fully
+             * typed and entirely wrong.
              *
-             * The toast: every §6 line is unqualified present tense — "just
-             * finished their 3rd RUN", "logged their second session today",
-             * "The score is now 3-2" — so on a screen showing THIS week it
-             * reads as a claim about this week, whichever week the row is
-             * really about. A "Shield Activated" pill beside SafetyNetPips
-             * showing 1 of 3 runs does not look like news from last month; it
-             * looks like a bug.
-             *
-             * The rule underneath both halves is that a toast must never
-             * contradict the panel beside it. For an event in THIS week the
-             * panel can be brought into line — that is what the refresh below
-             * does. For an event in any other week nothing can, because this
-             * panel only ever renders the current one. Same principle, which
-             * is why it drops the toast here and resettles the panel there.
+             * Same trade the trigger makes in SQL and the subscribe below makes
+             * in JS: a missing toast beats a blank screen.
              */
-            if (row.iso_year !== current.isoYear || row.iso_week !== current.isoWeek) return
+            try {
+                const context = contextRef.current
+                const current = weekRef.current
 
-            /**
-             * Two shapes of update, chosen by what the toast about to appear
-             * actually claims — see PANEL_WIDE_EVENTS above.
-             *
-             * Score-only events take the fast path: the row carries the score,
-             * so the number moves in the same frame as the pill that announces
-             * it, with no round trip.
-             *
-             * The other two ask the server for the whole week instead. The row
-             * cannot settle `safetyNetSecured`, `outcome` or `days`, and
-             * deriving them from a partial row would be inventing state; but
-             * advancing `points` alone and leaving the rest is worse than
-             * either, because it pairs a pill reading "secured the tie" with
-             * pips still at 2 of 3, a bar still off-centre and an empty box in
-             * today's column, and it stays that way until the viewer
-             * navigates. One refresh moves all of it at once, a beat later.
-             *
-             * Deliberately no optimistic `points` write alongside the refresh:
-             * that would put the score ahead of the pips beside it for the
-             * length of the round trip, which is the same disagreement in
-             * miniature.
-             */
-            if (PANEL_WIDE_EVENTS.has(row.event_type)) {
-                router.refresh()
-            } else {
-                setWeek((previous) => ({
-                    ...previous,
-                    p1: { ...previous.p1, points: row.p1_points },
-                    p2: { ...previous.p2, points: row.p2_points },
-                }))
+                /**
+                 * One gate, covering both the update and the toast, for two
+                 * different reasons.
+                 *
+                 * The update: a back-dated log scores in its own week, so writing
+                 * its points in here would show a total that belongs to another
+                 * month, and refreshing for it would spend a round trip re-reading
+                 * the week the row is not about.
+                 *
+                 * The toast: every §6 line is unqualified present tense — "just
+                 * finished their 3rd RUN", "logged their second session today",
+                 * "The score is now 3-2" — so on a screen showing THIS week it
+                 * reads as a claim about this week, whichever week the row is
+                 * really about. A "Shield Activated" pill beside SafetyNetPips
+                 * showing 1 of 3 runs does not look like news from last month; it
+                 * looks like a bug.
+                 *
+                 * The rule underneath both halves is that a toast must never
+                 * contradict the panel beside it. For an event in THIS week the
+                 * panel can be brought into line — that is what the refresh below
+                 * does. For an event in any other week nothing can, because this
+                 * panel only ever renders the current one. Same principle, which
+                 * is why it drops the toast here and resettles the panel there.
+                 */
+                if (row.iso_year !== current.isoYear || row.iso_week !== current.isoWeek) return
+
+                /**
+                 * Two shapes of update, chosen by what the toast about to appear
+                 * actually claims — see PANEL_WIDE_EVENTS above.
+                 *
+                 * Score-only events take the fast path: the row carries the score,
+                 * so the number moves in the same frame as the pill that announces
+                 * it, with no round trip.
+                 *
+                 * The other two ask the server for the whole week instead. The row
+                 * cannot settle `safetyNetSecured`, `outcome` or `days`, and
+                 * deriving them from a partial row would be inventing state; but
+                 * advancing `points` alone and leaving the rest is worse than
+                 * either, because it pairs a pill reading "secured the tie" with
+                 * pips still at 2 of 3, a bar still off-centre and an empty box in
+                 * today's column, and it stays that way until the viewer
+                 * navigates. One refresh moves all of it at once, a beat later.
+                 *
+                 * Deliberately no optimistic `points` write alongside the refresh:
+                 * that would put the score ahead of the pips beside it for the
+                 * length of the round trip, which is the same disagreement in
+                 * miniature.
+                 */
+                if (PANEL_WIDE_EVENTS.has(row.event_type)) {
+                    router.refresh()
+                } else {
+                    setWeek((previous) => ({
+                        ...previous,
+                        p1: { ...previous.p1, points: row.p1_points },
+                        p2: { ...previous.p2, points: row.p2_points },
+                    }))
+                }
+
+                // The viewer's own workout already got feature 10's celebration on
+                // the way in. Toasting it again would tell them what they just did.
+                if (row.actor_slot === context.me) return
+
+                const { title, body } = buildNotificationCopy(
+                    {
+                        id: row.id,
+                        competitionId: row.competition_id,
+                        actorSlot: row.actor_slot,
+                        eventType: row.event_type,
+                        category: row.category,
+                        p1Points: row.p1_points,
+                        p2Points: row.p2_points,
+                        isoYear: row.iso_year,
+                        isoWeek: row.iso_week,
+                        createdAt: row.created_at,
+                    },
+                    { p1: context.p1.displayName, p2: context.p2.displayName },
+                )
+
+                /**
+                 * Read here and not inside the updater below. React can invoke
+                 * a state updater more than once and calls it on its own stack,
+                 * outside this try — so a malformed `actor_slot`, which is a
+                 * database value exactly as `event_type` is, threw straight
+                 * past the guard from in there. An updater that closes over an
+                 * already-finished value cannot.
+                 */
+                const accent = context[row.actor_slot].accent
+
+                /**
+                 * Oldest out, and the same event never twice. Realtime can redeliver
+                 * an INSERT after a reconnect, and the event id IS the toast id: a
+                 * second copy would put two React children under one key, and
+                 * `dismiss` would then remove both at once. The id check is what
+                 * prevents that — reusing the id alone never did.
+                 */
+                setToasts((current) => {
+                    if (current.some((toast) => toast.id === row.id)) return current
+
+                    return [...current, { id: row.id, title, body, accent }].slice(-MAX_TOASTS)
+                })
+            } catch {
+                // Nothing to report and nothing to retry: the server-rendered
+                // score is still on screen, and the next event still arrives.
             }
-
-            // The viewer's own workout already got feature 10's celebration on
-            // the way in. Toasting it again would tell them what they just did.
-            if (row.actor_slot === context.me) return
-
-            const { title, body } = buildNotificationCopy(
-                {
-                    id: row.id,
-                    competitionId: row.competition_id,
-                    actorSlot: row.actor_slot,
-                    eventType: row.event_type,
-                    category: row.category,
-                    p1Points: row.p1_points,
-                    p2Points: row.p2_points,
-                    isoYear: row.iso_year,
-                    isoWeek: row.iso_week,
-                    createdAt: row.created_at,
-                },
-                { p1: context.p1.displayName, p2: context.p2.displayName },
-            )
-
-            /**
-             * Oldest out, and the same event never twice. Realtime can redeliver
-             * an INSERT after a reconnect, and the event id IS the toast id: a
-             * second copy would put two React children under one key, and
-             * `dismiss` would then remove both at once. The id check is what
-             * prevents that — reusing the id alone never did.
-             */
-            setToasts((current) => {
-                if (current.some((toast) => toast.id === row.id)) return current
-
-                return [
-                    ...current,
-                    { id: row.id, title, body, accent: context[row.actor_slot].accent },
-                ].slice(-MAX_TOASTS)
-            })
         }
 
         // Realtime does not backfill, so a drop means events may have been
