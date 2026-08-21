@@ -112,6 +112,17 @@ describe('pushTargetsSchema', () => {
         })
         expect(result.success).toBe(false)
     })
+
+    // toCompetitionEvent() assigns this straight into CompetitionEvent['category']
+    // with no runtime check of its own, so a category the CHECK constraint would
+    // reject must be caught here, at the schema boundary.
+    it('rejects a category the database CHECK constraint would not allow', () => {
+        const result = pushTargetsSchema.safeParse({
+            ...targets,
+            event: { ...targets.event, category: 'invented' },
+        })
+        expect(result.success).toBe(false)
+    })
 })
 
 describe('constants', () => {
@@ -131,7 +142,7 @@ describe('toCompetitionEvent', () => {
         competition_id: '3f2504e0-4f89-11d3-9a0c-0305e82c3302',
         actor_slot: 'p2' as const,
         event_type: 'lead_change' as const,
-        category: 'TENNIS',
+        category: 'TENNIS' as const,
         p1_points: 2,
         p2_points: 3,
         iso_year: 2026,

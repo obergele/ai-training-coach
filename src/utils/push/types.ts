@@ -2,6 +2,25 @@ import { z } from 'zod'
 import type { CompetitionEvent } from '@/utils/competition/notification-copy'
 
 /**
+ * Mirrors `WorkoutCategory` in `@/utils/competition/types` and the
+ * `activity_types_category_check` CHECK constraint. Zod can't derive an enum
+ * from a TS union at runtime, so the values are repeated here; if the CHECK
+ * constraint ever grows a new category, this list and the TS union both need
+ * the addition.
+ */
+const WORKOUT_CATEGORIES = [
+    'RUN',
+    'GYM',
+    'TENNIS',
+    'CYCLING',
+    'SWIM',
+    'SKATING',
+    'TREADMILL',
+    'SKIING',
+    'OTHER',
+] as const
+
+/**
  * Everything that crosses a wire in feature 12, in one place.
  *
  * Two naming rules, both deliberate. Anything the DATABASE produces keeps its
@@ -55,7 +74,7 @@ export const pushTargetsSchema = z.object({
         competition_id: z.uuid(),
         actor_slot: z.enum(['p1', 'p2']),
         event_type: z.enum(['lead_change', 'tie_secured', 'double_day', 'standard']),
-        category: z.string().nullable(),
+        category: z.enum(WORKOUT_CATEGORIES).nullable(),
         p1_points: z.number().int(),
         p2_points: z.number().int(),
         iso_year: z.number().int(),
@@ -117,7 +136,7 @@ export function toCompetitionEvent(event: PushTargets['event']): CompetitionEven
         competitionId: event.competition_id,
         actorSlot: event.actor_slot,
         eventType: event.event_type,
-        category: event.category as CompetitionEvent['category'],
+        category: event.category,
         p1Points: event.p1_points,
         p2Points: event.p2_points,
         isoYear: event.iso_year,
