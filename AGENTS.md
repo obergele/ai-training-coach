@@ -329,6 +329,10 @@ Required variables (set in `.env.local`, never commit this file):
 | `GOOGLE_CLIENT_ID` | OAuth client ID for the Weekly Planner's Google Calendar integration (server-only) |
 | `GOOGLE_CLIENT_SECRET` | OAuth client secret for the same integration (server-only, never expose to the client) |
 | `TOKEN_ENCRYPTION_KEY` | 32-byte AES-256-GCM key (base64), used to encrypt Google refresh/access tokens at rest. Generate with `openssl rand -base64 32`. Rotating it invalidates all stored Google Calendar connections — affected users must reconnect. |
+| `VAPID_PUBLIC_KEY` | Public VAPID key for Web Push (feature 12). Server-only as a variable; it reaches the browser as a prop from `/settings`, never as `NEXT_PUBLIC_`. Generate the pair with `npx web-push generate-vapid-keys`. |
+| `VAPID_PRIVATE_KEY` | VAPID signing key. Server-only, never `NEXT_PUBLIC_`. Rotating it invalidates every stored push subscription — both players must re-enable notifications. |
+| `VAPID_SUBJECT` | `mailto:` contact required by the Web Push spec. |
+| `PUSH_WEBHOOK_SECRET` | Shared secret `/api/push/send` compares the incoming `Authorization` header against. **Vault holds the authoritative copy** (`push_webhook_secret`, read by `notify_push_endpoint()`, which lives in the database and cannot read `process.env`); this variable is set from it, never the reverse. Rotation is two ordered steps — Vault first, then this — and a half-rotation silently stops every notification while every test still passes. |
 
 Variables prefixed with `NEXT_PUBLIC_` are exposed to the browser. Never put secret keys in `NEXT_PUBLIC_`-prefixed variables.
 
