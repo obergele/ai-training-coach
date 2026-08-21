@@ -40,6 +40,7 @@ const eslintConfig = defineConfig([
      * extra copies of the repo to scan.
      */
     ".claude/worktrees/**",
+    "**/.claude/worktrees/**",
     ".worktrees/**",
     "**/.worktrees/**",
   ]),
