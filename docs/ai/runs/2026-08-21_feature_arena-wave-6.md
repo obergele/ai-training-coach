@@ -185,7 +185,7 @@ happened for real rather than against a mock.
 
 ## The Android device pass — DONE (2026-08-21)
 
-Real Android phone, Chrome, signed in as `linus\@arena.test` — deliberately the
+Real Android phone, Chrome, signed in as `linus@arena.test` — deliberately the
 competitor tier, the user the allow-list would have 403'd.
 
 - [x] Installed to the home screen; manifest icon and name correct.
