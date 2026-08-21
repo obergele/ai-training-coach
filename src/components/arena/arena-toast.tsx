@@ -27,11 +27,20 @@ export type ArenaToastStackProps = {
 export const TOAST_DURATION_MS = 5000
 
 /**
- * Belt to the hook's braces. The hook already caps its stack, but this
- * component is what the FR's "never covers the hero" promise rests on, so it
- * enforces its own ceiling rather than trusting its caller to.
+ * How many pills the stack ever shows. Three stack to about 200px, which is
+ * what the bottom-anchored stack fits above the nav on a 360x640 screen
+ * without reaching the hero — measured in a browser, not assumed, and worked
+ * through in ArenaToastStack's comment below.
+ *
+ * Exported because use-competition-events.ts caps its own accumulating array
+ * to the same ceiling. Two independent slices is deliberate — this component
+ * is what the FR's "never covers the hero" promise rests on, so it enforces
+ * the limit rather than trusting its caller to. Two independent NUMBERS was
+ * not: the hook's copy was commented, this one was commented, and neither
+ * comment named the other, so raising one would have silently left the other
+ * winning.
  */
-const MAX_VISIBLE = 3
+export const MAX_VISIBLE_TOASTS = 3
 
 function ArenaToastPill({
     toast,
@@ -122,7 +131,7 @@ export function ArenaToastStack({ toasts, onDismiss }: ArenaToastStackProps) {
     // Newest last, so it renders closest to the nav and the older pills move
     // up and away. Oldest dropped: a stack that grew past three would climb
     // toward the scoreboard.
-    const visible = toasts.slice(-MAX_VISIBLE)
+    const visible = toasts.slice(-MAX_VISIBLE_TOASTS)
 
     return (
         <div

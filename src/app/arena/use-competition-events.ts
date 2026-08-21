@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
-import type { ArenaToast } from '@/components/arena/arena-toast'
+import { MAX_VISIBLE_TOASTS, type ArenaToast } from '@/components/arena/arena-toast'
 import { createClient } from '@/utils/supabase/client'
 import {
     buildNotificationCopy,
@@ -38,13 +38,6 @@ export type UseCompetitionEventsResult = {
 
 /** Module constant: a fresh [] each render would be a new identity every time. */
 const NO_TOASTS: ArenaToast[] = []
-
-/**
- * Three pills stack to about 200px, which is what the bottom-anchored stack
- * fits above the nav on a 360x640 screen without reaching the hero. Measured in
- * a browser, not assumed.
- */
-const MAX_TOASTS = 3
 
 /**
  * The event types whose §6 copy describes something no event row carries.
@@ -256,7 +249,9 @@ export function useCompetitionEvents({
                 setToasts((current) => {
                     if (current.some((toast) => toast.id === row.id)) return current
 
-                    return [...current, { id: row.id, title, body, accent }].slice(-MAX_TOASTS)
+                    return [...current, { id: row.id, title, body, accent }].slice(
+                        -MAX_VISIBLE_TOASTS,
+                    )
                 })
             } catch {
                 // Nothing to report and nothing to retry: the server-rendered
