@@ -301,7 +301,18 @@ accident before there was a second account; they are now load-bearing.
    through aggregate-only `SECURITY DEFINER` RPCs that verify membership, and
    through `competition_events`, which holds no identifying column. Raw rows
    never cross between users.
-7. **The service role key never appears in a route or an action.**
+7. **The service role key never appears in a route or an action — with one
+   named exception.** `src/app/api/push/send/route.ts` (feature 12, Wave 6)
+   holds it, because it is the only code path in the app with no user
+   session to act as: it is invoked by a Postgres trigger over HTTP and
+   must read the OPPONENT's push subscriptions. A `SECURITY DEFINER` RPC
+   cannot substitute — with no session `auth.uid()` is NULL, so the
+   function would have to be executable by `anon`, the role every browser
+   holds through the publishable key, and it returns another user's push
+   endpoints. The route is excluded from the middleware matcher and
+   rejects any request without the shared secret. **A second route wanting
+   this exception must argue for it separately; this one is not a
+   precedent.**
 8. **Nothing is logged that contains an email, a token, or a session payload.**
 
 `src/utils/ownership-rls.test.ts` enforces 1 and 4 against a real database.
@@ -329,6 +340,11 @@ Required variables (set in `.env.local`, never commit this file):
 | `GOOGLE_CLIENT_ID` | OAuth client ID for the Weekly Planner's Google Calendar integration (server-only) |
 | `GOOGLE_CLIENT_SECRET` | OAuth client secret for the same integration (server-only, never expose to the client) |
 | `TOKEN_ENCRYPTION_KEY` | 32-byte AES-256-GCM key (base64), used to encrypt Google refresh/access tokens at rest. Generate with `openssl rand -base64 32`. Rotating it invalidates all stored Google Calendar connections — affected users must reconnect. |
+| `VAPID_PUBLIC_KEY` | Public VAPID key for Web Push (feature 12). Server-only as a variable; it reaches the browser as a prop from `/settings`, never as `NEXT_PUBLIC_`. Generate the pair with `npx web-push generate-vapid-keys`. |
+| `VAPID_PRIVATE_KEY` | VAPID signing key. Server-only, never `NEXT_PUBLIC_`. Rotating it invalidates every stored push subscription — both players must re-enable notifications. |
+| `VAPID_SUBJECT` | `mailto:` contact required by the Web Push spec. |
+| `PUSH_WEBHOOK_SECRET` | Shared secret `/api/push/send` compares the incoming `Authorization` header against. **Vault holds the authoritative copy** (`push_webhook_secret`, read by `notify_push_endpoint()`, which lives in the database and cannot read `process.env`); this variable is set from it, never the reverse. Rotation is two ordered steps — Vault first, then this — and a half-rotation silently stops every notification while every test still passes. |
+| `SUPABASE_SECRET_KEY` | Supabase service role key. Read by `src/app/api/push/send/route.ts` and nowhere else — see multi-user rule 7. Never `NEXT_PUBLIC_`, never in a component or a Server Action. |
 
 Variables prefixed with `NEXT_PUBLIC_` are exposed to the browser. Never put secret keys in `NEXT_PUBLIC_`-prefixed variables.
 

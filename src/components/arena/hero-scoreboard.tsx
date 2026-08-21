@@ -13,12 +13,20 @@ export type HeroScoreboardProps = {
     /** Last Week only: which side drops to 50% opacity. */
     loser?: PlayerSide | null
     /**
-     * Feature 10's dopamine hook: count the left (viewer) side up from one
-     * below on mount. Never the right side — the opponent's score did not
-     * just change, so animating it would be counting up a number that never
-     * moved.
+     * Which side counts up from one below on mount, or null for a static
+     * board.
+     *
+     * Wave 5 wrote this as a boolean meaning "animate the left side",
+     * because the only celebration then was the viewer's own workout and
+     * the viewer is always on the left. Feature 12 added a second one —
+     * tapping a push notification, which is only ever about the OPPONENT.
+     * Animating the viewer's own digit for a point they did not score is a
+     * false statement about who trained, not a cosmetic mismatch. So the
+     * prop names a side rather than assuming one.
+     *
+     * See src/app/arena/celebrate-mode.ts for what chooses it.
      */
-    animate?: boolean
+    animate?: PlayerSide | null
     className?: string
 }
 
@@ -69,7 +77,8 @@ function Points({ side, value, animate }: { side: PlayerSide; value: number; ani
      * A copy is what froze this component: `useState(value)` re-synced only
      * inside the `animate` branch, so every non-celebrating render returned
      * early and the digits stayed pinned at their mount value — permanently
-     * on the right (opponent) side, which is never passed `animate`. New
+     * on whichever side was not celebrating, which before Wave 6 was always
+     * the right one, since `animate` was hardcoded to the left. New
      * points reach this component as a PROP change and never as a remount,
      * because arena-tabs keeps all three panels mounted and feeds This Week
      * from the realtime hook. `shown` is derived on every render instead, so
@@ -80,6 +89,24 @@ function Points({ side, value, animate }: { side: PlayerSide; value: number; ani
 
     useEffect(() => {
         if (!animate) return
+
+        /**
+         * START the count-up here, not only end it.
+         *
+         * On a server-rendered load `animate` arrives false — the panel above
+         * cannot know the motion preference until after hydration — and flips
+         * true a render later. A `counting` that only ever initialised from
+         * useState had already settled on false by then, so the digit sat at
+         * its final value and the count-up never ran. That is precisely how
+         * feature 12's push deep link shipped animating nothing.
+         *
+         * On the client-side-navigation path this is a no-op: `counting` is
+         * already true from the initialiser and React bails out of the
+         * identical update.
+         */
+        /* eslint-disable-next-line react-hooks/set-state-in-effect */
+        setCounting(true)
+
         const timer = window.setTimeout(() => setCounting(false), COUNT_UP_DELAY_MS)
 
         return () => window.clearTimeout(timer)
@@ -118,7 +145,7 @@ export function HeroScoreboard({
     leftName,
     rightName,
     loser = null,
-    animate = false,
+    animate = null,
     className,
 }: HeroScoreboardProps) {
     const sides = [
@@ -148,10 +175,17 @@ export function HeroScoreboard({
      * above: a board that mounts static never becomes live, and one that
      * mounts celebrating goes static once and stays there.
      */
-    const [live, setLive] = useState(animate)
+    const [live, setLive] = useState(animate !== null)
 
     useEffect(() => {
         if (!animate) return
+
+        // Opened here as well as closed, for the same reason `counting` is
+        // above: on a server-rendered load `animate` turns on a render after
+        // mount, and a board that could only ever go live at mount would
+        // announce nothing for a celebration arriving by deep link.
+        /* eslint-disable-next-line react-hooks/set-state-in-effect */
+        setLive(true)
 
         const timer = window.setTimeout(() => setLive(false), LIVE_REGION_MS)
 
@@ -189,7 +223,7 @@ export function HeroScoreboard({
                             loser === side && 'opacity-50',
                         )}
                     >
-                        <Points side={side} value={points} animate={side === 'left' && animate} />
+                        <Points side={side} value={points} animate={animate === side} />
                         <span
                             aria-hidden="true"
                             className="mt-2 max-w-24 truncate text-[0.625rem] font-bold tracking-widest text-muted-foreground uppercase"

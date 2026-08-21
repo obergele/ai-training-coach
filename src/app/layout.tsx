@@ -17,6 +17,7 @@ const geistMono = Geist_Mono({
 export const metadata: Metadata = {
   title: "Sports Tracker",
   description: "Track and analyze your fitness journey",
+  manifest: "/manifest.json",
 };
 
 export default async function RootLayout({

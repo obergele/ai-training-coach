@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { act, render, screen } from '@testing-library/react'
 import { makeCompetition, makeDays, makePlayerWeek, makeWeekScore } from '@/test/arena-fixtures'
+import type { CelebrateMode } from './celebrate-mode'
 import { ThisWeekPanel, todayIndexIn } from './this-week-panel'
 
 const TZ = 'Europe/Helsinki'
@@ -23,7 +24,7 @@ const linus = makePlayerWeek({
 function renderPanel(
     overrides: Parameters<typeof makeWeekScore>[0] = {},
     me: 'p1' | 'p2' = 'p1',
-    celebrate = false,
+    celebrate: CelebrateMode | null = null,
 ) {
     return render(
         <ThisWeekPanel
@@ -197,7 +198,7 @@ describe('ThisWeekPanel celebration', () => {
     // before today's box (only knowable as "today" after that same render)
     // ever gets a chance to animate at all.
     it('animates the hero and the bar, and — once today resolves — today\'s box', async () => {
-        renderPanel({}, 'p1', true)
+        renderPanel({}, 'p1', 'self')
 
         expect(screen.getByTestId('hero-left-points')).toHaveAttribute('data-celebrating', 'true')
 
@@ -218,8 +219,67 @@ describe('ThisWeekPanel celebration', () => {
         ).toHaveAttribute('data-animate', 'true')
     })
 
+    it('counts the opponent up and leaves the viewer alone in opponent mode', () => {
+        renderPanel({}, 'p1', 'opponent')
+
+        expect(screen.getByTestId('hero-right-points')).toHaveAttribute('data-celebrating', 'true')
+        expect(screen.getByTestId('hero-left-points')).not.toHaveAttribute('data-celebrating')
+    })
+
+    /**
+     * The bug this whole task exists to prevent, pinned as arithmetic.
+     *
+     * animateFrom reconstructs where the bar stood before the workout by
+     * removing one point from whoever scored. The fixture is Ada 4 - Linus 3
+     * with Ada (p1) viewing, so 'self' reconstructs 3-3 (dead centre) and
+     * 'opponent' reconstructs 4-2 (further toward Ada). Take the point off
+     * the wrong player and the bar starts on the wrong side of centre and
+     * swings the wrong way -- exactly what the feature request's celebrate=1
+     * deep link would have done for every push notification.
+     */
+    it('takes the point off the scorer slot, not always off the viewer', () => {
+        const asSelf = renderPanel({}, 'p1', 'self')
+        const selfStart = screen.getByTestId('tug-fill').style.transform
+        asSelf.unmount()
+
+        renderPanel({}, 'p1', 'opponent')
+        const opponentStart = screen.getByTestId('tug-fill').style.transform
+
+        expect(opponentStart).not.toBe(selfStart)
+    })
+
+    // Whoever scored, the week is 4-3 and the bar must LAND in the same
+    // place. Only the journey differs -- a mode that changed the destination
+    // would be rewriting the score rather than animating it.
+    it('settles both modes on the same final position', async () => {
+        const asOpponent = renderPanel({}, 'p1', 'opponent')
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(500)
+        })
+        const opponentEnd = screen.getByTestId('tug-fill').style.transform
+        asOpponent.unmount()
+
+        renderPanel({}, 'p1', 'self')
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(500)
+        })
+
+        expect(screen.getByTestId('tug-fill').style.transform).toBe(opponentEnd)
+    })
+
+    // Scoped out deliberately: the day box means "your workout landed here",
+    // and the opponent's did not. daily-showdown hardcodes animate={false}
+    // for the right column, so rather than widen a third Wave 4 component
+    // this mode simply pops no box. Asserted so nobody "fixes" it by
+    // accident and starts animating the viewer's own square.
+    it('does not pop a day box for an opponent celebration', () => {
+        renderPanel({}, 'p1', 'opponent')
+
+        expect(document.querySelectorAll('[data-animate="true"]')).toHaveLength(0)
+    })
+
     it('renders the identical final state without celebrating', async () => {
-        renderPanel({}, 'p1', false)
+        renderPanel({}, 'p1', null)
 
         expect(screen.getByTestId('hero-left-points')).not.toHaveAttribute('data-celebrating')
 
@@ -233,11 +293,11 @@ describe('ThisWeekPanel celebration', () => {
     })
 
     it('does not shift layout: the daily grid renders seven columns either way', () => {
-        const plain = renderPanel({}, 'p1', false)
+        const plain = renderPanel({}, 'p1', null)
         const boxes = plain.container.querySelectorAll('[data-testid="workout-box"]').length
         plain.unmount()
 
-        const party = renderPanel({}, 'p1', true)
+        const party = renderPanel({}, 'p1', 'self')
         expect(party.container.querySelectorAll('[data-testid="workout-box"]').length).toBe(boxes)
     })
 })

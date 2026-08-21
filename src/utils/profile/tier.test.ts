@@ -33,8 +33,27 @@ describe('isRouteAllowed - competitor tier', () => {
         }
     })
 
-    it('denies every API route', () => {
+    // Was "denies every API route" until feature 12 (Wave 6). It no longer
+    // is: /api/push is on the allow-list, because the competitor tier is
+    // half the competition and has to be able to enable notifications.
+    it('denies the API routes a competitor has no business calling', () => {
         expect(isRouteAllowed('competitor', '/api/import')).toBe(false)
         expect(isRouteAllowed('competitor', '/api/google/connect')).toBe(false)
+    })
+
+    it('lets a competitor reach the push subscribe endpoint', () => {
+        expect(isRouteAllowed('competitor', '/api/push/subscribe')).toBe(true)
+    })
+
+    // /api/push/send never reaches the middleware at all -- it is excluded
+    // from the matcher, because a webhook carries no session cookie -- but
+    // the allow-list entry covers the whole prefix, and that is worth
+    // pinning rather than leaving to inference.
+    it('allows the push prefix as a whole', () => {
+        expect(isRouteAllowed('competitor', '/api/push')).toBe(true)
+    })
+
+    it('does not allow a neighbour that merely shares the prefix string', () => {
+        expect(isRouteAllowed('competitor', '/api/pushover')).toBe(false)
     })
 })

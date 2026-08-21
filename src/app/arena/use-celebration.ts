@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useRef } from 'react'
+import type { CelebrateMode } from './celebrate-mode'
 import { usePrefersReducedMotion } from '@/lib/use-prefers-reduced-motion'
 
 /**
@@ -37,7 +38,7 @@ import { usePrefersReducedMotion } from '@/lib/use-prefers-reduced-motion'
  * showing that user the exact change they opted out of. See that hook for what
  * the safe answer costs.
  */
-export function useCelebration(celebrate: boolean): boolean {
+export function useCelebration(celebrate: CelebrateMode | null): CelebrateMode | null {
     const spent = useRef(false)
     const reduced = usePrefersReducedMotion()
 
@@ -56,7 +57,7 @@ export function useCelebration(celebrate: boolean): boolean {
     // it. A state flag would flip after this render's return value had already
     // been observed, so the celebration could never be read as true.
     /* eslint-disable-next-line react-hooks/refs */
-    if (!celebrate || reduced || spent.current) return false
+    if (!celebrate || reduced || spent.current) return null
 
-    return true
+    return celebrate
 }

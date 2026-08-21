@@ -42,7 +42,7 @@ const baseProps = {
     thisWeek: week,
     lastWeek: week,
     yearGrid: grid,
-    celebrate: false,
+    celebrate: null,
 }
 
 function renderTabs(initialTab: 'last-week' | 'this-week' | 'all-time' = 'this-week') {
@@ -274,7 +274,24 @@ describe('ArenaTabs', () => {
         window.history.replaceState(null, '', '/arena?tab=this-week&celebrate=1')
         vi.useFakeTimers({ shouldAdvanceTime: true })
 
-        render(<ArenaTabs {...baseProps} celebrate />)
+        render(<ArenaTabs {...baseProps} celebrate="self" />)
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(URL_SYNC_DEBOUNCE_MS)
+        })
+
+        expect(window.location.search).not.toContain('celebrate')
+        expect(window.location.search).toContain('tab=this-week')
+    })
+
+    // Feature 12's deep link carries celebrate=opponent, not celebrate=1.
+    // params.delete() removes by KEY, so it already handles both -- this
+    // pins that rather than leaving it to inference.
+    it('strips celebrate=opponent as readily as celebrate=1', async () => {
+        replaceState.mockRestore()
+        window.history.replaceState(null, '', '/arena?tab=this-week&celebrate=opponent')
+        vi.useFakeTimers({ shouldAdvanceTime: true })
+
+        render(<ArenaTabs {...baseProps} celebrate="opponent" />)
         await act(async () => {
             await vi.advanceTimersByTimeAsync(URL_SYNC_DEBOUNCE_MS)
         })
@@ -303,7 +320,7 @@ describe('ArenaTabs', () => {
         window.history.replaceState(null, '', '/arena?tab=this-week&celebrate=1&utm_source=push')
         vi.useFakeTimers({ shouldAdvanceTime: true })
 
-        render(<ArenaTabs {...baseProps} celebrate />)
+        render(<ArenaTabs {...baseProps} celebrate="self" />)
         // act(), for the celebration's rAF and 80ms settle -- see above.
         await act(async () => {
             await vi.advanceTimersByTimeAsync(URL_SYNC_DEBOUNCE_MS)

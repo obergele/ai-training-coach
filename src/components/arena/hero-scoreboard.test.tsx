@@ -89,7 +89,7 @@ describe('HeroScoreboard', () => {
 
 describe('HeroScoreboard dopamine hook', () => {
     it('renders the final value in the accessible label from the first frame', () => {
-        renderBoard({ leftPoints: 4, animate: true })
+        renderBoard({ leftPoints: 4, animate: 'left' })
         // The count-up is decoration; a screen reader hears the real score at once.
         expect(screen.getByRole('status')).toHaveTextContent('4')
     })
@@ -105,23 +105,48 @@ describe('HeroScoreboard dopamine hook', () => {
                 rightAccent="lime"
                 leftName="OTTO"
                 rightName="RIVAL"
-                animate
+                animate="left"
             />,
         )
         expect(screen.getByTestId('hero-left-points')).toHaveAttribute('data-celebrating', 'true')
     })
 
-    it('never animates the right (opponent) side', () => {
-        renderBoard({ animate: true })
+    it('animates the side it is told to, and only that side', () => {
+        renderBoard({ animate: 'left' })
+        expect(screen.getByTestId('hero-left-points')).toHaveAttribute('data-celebrating', 'true')
         expect(screen.getByTestId('hero-right-points')).not.toHaveAttribute('data-celebrating')
     })
+
+    // Feature 12's taunt. Wave 5 hardcoded the count-up to the left side, which
+    // was correct while `celebrate` only ever meant "you just scored" -- the
+    // viewer is always on the left. A push is only ever about the OPPONENT, so
+    // the animation has to be able to play on the right.
+    it('animates the right side when told to, for an opponent celebration', () => {
+        renderBoard({ animate: 'right' })
+        expect(screen.getByTestId('hero-right-points')).toHaveAttribute('data-celebrating', 'true')
+        expect(screen.getByTestId('hero-left-points')).not.toHaveAttribute('data-celebrating')
+    })
+
+    it('animates neither side when animate is null', () => {
+        renderBoard({ animate: null })
+        expect(screen.getByTestId('hero-left-points')).not.toHaveAttribute('data-celebrating')
+        expect(screen.getByTestId('hero-right-points')).not.toHaveAttribute('data-celebrating')
+    })
+
+    // The right-hand digit counting up from one below IS the taunt. This pins
+    // the direction, not just the marker attribute.
+    it('counts the right side up from one below on mount', () => {
+        renderBoard({ rightPoints: 4, animate: 'right' })
+        expect(screen.getByTestId('hero-right-points')).toHaveTextContent('3')
+    })
+
 
     // The class used to be inert: `transition-transform` on a component that
     // never set a transform, so the count-up was a bare digit swap 80ms in and
     // the 500ms was never spent. The digit now starts below its resting place
     // and slides up as the new number lands.
     it('actually moves the digit it promises to transition', () => {
-        renderBoard({ leftPoints: 4, animate: true })
+        renderBoard({ leftPoints: 4, animate: 'left' })
 
         const digit = screen.getByTestId('hero-left-points')
         expect(digit.className).toContain('transition-transform')
@@ -209,7 +234,7 @@ describe('HeroScoreboard follows its props', () => {
                 rightAccent="lime"
                 leftName="OTTO"
                 rightName="RIVAL"
-                animate
+                animate="left"
             />,
         )
         expect(screen.getByTestId('hero-left-points')).toHaveTextContent('2')
@@ -223,7 +248,7 @@ describe('HeroScoreboard follows its props', () => {
                 rightAccent="lime"
                 leftName="OTTO"
                 rightName="RIVAL"
-                animate
+                animate="left"
             />,
         )
 
@@ -252,7 +277,7 @@ describe('HeroScoreboard live region', () => {
 
     it('stops being a live region once the celebration is over', async () => {
         vi.useFakeTimers()
-        renderBoard({ leftPoints: 4, animate: true })
+        renderBoard({ leftPoints: 4, animate: 'left' })
 
         expect(screen.getByRole('status')).toHaveTextContent('4')
 
@@ -268,7 +293,7 @@ describe('HeroScoreboard live region', () => {
     // celebration minutes ago makes a screen reader say it twice.
     it('does not announce a later opponent score change a second time', async () => {
         vi.useFakeTimers()
-        const { rerender } = renderBoard({ leftPoints: 4, animate: true })
+        const { rerender } = renderBoard({ leftPoints: 4, animate: 'left' })
 
         await settle()
 
@@ -280,7 +305,7 @@ describe('HeroScoreboard live region', () => {
                 rightAccent="lime"
                 leftName="OTTO"
                 rightName="RIVAL"
-                animate
+                animate="left"
             />,
         )
 

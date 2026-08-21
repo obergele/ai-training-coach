@@ -14,6 +14,18 @@ export const COMPETITOR_ROUTES: readonly string[] = [
     '/settings',
     '/login',
     '/signup',
+    /**
+     * Feature 12 (Wave 6). The competitor tier is half the competition, so
+     * a player on it must be able to enable notifications. Without this
+     * entry the middleware answers /api/push/subscribe with 403 and the
+     * toggle fails for exactly one of the two people the Arena is for.
+     *
+     * /api/push/send sits under this prefix too but never reaches the
+     * middleware: it is excluded from the matcher in src/middleware.ts,
+     * because a webhook carries no session and would otherwise be
+     * redirected to /login. Its guard is the shared secret, not this list.
+     */
+    '/api/push',
 ]
 
 /** Matches an entry exactly, or as a path segment prefix — never `startsWith` alone. */

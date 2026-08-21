@@ -5,6 +5,7 @@ import { ArenaToastStack } from '@/components/arena/arena-toast'
 import type { CompetitionContext, WeekScore, YearGrid } from '@/utils/competition/types'
 import { AllTimePanel } from './all-time-panel'
 import { ARENA_TABS, type ArenaTab } from './arena-tab'
+import type { CelebrateMode } from './celebrate-mode'
 import { LastWeekPanel } from './last-week-panel'
 import { panelId, SegmentedTabs, tabId } from './segmented-tabs'
 import { ThisWeekPanel } from './this-week-panel'
@@ -41,7 +42,7 @@ export type ArenaTabsProps = {
      * from this server-rendered prop, not read back out of the URL -- see the
      * URL-sync effect below for why that direction only goes one way.
      */
-    celebrate: boolean
+    celebrate: CelebrateMode | null
 }
 
 export function ArenaTabs({
