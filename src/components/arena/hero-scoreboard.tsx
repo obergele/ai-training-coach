@@ -13,12 +13,20 @@ export type HeroScoreboardProps = {
     /** Last Week only: which side drops to 50% opacity. */
     loser?: PlayerSide | null
     /**
-     * Feature 10's dopamine hook: count the left (viewer) side up from one
-     * below on mount. Never the right side — the opponent's score did not
-     * just change, so animating it would be counting up a number that never
-     * moved.
+     * Which side counts up from one below on mount, or null for a static
+     * board.
+     *
+     * Wave 5 wrote this as a boolean meaning "animate the left side",
+     * because the only celebration then was the viewer's own workout and
+     * the viewer is always on the left. Feature 12 added a second one —
+     * tapping a push notification, which is only ever about the OPPONENT.
+     * Animating the viewer's own digit for a point they did not score is a
+     * false statement about who trained, not a cosmetic mismatch. So the
+     * prop names a side rather than assuming one.
+     *
+     * See src/app/arena/celebrate-mode.ts for what chooses it.
      */
-    animate?: boolean
+    animate?: PlayerSide | null
     className?: string
 }
 
@@ -69,7 +77,8 @@ function Points({ side, value, animate }: { side: PlayerSide; value: number; ani
      * A copy is what froze this component: `useState(value)` re-synced only
      * inside the `animate` branch, so every non-celebrating render returned
      * early and the digits stayed pinned at their mount value — permanently
-     * on the right (opponent) side, which is never passed `animate`. New
+     * on whichever side was not celebrating, which before Wave 6 was always
+     * the right one, since `animate` was hardcoded to the left. New
      * points reach this component as a PROP change and never as a remount,
      * because arena-tabs keeps all three panels mounted and feeds This Week
      * from the realtime hook. `shown` is derived on every render instead, so
@@ -118,7 +127,7 @@ export function HeroScoreboard({
     leftName,
     rightName,
     loser = null,
-    animate = false,
+    animate = null,
     className,
 }: HeroScoreboardProps) {
     const sides = [
@@ -148,7 +157,7 @@ export function HeroScoreboard({
      * above: a board that mounts static never becomes live, and one that
      * mounts celebrating goes static once and stays there.
      */
-    const [live, setLive] = useState(animate)
+    const [live, setLive] = useState(animate !== null)
 
     useEffect(() => {
         if (!animate) return
@@ -189,7 +198,7 @@ export function HeroScoreboard({
                             loser === side && 'opacity-50',
                         )}
                     >
-                        <Points side={side} value={points} animate={side === 'left' && animate} />
+                        <Points side={side} value={points} animate={animate === side} />
                         <span
                             aria-hidden="true"
                             className="mt-2 max-w-24 truncate text-[0.625rem] font-bold tracking-widest text-muted-foreground uppercase"

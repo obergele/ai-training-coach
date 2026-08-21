@@ -134,7 +134,7 @@ export function ThisWeekPanel({
                 rightAccent={right.accent}
                 leftName={left.displayName}
                 rightName={right.displayName}
-                animate={celebrating}
+                animate={celebrating ? 'left' : null}
             />
 
             <div className="flex items-center justify-between gap-4">
