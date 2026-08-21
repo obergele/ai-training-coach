@@ -287,4 +287,64 @@ describe('useCompetitionEvents', () => {
         expect(refresh).toHaveBeenCalledTimes(1)
         expect(result.current.toasts).toEqual([])
     })
+    /**
+     * I1. A `tie_secured` toast makes a claim about SafetyNetPips, the
+     * tug-of-war bar, the countdown and the daily grid — four fields no event
+     * row carries. Advancing `points` alone leaves every one of them stale
+     * beside a pill describing them, so these two event types resettle the
+     * whole panel from the server instead.
+     */
+    it('refreshes the panel for a tie_secured event instead of advancing points alone', () => {
+        const { result } = renderHook(() => useCompetitionEvents({ competition, thisWeek }))
+
+        emit({ event_type: 'tie_secured', category: 'RUN', p1_points: 1, p2_points: 3 })
+
+        expect(refresh).toHaveBeenCalledTimes(1)
+        expect(result.current.toasts[0]).toMatchObject({ title: 'Shield Activated' })
+    })
+
+    it('refreshes the panel for a double_day event instead of advancing points alone', () => {
+        const { result } = renderHook(() => useCompetitionEvents({ competition, thisWeek }))
+
+        emit({ event_type: 'double_day', p1_points: 1, p2_points: 2 })
+
+        expect(refresh).toHaveBeenCalledTimes(1)
+        expect(result.current.toasts[0]).toMatchObject({ title: 'Double Day' })
+    })
+
+    // The refresh is the whole update for these two. Writing the new points in
+    // as well would put the score ahead of the pips beside it for the length of
+    // the round trip — a smaller copy of the inconsistency this fixes.
+    it('does not half-apply a tie_secured: the score waits for the server too', () => {
+        const { result } = renderHook(() => useCompetitionEvents({ competition, thisWeek }))
+
+        emit({ event_type: 'tie_secured', category: 'RUN', p1_points: 1, p2_points: 3 })
+
+        expect(result.current.week.p1.points).toBe(1)
+        expect(result.current.week.p2.points).toBe(0)
+    })
+
+    // Score-only claims. Nothing else on the panel is asserted by their copy,
+    // so the instant local update stays.
+    it.each(['standard', 'lead_change'])(
+        'keeps the optimistic points fast path for a %s event',
+        (eventType) => {
+            const { result } = renderHook(() => useCompetitionEvents({ competition, thisWeek }))
+
+            emit({ event_type: eventType, p1_points: 1, p2_points: 2 })
+
+            expect(result.current.week.p2.points).toBe(2)
+            expect(refresh).not.toHaveBeenCalled()
+        },
+    )
+
+    // The week gate runs first: another week's shield is not news this panel
+    // can show, and refreshing would re-render the same week it already has.
+    it('does not refresh for a back-dated tie_secured', () => {
+        renderHook(() => useCompetitionEvents({ competition, thisWeek }))
+
+        emit({ event_type: 'tie_secured', category: 'RUN', iso_week: 30, p1_points: 9, p2_points: 9 })
+
+        expect(refresh).not.toHaveBeenCalled()
+    })
 })

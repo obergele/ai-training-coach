@@ -47,6 +47,24 @@ const NO_TOASTS: ArenaToast[] = []
 const MAX_TOASTS = 3
 
 /**
+ * The event types whose §6 copy describes something no event row carries.
+ *
+ * "just finished their 3rd RUN. They have secured the tie" is a claim about
+ * SafetyNetPips, about TugOfWarBar's frozen-at-centre state and about
+ * WeekCountdown's tied state; "logged their second session today" is a claim
+ * about a box in DailyShowdown. A row carries a points snapshot, a category
+ * and a week — none of those four fields — so these two cannot be settled
+ * locally at all.
+ *
+ * `standard` and `lead_change` say only what the score now is, and the score
+ * IS in the row.
+ */
+const PANEL_WIDE_EVENTS: ReadonlySet<CompetitionEventType> = new Set([
+    'tie_secured',
+    'double_day',
+])
+
+/**
  * The wire shape of a `public.competition_events` row, snake_case exactly as
  * Postgres broadcasts it. There is no session id and no user id to destructure
  * because the table holds neither — that is what makes this row safe to put on
@@ -123,11 +141,13 @@ export function useCompetitionEvents({
             const current = weekRef.current
 
             /**
-             * One gate, covering both the score and the toast, for two
+             * One gate, covering both the update and the toast, for two
              * different reasons.
              *
-             * The score: a back-dated log scores in its own week, so applying
-             * it here would show a total that belongs to another month.
+             * The update: a back-dated log scores in its own week, so writing
+             * its points in here would show a total that belongs to another
+             * month, and refreshing for it would spend a round trip re-reading
+             * the week the row is not about.
              *
              * The toast: every §6 line is unqualified present tense — "just
              * finished their 3rd RUN", "logged their second session today",
@@ -136,22 +156,47 @@ export function useCompetitionEvents({
              * really about. A "Shield Activated" pill beside SafetyNetPips
              * showing 1 of 3 runs does not look like news from last month; it
              * looks like a bug.
+             *
+             * The rule underneath both halves is that a toast must never
+             * contradict the panel beside it. For an event in THIS week the
+             * panel can be brought into line — that is what the refresh below
+             * does. For an event in any other week nothing can, because this
+             * panel only ever renders the current one. Same principle, which
+             * is why it drops the toast here and resettles the panel there.
              */
             if (row.iso_year !== current.isoYear || row.iso_week !== current.isoWeek) return
 
             /**
-             * The live layer advances the SCORE and nothing else. An event
-             * carries a points snapshot but no run/gym counts and no day
-             * breakdown, so deriving `safetyNetSecured`, `outcome` or `days`
-             * from it would mean inventing state out of a partial row. Those
-             * resettle on the next navigation or router.refresh(); the score
-             * and the toast are the parts that have to be instant.
+             * Two shapes of update, chosen by what the toast about to appear
+             * actually claims — see PANEL_WIDE_EVENTS above.
+             *
+             * Score-only events take the fast path: the row carries the score,
+             * so the number moves in the same frame as the pill that announces
+             * it, with no round trip.
+             *
+             * The other two ask the server for the whole week instead. The row
+             * cannot settle `safetyNetSecured`, `outcome` or `days`, and
+             * deriving them from a partial row would be inventing state; but
+             * advancing `points` alone and leaving the rest is worse than
+             * either, because it pairs a pill reading "secured the tie" with
+             * pips still at 2 of 3, a bar still off-centre and an empty box in
+             * today's column, and it stays that way until the viewer
+             * navigates. One refresh moves all of it at once, a beat later.
+             *
+             * Deliberately no optimistic `points` write alongside the refresh:
+             * that would put the score ahead of the pips beside it for the
+             * length of the round trip, which is the same disagreement in
+             * miniature.
              */
-            setWeek((previous) => ({
-                ...previous,
-                p1: { ...previous.p1, points: row.p1_points },
-                p2: { ...previous.p2, points: row.p2_points },
-            }))
+            if (PANEL_WIDE_EVENTS.has(row.event_type)) {
+                router.refresh()
+            } else {
+                setWeek((previous) => ({
+                    ...previous,
+                    p1: { ...previous.p1, points: row.p1_points },
+                    p2: { ...previous.p2, points: row.p2_points },
+                }))
+            }
 
             // The viewer's own workout already got feature 10's celebration on
             // the way in. Toasting it again would tell them what they just did.
