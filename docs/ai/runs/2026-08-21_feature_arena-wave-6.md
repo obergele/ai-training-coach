@@ -7,8 +7,8 @@ Feature 12, the last item in the Arena breakdown. Built 2026-08-21 on branch
 - **Plan**: `docs/superpowers/plans/2026-08-21-arena-wave-6.md`
 - **Feature request**: `docs/ai/feature-requests/2026-08-18-arena-12-web-push.md`
 - **Shape**: serial, one track, eleven tasks, 93 TDD steps
-- **Status**: built and verified locally. **The Android device pass is outstanding**, and
-  the production deploy is prepared but NOT executed.
+- **Status**: built, verified locally, and **the Android device pass is DONE** — it found
+  one real defect, fixed below. The production deploy is prepared but NOT executed.
 
 ## What the feature request got wrong
 
@@ -110,7 +110,9 @@ the phone's own loopback, so realtime is the one thing that silently does nothin
 Fallback if USB is unavailable: an HTTPS tunnel (`cloudflared tunnel --url
 http://localhost:3000`), and update the Vault `push_send_url` to match the tunnel origin.
 
-**Connection route actually used:** _(record USB forwarding or tunnel here)_
+**Connection route actually used:** USB port forwarding via `chrome://inspect`
+(`3000` -> `localhost:3000`). Port 55321 was not forwarded, so feature 11's in-app
+realtime toasts were not exercised on the phone; push does not need it.
 
 One command to watch the whole chain while testing:
 
@@ -181,34 +183,70 @@ rather than with a 401), `web-push` transmitted, the wrapper classified, and the
 cleanup criterion — *"a subscription that returns 404/410 is deleted automatically"* —
 happened for real rather than against a mock.
 
-## The Android device pass — OUTSTANDING
+## The Android device pass — DONE (2026-08-21)
 
-Everything above stops at the network boundary. These need a real phone and cannot be
-faked. Sign in as **`linus@arena.test`** (`password123!`) deliberately: he is the
+Real Android phone, Chrome, signed in as `linus\@arena.test` — deliberately the
 competitor tier, the user the allow-list would have 403'd.
 
-- [ ] Install to the home screen. The manifest icon and name appear.
-- [ ] `/settings` shows the Notifications card with "Enable notifications".
-- [ ] Tapping it raises the Chrome permission prompt. **If it does not, the gesture rule
-      was broken** and `requestPermission()` is being called after an await.
-- [ ] Accepting shows "Notifications are on for this device", and a row appears in
-      `push_subscriptions`.
-- [ ] With the app closed, logging a TENNIS session as Ada puts a notification on the lock
-      screen carrying feature 11's copy.
-- [ ] Tapping it opens This Week with the **opponent's** score counting up and the bar
-      swinging toward them.
-- [ ] With the app already open, a second event's notification **focuses the existing tab**
+- [x] Installed to the home screen; manifest icon and name correct.
+- [x] `/settings` showed the Notifications card and the Chrome permission prompt
+      appeared on tap, so the user-gesture rule holds on real hardware.
+- [x] Accepting stored a row in `push_subscriptions`.
+- [x] With the app closed, Ada logging a session put the notification on the lock
+      screen with feature 11's copy.
+- [x] Tapping it opened This Week with the OPPONENT's score counting up — **after the
+      hydration fix below. It did not animate at all on the first attempt.**
+- [x] With the app already open, a second notification focused the existing tab
       rather than opening a new one.
-- [ ] A **Sick** session as Ada produces no push at all (it scores nothing, so feature 11
-      writes no event).
-- [ ] Turning notifications off deletes the row and silences the next event.
-- [ ] With both players subscribed, logging as Ada notifies **only Linus** — never the
-      actor. One 200 per event in `net._http_response`, not two.
+- [x] A Sick session produced no notification and scored no point — `scores_points`
+      is false, so the feature 11 trigger writes no event at all.
+- [x] Turning notifications off deleted the row and silenced the next event.
+- [x] With BOTH players subscribed, logging as Ada notified only Linus. One 200 per
+      event, never two. This is the wave's central acceptance criterion and it is the
+      one that could only be proven with two real devices.
 
-**Connection route used:** _(record USB port forwarding or tunnel here)_
+### The defect the device pass found
+
+**The taunt animation never played.** Everything else worked, which is what made it
+worth chasing rather than shrugging at: delivery, copy, focus-don't-duplicate and
+opponent-only targeting were all correct, and only the animation was missing.
+
+`usePrefersReducedMotion` answers "reduced" from its SERVER snapshot on purpose, so
+SSR never paints an animation's start state to someone who opted out. Its own comment
+states the cost and then says it is acceptable "because the only way to reach the
+Arena's celebrate flag through SSR is to type or bookmark the URL by hand". A service
+worker's openWindow/navigate is ALWAYS a full document load, so feature 12 created a
+second way — and it is the only way that matters. The dev server log showed two
+`GET /arena?tab=this-week&celebrate=opponent` renders, one per tap.
+
+Three latches took their value on the hydrating render, while the gate was still
+shut: `this-week-panel`'s `celebrating`, and `hero-scoreboard`'s `counting` and
+`live`. Each now takes the first KNOWN value rather than the first render's.
+
+**Why 800 tests missed it.** Testing Library's `render()` uses `createRoot`, so the
+suite had never once exercised `useSyncExternalStore`'s server snapshot — every
+celebration test took the client-only path that already worked.
+`src/app/arena/celebration-hydration.test.tsx` now does `renderToString()` then
+`hydrateRoot()` for real, and asserts the Wave 5 reduced-motion guarantee alongside
+the fix so the accessibility behaviour cannot quietly regress while repairing this.
+
+This is the clearest argument in three waves for AGENTS.md's rule that a browser pass
+is not optional. No amount of unit testing would have found it, because the bug lives
+exactly in the transition the unit tests do not perform.
 
 ## Wave 7 follow-ups raised by this wave
 
+- **The celebration is too short to catch.** Reported from the phone on 2026-08-21,
+  after the animation was working. The count-up is `COUNT_UP_DELAY_MS` 80 ms plus
+  `COUNT_UP_DURATION_MS` 500 ms in `hero-scoreboard.tsx`, inside a choreography
+  budgeted at ~1.2 s. On a deep-link open it is worse than those numbers suggest,
+  because the animation now begins just AFTER hydration rather than during it, so
+  part of it competes with the page still settling. Deliberately not tuned in Wave 6:
+  the owner called it a separate piece of work, and changing durations to chase a
+  feeling is exactly the kind of thing that wants its own look rather than a
+  drive-by. Note `COUNT_UP_DURATION_MS` is duplicated as a Tailwind `duration-500`
+  class literal, and `LIVE_REGION_MS` floors at 1.2 s to stay longer than the
+  count-up — all three move together.
 - **The opponent celebration pops no day box.** `daily-showdown.tsx` hardcodes
   `animate={false}` for the right column, so only the viewer's own workout animates a box.
   Deliberate here — the box means "your workout landed here" — but if the taunt should be
