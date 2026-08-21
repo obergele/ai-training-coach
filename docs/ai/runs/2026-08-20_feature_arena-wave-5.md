@@ -113,22 +113,41 @@ The sweep cases were verified with a per-frame `requestAnimationFrame` sampler r
 computed transform matrix, not before/after snapshots — so "it interpolated" is measured, not
 inferred.
 
-## Defect found, not fixed: logging a Sick session is completely broken
+## Local/production schema drift, found via a wrong conclusion about Sick sessions
 
-**Pre-existing, introduced in `bdabe0b`, unrelated to this wave.**
+**Corrected 2026-08-21 after the owner pointed out that 8 Sick sessions had been logged through
+the UI.** The original text here claimed Sick logging "has never worked" and that "nobody using
+the real UI has ever logged one." **Both claims were false**, and the correction is more
+interesting than the bug was.
 
-`activity-form.tsx`'s `isSick` branch sets `time`, `duration_minutes` and `load` to `undefined`.
-Supabase drops undefined fields from the insert payload, and `20260303000000_init.sql` declares
-all three `NOT NULL` with no default. Every attempt fails with
-`null value in column "time" of relation "sessions" violates not-null constraint`, the form
-alerts the raw Postgres error, and the user is stuck on `/log` with nothing saved.
+What is true: the browser pass hit a real, reproducible failure —
+`null value in column "time" of relation "sessions" violates not-null constraint` — when logging
+a Sick session. `activity-form.tsx`'s `isSick` branch sets `time`, `duration_minutes` and `load`
+to `undefined`; Supabase drops undefined fields from the payload; and `20260303000000_init.sql`
+declares all three `NOT NULL` with no default.
 
-Sick sessions exist in this app only because `seed.sql` and the fixtures insert them through the
-service-role API, bypassing the form. **Nobody using the real UI has ever logged one.**
+What was wrong: that reasoning was verified against the LOCAL database and generalised to
+production without checking. Queried directly on 2026-08-21, **production has all four of those
+columns nullable** — `time`, `duration_minutes`, `load` and `distance_km`. So Sick logging works
+in production and fails only locally.
 
-Consequence for this wave: Track A's `scores_points` gate on the celebration is correct by code
-review, but cannot be exercised end to end until the submission path works. A synthetic pass was
-deliberately not manufactured.
+**The real finding is the drift.** Production's first ten migrations were applied by hand and the
+CLI's history was repaired on 2026-08-19 to match; production never acquired the `NOT NULL`
+constraints `init.sql` declares. Local and production therefore disagree about the shape of the
+app's most-written table. Consequences worth carrying:
+
+- A local test can pass or fail on a constraint production does not enforce, and vice versa.
+- Any code assuming `sessions.time` is non-null is safe locally and unsafe in production, where
+  those 8 rows already have nulls.
+- Local development cannot exercise the Sick path at all.
+
+Filed as an investigation rather than fixed here: the right resolution — reconcile `init.sql` to
+reality, or add the constraints to production, or make the form send explicit values — is a
+schema decision with live data on one side of it.
+
+**Not caused by this wave.** Nothing in Wave 5 touched those columns, and the drift predates it.
+Track A's `scores_points` gate remains correct by code review and unexercised end to end
+locally; in production it works.
 
 ## Deferred, recorded so they are not rediscovered
 
