@@ -108,10 +108,11 @@ export function ThisWeekPanel({
      * point, so removing it reconstructs where the bar stood a moment ago.
      *
      * "Exactly one point" is guaranteed by arenaRedirectFor in
-     * src/app/log/actions.ts, which only appends `celebrate=1` for a
-     * current-week session whose activity type scores. A Sick day reaches the
-     * Arena without the flag, so this branch never runs for a workout that
-     * moved nothing.
+     * src/app/log/actions.ts, which only appends `celebrate=1` for a session
+     * that is in the current week, on or after the competition's `started_on`,
+     * and of an activity type that scores. A Sick day and a below-the-floor
+     * date both reach the Arena without the flag, so this branch never runs
+     * for a workout that moved nothing.
      */
     const animateFrom = celebrating
         ? (() => {

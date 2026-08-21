@@ -152,6 +152,54 @@ describe('addSession redirect', () => {
         expect(res).toEqual({ success: true, redirectTo: '/arena?tab=this-week' })
     })
 
+    /**
+     * M1. `started_on` can fall mid-week, so "in the current ISO week" and "in
+     * the competition" are different questions. Every scoring path asks the
+     * second one: the event trigger at 20260820000000:116 and :157, and both
+     * RPCs at 20260819040000:156 and :213. A session below the floor therefore
+     * moves nothing — and celebrating it counts the hero up from `points - 1`
+     * and sweeps the bar in from a position that never existed. That is the
+     * exact failure the `scores_points` gate was added to stop, reached by a
+     * different route.
+     */
+    it('opens the Arena without celebrating for a session dated before started_on', async () => {
+        vi.useFakeTimers()
+        // Friday of ISO week 34, noon in Helsinki.
+        vi.setSystemTime(new Date('2026-08-21T09:00:00Z'))
+
+        try {
+            // Competition opened on the Wednesday; the session is the Monday
+            // two days before it, inside the same ISO week and below the floor.
+            mockCompetition({ timezone: 'Europe/Helsinki', startedOn: '2026-08-19' })
+
+            const res = await addSession({ ...validInput, date: '2026-08-17' })
+
+            expect(res).toEqual({ success: true, redirectTo: '/arena?tab=this-week' })
+            // And the floor is checked before the lookup: same round-trip
+            // argument as the out-of-week case below.
+            expect(mockActivityType).not.toHaveBeenCalled()
+        } finally {
+            vi.useRealTimers()
+        }
+    })
+
+    // The floor is `date >= started_on` in all four scoring paths, so the
+    // opening day itself is inside the competition and does celebrate.
+    it('celebrates a session dated exactly on started_on', async () => {
+        vi.useFakeTimers()
+        vi.setSystemTime(new Date('2026-08-21T09:00:00Z'))
+
+        try {
+            mockCompetition({ timezone: 'Europe/Helsinki', startedOn: '2026-08-19' })
+
+            const res = await addSession({ ...validInput, date: '2026-08-19' })
+
+            expect(res).toEqual({ success: true, redirectTo: '/arena?tab=this-week&celebrate=1' })
+        } finally {
+            vi.useRealTimers()
+        }
+    })
+
     // The lookup costs a round trip, so it must not happen when the answer
     // cannot change the destination.
     it('does not look up scores_points for a session outside the current week', async () => {

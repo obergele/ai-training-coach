@@ -35,14 +35,22 @@ const ARENA_THIS_WEEK = '/arena?tab=this-week'
  * celebration: nothing on that screen moved, and an animation over an
  * unchanged screen reads as a bug. Suppressing the redirect entirely instead
  * would make the destination depend on the form's contents, which nobody could
- * predict. Two ways a session fails to change it:
+ * predict. Three ways a session fails to change it:
  *
  * - It is dated outside the current week, which is the week This Week renders.
+ * - It is dated before the competition's `started_on`. That floor can fall
+ *   mid-week, so this is a separate question from the one above, and it is the
+ *   question every scoring path actually asks: the event trigger and both
+ *   week/year RPCs all join on `s.date >= c.started_on`. A session below the
+ *   floor is not part of the competition and scores nothing.
  * - Its activity type does not score. `scores_points = false` — "Sick" is the
  *   documented case — makes buildDayEntries skip the row entirely, so the
  *   points total does not move. Without this check a Sick day celebrated a
  *   point that was never scored: the hero counted up from `points - 1` and the
  *   bar swept in from a position that had never existed.
+ *
+ * The last two are the same failure by different routes, which is why the floor
+ * is checked here and not left to the week gate to approximate.
  *
  * `parseISO` and not `new Date(date)`: the bare 'yyyy-MM-dd' form parses as
  * UTC midnight, which is the previous day in any negative-offset zone.
@@ -69,6 +77,11 @@ async function arenaRedirectFor(
         getISOWeekYear(logged) === current.isoYear && getISOWeek(logged) === current.isoWeek
 
     if (!isCurrentWeek) return ARENA_THIS_WEEK
+
+    // Both sides are 'yyyy-MM-dd', so a plain string compare IS the calendar
+    // compare — the same one queries.ts:224 makes against this field, and the
+    // same `>=` the SQL floors use, so the opening day itself still celebrates.
+    if (date < competition.startedOn) return ARENA_THIS_WEEK
 
     const { data } = await supabase
         .from('activity_types')
