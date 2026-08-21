@@ -3,6 +3,7 @@ import { createClient } from '@/utils/supabase/server'
 import { getMyProfile } from '@/utils/profile/get-profile'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { DisplayNameForm } from './display-name-form'
+import { PushToggle } from './push-toggle'
 import { updateDisplayName } from './actions'
 
 export const metadata = {
@@ -34,6 +35,22 @@ export default async function SettingsPage() {
                         initialDisplayName={profile?.display_name ?? ''}
                         onSubmitAction={updateDisplayName}
                     />
+                </CardContent>
+            </Card>
+
+            <Card className="mt-6">
+                <CardHeader>
+                    <CardTitle>Notifications</CardTitle>
+                    <CardDescription>Hear about it when your opponent trains.</CardDescription>
+                </CardHeader>
+                <CardContent>
+                    {/* Public by design -- it is the key the browser hands to the
+                        push service to identify this application server. Passed as
+                        a prop rather than exposed as NEXT_PUBLIC_, so every VAPID
+                        variable stays server-only. An empty key renders the toggle
+                        and fails visibly at subscribe(), which is the right
+                        behaviour for a misconfigured deploy. */}
+                    <PushToggle vapidPublicKey={process.env.VAPID_PUBLIC_KEY ?? ''} />
                 </CardContent>
             </Card>
         </div>
