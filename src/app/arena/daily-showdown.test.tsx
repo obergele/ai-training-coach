@@ -132,4 +132,29 @@ describe('DailyShowdown', () => {
         expect(screen.getByLabelText('Monday, Linus: no workout')).toBeInTheDocument()
         expect(screen.getByLabelText('Monday, Ada: RUN')).toBeInTheDocument()
     })
+
+    // Feature 10's dopamine hook: only the viewer's box for the given day
+    // zooms in — the opponent's box for that day did not just change.
+    it('animates only the viewer\'s box for animateDay', () => {
+        render(<DailyShowdown left={ada} right={linus} animateDay={0} />)
+
+        expect(cells('left')[0].querySelector('[data-testid="workout-box"]')).toHaveAttribute(
+            'data-animate',
+            'true',
+        )
+        expect(cells('left')[2].querySelector('[data-testid="workout-box"]')).not.toHaveAttribute(
+            'data-animate',
+        )
+        expect(cells('right')[0].querySelector('[data-testid="workout-box"]')).not.toHaveAttribute(
+            'data-animate',
+        )
+    })
+
+    it('animates no box when animateDay is absent', () => {
+        render(<DailyShowdown left={ada} right={linus} />)
+
+        for (const cell of [...cells('left'), ...cells('right')]) {
+            expect(cell.querySelector('[data-testid="workout-box"]')).not.toHaveAttribute('data-animate')
+        }
+    })
 })

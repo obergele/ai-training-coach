@@ -146,10 +146,10 @@ Next.js App Router (`src/app/`). File-system based routing.
 
 ### Row-Level Security (RLS)
 
-All tables have RLS enabled. The app has a single user role — all RLS policies are ownership-based:
+All tables have RLS enabled. There is no admin/user role split — every policy is ownership-based (the app has had more than one account since 2026-08; see "Multi-user rules" below):
 
 - **Ownership-based access**: Users can only read/write their own rows.
-- Policies follow the pattern: `USING (auth.uid() = user_id)` / `WITH CHECK (auth.uid() = user_id)`.
+- Policies follow the pattern: `USING (auth.uid() = user_id)` / `WITH CHECK (auth.uid() = user_id)`. `public.profiles` is the one table keyed on `id` instead, because its primary key *is* the `auth.users` id.
 
 When modifying the schema:
 
@@ -276,6 +276,39 @@ The following data is sensitive and must never be logged, exposed in error messa
 
 ---
 
+## Multi-user rules
+
+This app was single-user until 2026-08. Every one of these was true by
+accident before there was a second account; they are now load-bearing.
+
+1. **Every user-owned table has RLS enabled, and an ownership policy for every
+   statement its owner may issue**, keyed on `auth.uid() = user_id`. Nine of
+   the ten have all four (SELECT/INSERT/UPDATE/DELETE). `public.profiles` is
+   the one documented divergence, twice over: it keys on `id`, not `user_id`
+   (its primary key is the `auth.users` id), and it has three policies —
+   `20260819000000_profiles.sql` omits DELETE deliberately, because the profile
+   row dies with the auth user through `ON DELETE CASCADE`. A new table without
+   the full set, and without a reason written down like that one, is a leak.
+2. **Every Server Action that writes calls `auth.getUser()` first**, and takes
+   `user_id` from that — never from its arguments.
+3. **Every update or delete by id also filters by `user_id`.** RLS would catch
+   it, but the filter is what makes the intent readable at the call site.
+4. **`anon` gets no DML on any application table.** It is the unauthenticated
+   role; the publishable key reaches it from a browser.
+5. **New `SECURITY DEFINER` functions need an explicit `REVOKE EXECUTE ...
+   FROM PUBLIC, anon`.** Postgres grants EXECUTE to PUBLIC on creation.
+6. **The Arena's cross-user reads are the one sanctioned exception.** They go
+   through aggregate-only `SECURITY DEFINER` RPCs that verify membership, and
+   through `competition_events`, which holds no identifying column. Raw rows
+   never cross between users.
+7. **The service role key never appears in a route or an action.**
+8. **Nothing is logged that contains an email, a token, or a session payload.**
+
+`src/utils/ownership-rls.test.ts` enforces 1 and 4 against a real database.
+A new user-owned table must add itself to that suite.
+
+---
+
 ## Testing Rules
 
 - **No test runner is currently configured.** If adding tests, use Vitest with jsdom and `@testing-library/react`.
@@ -359,3 +392,90 @@ For a wave built across parallel worktrees, per-branch checks are not enough:
 worktree commits land on their own branches and `fix --list` will not show them.
 Run a repository-scoped check, or `roborev refine`, after the merge and **before**
 opening the PR.
+
+---
+
+## Multi-agent wave workflow
+
+Rules for building a feature wave with parallel agents. All three were written after
+Arena Wave 5 (2026-08-20/21), which took 11h55m of wall clock for three features and
+would have taken materially less had they existed. Each rule names the specific failure
+it prevents, so nobody is tempted to skip it as ceremony.
+
+### Rule 1 — Measure the machine before dispatching anything
+
+Before the first agent goes out, spend two minutes on:
+
+```bash
+# per-Bash-call floor: run a few times, take the average
+s=$(date +%s%N); bash -lc true; e=$(date +%s%N); echo $(( (e-s)/1000000 ))ms
+```
+
+A login-shell spawn should be **well under 2 s**. If it is not, stop and find out why
+before dispatching — every agent pays that cost on every call, independently, and it
+compounds with concurrency.
+
+Also check what is already competing for the box: `docker ps` (stray stacks from other
+projects, crash-looping containers), `roborev status` (worker load), and any orphaned
+`next dev` processes.
+
+**Why.** Wave 5 paid **~95 s per Bash call** for roughly eight hours. A failing MSYS2
+post-install script was re-running on every shell because `/etc` under `C:\Program
+Files\Git` was not user-writable, so its copy failed, the target was never created, and
+the guard was true again next shell. Fixing it took one elevated `icacls` and dropped the
+call floor to ~2.6 s on an idle machine — a 36× tax that ran for most of the wave. The
+banner was visible on the very first command of the session and was dismissed as
+cosmetic. **Machine noise that repeats on every single call is never cosmetic.**
+
+### Rule 2 — The plan is reviewed before it is executed, and that is a hard stop
+
+Sequence, in order, no steps merged:
+
+1. Write and commit the spec and the plan.
+2. **Wait for roborev to review those commits.** It reviews markdown as readily as code,
+   and a plan is exactly the kind of document where a defect is cheap now and expensive
+   later. Poll with `node .claude/hooks/roborev-open-findings.mjs`.
+3. **STOP. Report the findings to the human and wait.** They run `/roborev-fix` — it is
+   user-invoked and an agent must never trigger it.
+4. Only once the plan's and spec's reviews are closed, dispatch the implementation
+   agents.
+
+Do not dispatch "while the review runs". A plan defect discovered after dispatch has
+already been copied into every track that consumed it, and costs one fix round per
+affected track instead of one edit.
+
+**Why.** roborev found two load-bearing defects in Wave 5's plan before any track
+branched: a tug-of-war change that would have animated nothing (it targeted a CSS
+property the component never sets, and had no previous value to animate from), and a
+trigger whose `IF` chain silently downgraded every back-dated `tie_secured` to
+`standard`, contradicting the plan's own prose two paragraphs above. Both would have
+shipped green through unit tests. That review cost minutes; each would have cost a fix
+round. Wave 5 caught them by luck — the checkpoint that found them was scheduled for
+after the merge, and only ran early because the human asked.
+
+The same review also caught a citation to an "AGENTS.md escalation rule #3" that does not
+exist. Plans assert things about the codebase; those assertions deserve review too.
+
+### Rule 3 — Cap concurrency at two implementation agents, and count roborev in the budget
+
+At most **two** implementation agents at once. Reviews and one-off tasks are cheaper but
+still count toward what the machine is doing.
+
+Critically: **roborev spawns its own agent per commit, up to 4 concurrent, and none of
+them appear in your own agent tally.** A TDD-shaped plan that commits after every green
+test maximises exactly that. Budget for it, or `roborev pause` during heavy commit
+stretches and run a single `roborev review --branch` when the branch is ready.
+
+**Why.** Wave 5 ran three implementation agents plus roborev's four workers. Measured
+result: ~25 h of agent wall-clock compressed into 11.9 h elapsed — **2.1× compression** —
+against a **~2.5× per-agent slowdown** from contention on the cleanest like-for-like
+comparison available. Those roughly cancel. Parallelism was close to break-even on speed
+while adding four coordination failures that serial execution simply cannot have:
+worktrees branching from the wrong commit, two tracks resetting a shared database under
+each other, a "released the database" protocol with a tail that let one track drop
+another's migration mid-run, and report files stranded inside worktrees.
+
+**What to keep.** The serial *seed commit* is the part that earned its place — freeze
+every file more than one track touches, behind stub contracts, before any worktree
+exists. Three waves, three zero-conflict merges. Parallelism is worth having; uncapped
+parallelism on an unmeasured machine is not.

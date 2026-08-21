@@ -20,11 +20,16 @@ const linus = makePlayerWeek({
     days: makeDays({ 2: ['TENNIS'] }),
 })
 
-function renderPanel(overrides: Parameters<typeof makeWeekScore>[0] = {}, me: 'p1' | 'p2' = 'p1') {
+function renderPanel(
+    overrides: Parameters<typeof makeWeekScore>[0] = {},
+    me: 'p1' | 'p2' = 'p1',
+    celebrate = false,
+) {
     return render(
         <ThisWeekPanel
             competition={makeCompetition({ me })}
             thisWeek={makeWeekScore({ p1: ada, p2: linus, ...overrides })}
+            celebrate={celebrate}
         />,
     )
 }
@@ -161,11 +166,78 @@ describe('ThisWeekPanel', () => {
 
         renderPanel({ p1: empty, p2: alsoEmpty })
 
-        expect(screen.queryByTestId('tug-fill')).not.toBeInTheDocument()
+        // The fill span is always mounted; an even score scales it to nothing.
+        expect(screen.getByTestId('tug-fill')).toHaveStyle({
+            transform: 'translateX(0%) scaleX(0)',
+        })
         for (const day of [0, 1, 2, 3, 4, 5, 6]) {
             expect(
                 screen.getByTestId(`showdown-left-${day}`).querySelector('[data-testid="workout-box"]'),
             ).toHaveAttribute('data-variant', 'empty')
         }
+    })
+})
+
+describe('ThisWeekPanel celebration', () => {
+    beforeEach(() => {
+        vi.useFakeTimers()
+        vi.setSystemTime(MIDWEEK)
+    })
+
+    afterEach(() => {
+        vi.useRealTimers()
+    })
+
+    // MIDWEEK is a Wednesday, index 2 — the day todayIndex resolves to once
+    // its mount effect flushes, which happens strictly after useCelebration's
+    // one true render. This is the regression this test guards: without
+    // latching the celebration decision for the panel's whole lifetime, that
+    // later render would flip animate/animateFrom back off before the hero's
+    // count-up timer or the bar's requestAnimationFrame ever get to fire, and
+    // before today's box (only knowable as "today" after that same render)
+    // ever gets a chance to animate at all.
+    it('animates the hero and the bar, and — once today resolves — today\'s box', async () => {
+        renderPanel({}, 'p1', true)
+
+        expect(screen.getByTestId('hero-left-points')).toHaveAttribute('data-celebrating', 'true')
+
+        const fill = screen.getByTestId('tug-fill')
+        const initialTransform = fill.style.transform
+
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(500)
+        })
+
+        // animateFrom reached the bar: Ada leads either way with this fixture,
+        // so the pre-log position the bar started at differs from the final
+        // one it transitions to.
+        expect(fill.style.transform).not.toBe(initialTransform)
+
+        expect(
+            screen.getByTestId('showdown-left-2').querySelector('[data-testid="workout-box"]'),
+        ).toHaveAttribute('data-animate', 'true')
+    })
+
+    it('renders the identical final state without celebrating', async () => {
+        renderPanel({}, 'p1', false)
+
+        expect(screen.getByTestId('hero-left-points')).not.toHaveAttribute('data-celebrating')
+
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(500)
+        })
+
+        expect(
+            screen.getByTestId('showdown-left-2').querySelector('[data-testid="workout-box"]'),
+        ).not.toHaveAttribute('data-animate')
+    })
+
+    it('does not shift layout: the daily grid renders seven columns either way', () => {
+        const plain = renderPanel({}, 'p1', false)
+        const boxes = plain.container.querySelectorAll('[data-testid="workout-box"]').length
+        plain.unmount()
+
+        const party = renderPanel({}, 'p1', true)
+        expect(party.container.querySelectorAll('[data-testid="workout-box"]').length).toBe(boxes)
     })
 })

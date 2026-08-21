@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import type { CompetitionContext, WeekScore, YearGrid } from '@/utils/competition/types'
+import { parseCelebrate } from './page'
 
 const getUser = vi.fn()
 const loadArenaScreen = vi.fn()
@@ -22,8 +23,8 @@ vi.mock('next/navigation', () => ({
 // The real client component is Track B's; the page's contract is which props
 // it hands over, not what they render into.
 vi.mock('./arena-tabs', () => ({
-    ArenaTabs: ({ initialTab }: { initialTab: string }) => (
-        <div data-testid="arena-tabs" data-initial-tab={initialTab} />
+    ArenaTabs: ({ initialTab, celebrate }: { initialTab: string; celebrate: boolean }) => (
+        <div data-testid="arena-tabs" data-initial-tab={initialTab} data-celebrate={celebrate} />
     ),
 }))
 
@@ -79,6 +80,27 @@ describe('ArenaPage', () => {
         expect(screen.getByTestId('arena-tabs')).toHaveAttribute('data-initial-tab', 'this-week')
     })
 
+    it('passes celebrate=true through when the URL asks for it', async () => {
+        render(await ArenaPage({ searchParams: Promise.resolve({ celebrate: '1' }) }))
+
+        expect(screen.getByTestId('arena-tabs')).toHaveAttribute('data-celebrate', 'true')
+    })
+
+    it('passes celebrate=false through when the parameter is absent', async () => {
+        render(await ArenaPage({ searchParams: Promise.resolve({}) }))
+
+        expect(screen.getByTestId('arena-tabs')).toHaveAttribute('data-celebrate', 'false')
+    })
+
+    // A repeated ?celebrate=1&celebrate=0 arrives as an array; parseCelebrate
+    // reads the first entry. This proves that decision actually reaches
+    // ArenaTabs rather than being lost or transposed at the call site.
+    it('reads the first entry when celebrate is repeated in the URL', async () => {
+        render(await ArenaPage({ searchParams: Promise.resolve({ celebrate: ['1', '0'] }) }))
+
+        expect(screen.getByTestId('arena-tabs')).toHaveAttribute('data-celebrate', 'true')
+    })
+
     it('shows an empty state and no tab control when there is no competition', async () => {
         loadArenaScreen.mockResolvedValue({ status: 'no-competition' })
 
@@ -117,5 +139,26 @@ describe('ArenaPage', () => {
         render(await ArenaPage({ searchParams: Promise.resolve({}) }))
 
         expect(screen.getByTestId('arena-tabs')).toBeInTheDocument()
+    })
+})
+
+describe('parseCelebrate', () => {
+    it('is true only for the exact string "1"', () => {
+        expect(parseCelebrate('1')).toBe(true)
+    })
+
+    it('is false when absent', () => {
+        expect(parseCelebrate(undefined)).toBe(false)
+    })
+
+    it('is false for any other value', () => {
+        expect(parseCelebrate('true')).toBe(false)
+        expect(parseCelebrate('0')).toBe(false)
+        expect(parseCelebrate('<script>')).toBe(false)
+    })
+
+    it('reads the first entry of a repeated parameter', () => {
+        expect(parseCelebrate(['1', '0'])).toBe(true)
+        expect(parseCelebrate(['0', '1'])).toBe(false)
     })
 })

@@ -50,7 +50,7 @@ export type SessionFormData = z.infer<typeof staticSchemaForInference>
 interface ActivityFormProps {
     activityTypes: ActivityType[]
     initialData?: Partial<SessionFormData>
-    onSubmitAction: (data: SessionFormData) => Promise<{ error?: string } | void>
+    onSubmitAction: (data: SessionFormData) => Promise<{ error?: string; redirectTo?: string } | void>
 }
 
 export function ActivityForm({ activityTypes, initialData, onSubmitAction }: ActivityFormProps) {
@@ -104,7 +104,8 @@ export function ActivityForm({ activityTypes, initialData, onSubmitAction }: Act
                 // Just show simple alert for brevity or add a toast
                 alert(res.error)
             } else {
-                router.push('/history')
+                // The edit page's action returns no redirectTo, so it keeps /history.
+                router.push(res?.redirectTo ?? '/history')
             }
         })
     }

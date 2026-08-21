@@ -34,6 +34,12 @@ export type DailyShowdownProps = {
     loser?: PlayerSide | null
     /** This Week only: 0–6 in the competition timezone. Only today's ghost pulses. */
     todayIndex?: DayIndex | null
+    /**
+     * Feature 10's dopamine hook: which day's box should zoom+fade in. Left
+     * (viewer) side only — the opponent's box for that day did not just
+     * change, so animating it would be decorating a number that never moved.
+     */
+    animateDay?: DayIndex | null
 }
 
 export type ShowdownVariant = 'single' | 'double' | 'ghost' | 'empty'
@@ -66,6 +72,7 @@ function Cell({
     showGhosts,
     desaturated,
     todayIndex,
+    animate,
 }: {
     side: PlayerSide
     day: DayIndex
@@ -76,6 +83,7 @@ function Cell({
     showGhosts: boolean
     desaturated: boolean
     todayIndex: DayIndex | null
+    animate: boolean
 }) {
     const variant = variantFor(mine, theirs, showGhosts)
 
@@ -90,6 +98,7 @@ function Cell({
                 accent={accent}
                 desaturated={desaturated}
                 pulse={variant === 'ghost' && day === todayIndex}
+                animate={animate}
             />
         </div>
     )
@@ -101,6 +110,7 @@ export function DailyShowdown({
     showGhosts = false,
     loser = null,
     todayIndex = null,
+    animateDay = null,
 }: DailyShowdownProps) {
     return (
         <div
@@ -124,6 +134,7 @@ export function DailyShowdown({
                             showGhosts={showGhosts}
                             desaturated={loser === 'left'}
                             todayIndex={todayIndex}
+                            animate={day === animateDay}
                         />
                         <span
                             data-testid="day-spine"
@@ -142,6 +153,7 @@ export function DailyShowdown({
                             showGhosts={showGhosts}
                             desaturated={loser === 'right'}
                             todayIndex={todayIndex}
+                            animate={false}
                         />
                     </Fragment>
                 )

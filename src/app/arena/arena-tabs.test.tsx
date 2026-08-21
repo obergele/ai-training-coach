@@ -1,23 +1,52 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { makeCompetition, makeWeekScore, makeYearGrid } from '@/test/arena-fixtures'
 import { ArenaTabs, URL_SYNC_DEBOUNCE_MS } from './arena-tabs'
+
+/**
+ * ArenaTabs mounts feature 11's live-events hook, which calls `useRouter()` and
+ * builds a browser Supabase client. Neither exists in a unit test: there is no
+ * app-router context and the public Supabase env vars are absent, and the real
+ * functions throw rather than degrade. Mocking the two modules is the house
+ * pattern — page.test.tsx, bottom-nav.test.tsx and seed-activities.test.ts all
+ * do exactly this — and it keeps the guard in the test rather than in the
+ * render path of a shipped screen.
+ */
+vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn() }) }))
+
+vi.mock('@/utils/supabase/client', () => {
+    type Chainable = { on: () => Chainable; subscribe: () => Chainable }
+
+    const channel = {} as Chainable
+    channel.on = () => channel
+    channel.subscribe = () => channel
+
+    return {
+        createClient: () => ({ channel: () => channel, removeChannel: () => {} }),
+    }
+})
 
 const competition = makeCompetition()
 const week = makeWeekScore()
 const grid = makeYearGrid()
 
+/**
+ * Every prop `ArenaTabs` takes except `initialTab`, which each test picks
+ * explicitly. Spread it and override just the field a test cares about,
+ * rather than repeating the full prop list per call site.
+ */
+const baseProps = {
+    initialTab: 'this-week' as const,
+    competition,
+    thisWeek: week,
+    lastWeek: week,
+    yearGrid: grid,
+    celebrate: false,
+}
+
 function renderTabs(initialTab: 'last-week' | 'this-week' | 'all-time' = 'this-week') {
-    return render(
-        <ArenaTabs
-            initialTab={initialTab}
-            competition={competition}
-            thisWeek={week}
-            lastWeek={week}
-            yearGrid={grid}
-        />,
-    )
+    return render(<ArenaTabs {...baseProps} initialTab={initialTab} />)
 }
 
 function swipe(dx: number, dy = 0) {
@@ -225,5 +254,62 @@ describe('ArenaTabs', () => {
 
         expect(pushState).not.toHaveBeenCalled()
         expect(replaceState).toHaveBeenCalled()
+    })
+
+    // The suite's beforeEach mocks replaceState to a no-op so the other tests
+    // can assert on calls without touching real navigation. These two need the
+    // opposite: the actual URL, produced by the actual write, is the thing
+    // under test -- so each restores the real implementation first.
+    /**
+     * Fake timers, and the advance wrapped in act(). Rendering with `celebrate`
+     * starts This Week's celebration, which settles through a
+     * requestAnimationFrame and an 80ms timeout — both call setState after this
+     * render has returned, so under real timers they land outside act() and
+     * React warns. Advancing them here asserts against a settled component
+     * instead of one mid-animation. The URL debounce is the longer of the two
+     * waits, so one advance covers both.
+     */
+    it('strips celebrate from the URL on the first sync, so a refresh cannot replay it', async () => {
+        replaceState.mockRestore()
+        window.history.replaceState(null, '', '/arena?tab=this-week&celebrate=1')
+        vi.useFakeTimers({ shouldAdvanceTime: true })
+
+        render(<ArenaTabs {...baseProps} celebrate />)
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(URL_SYNC_DEBOUNCE_MS)
+        })
+
+        expect(window.location.search).not.toContain('celebrate')
+        expect(window.location.search).toContain('tab=this-week')
+    })
+
+    it('still preserves unknown parameters, so a feature 12 deep link survives', async () => {
+        replaceState.mockRestore()
+        window.history.replaceState(null, '', '/arena?tab=this-week&utm_source=push')
+
+        render(<ArenaTabs {...baseProps} />)
+
+        await waitFor(() => {
+            expect(window.location.search).toContain('utm_source=push')
+        })
+    })
+
+    // The two tests above each prove one half of the same write; neither
+    // proves both happen together. This is the property the seed actually
+    // guarantees: celebrate stripped AND an unrelated parameter kept, in the
+    // one settled URL from the one debounced write.
+    it('strips celebrate while preserving an unrelated parameter in the same write', async () => {
+        replaceState.mockRestore()
+        window.history.replaceState(null, '', '/arena?tab=this-week&celebrate=1&utm_source=push')
+        vi.useFakeTimers({ shouldAdvanceTime: true })
+
+        render(<ArenaTabs {...baseProps} celebrate />)
+        // act(), for the celebration's rAF and 80ms settle -- see above.
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(URL_SYNC_DEBOUNCE_MS)
+        })
+
+        expect(window.location.search).toContain('utm_source=push')
+        expect(window.location.search).not.toContain('celebrate')
     })
 })

@@ -21,6 +21,15 @@ function ArenaLayout({ children, padBottom = true }: { children: ReactNode; padB
 }
 
 /**
+ * A boolean flag and nothing else. It is compared, never rendered, so no
+ * value a stranger can put in the URL reaches the DOM. `?celebrate=1&celebrate=0`
+ * is a real shape Next hands over as an array; the first entry wins.
+ */
+export function parseCelebrate(value: string | string[] | undefined): boolean {
+    return (Array.isArray(value) ? value[0] : value) === '1'
+}
+
+/**
  * The user is verified here as well as in middleware. Defence in depth: the
  * middleware matcher is a regex that a future edit could narrow.
  *
@@ -30,14 +39,14 @@ function ArenaLayout({ children, padBottom = true }: { children: ReactNode; padB
 export default async function ArenaPage({
     searchParams,
 }: {
-    searchParams: Promise<{ tab?: string | string[] }>
+    searchParams: Promise<{ tab?: string | string[]; celebrate?: string | string[] }>
 }) {
     const supabase = await createClient()
     const { data: userData } = await supabase.auth.getUser()
 
     if (!userData?.user) redirect('/login')
 
-    const [screen, { tab }] = await Promise.all([loadArenaScreen(new Date()), searchParams])
+    const [screen, { tab, celebrate }] = await Promise.all([loadArenaScreen(new Date()), searchParams])
 
     // 'no-competition' is a normal state — a designed empty screen with no
     // tab control. 'error' is a failure — the context RPC itself broke, which
@@ -71,6 +80,7 @@ export default async function ArenaPage({
         <ArenaLayout padBottom={false}>
             <ArenaTabs
                 initialTab={parseArenaTab(tab)}
+                celebrate={parseCelebrate(celebrate)}
                 competition={screen.data.competition}
                 thisWeek={screen.data.thisWeek}
                 lastWeek={screen.data.lastWeek}

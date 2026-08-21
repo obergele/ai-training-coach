@@ -1,12 +1,14 @@
 'use client'
 
 import { useEffect, useState } from 'react'
+import { ArenaToastStack } from '@/components/arena/arena-toast'
 import type { CompetitionContext, WeekScore, YearGrid } from '@/utils/competition/types'
 import { AllTimePanel } from './all-time-panel'
 import { ARENA_TABS, type ArenaTab } from './arena-tab'
 import { LastWeekPanel } from './last-week-panel'
 import { panelId, SegmentedTabs, tabId } from './segmented-tabs'
 import { ThisWeekPanel } from './this-week-panel'
+import { useCompetitionEvents } from './use-competition-events'
 import { useSwipe } from './use-swipe'
 
 /** Long enough that a burst of swipes writes the URL once, short enough to feel immediate. */
@@ -33,12 +35,27 @@ export type ArenaTabsProps = {
     thisWeek: WeekScore
     lastWeek: WeekScore | null
     yearGrid: YearGrid | null
+    /**
+     * Set when this page load followed the player's own win-condition action,
+     * so This Week can run its celebration once on mount. Consumed at mount
+     * from this server-rendered prop, not read back out of the URL -- see the
+     * URL-sync effect below for why that direction only goes one way.
+     */
+    celebrate: boolean
 }
 
-export function ArenaTabs({ initialTab, competition, thisWeek, lastWeek, yearGrid }: ArenaTabsProps) {
+export function ArenaTabs({
+    initialTab,
+    competition,
+    thisWeek,
+    lastWeek,
+    yearGrid,
+    celebrate,
+}: ArenaTabsProps) {
     const [tab, setTab] = useState<ArenaTab>(initialTab)
     const index = ARENA_TABS.indexOf(tab)
     const swipe = useSwipe(index, ARENA_TABS.length, (next) => setTab(ARENA_TABS[next]))
+    const { week: liveThisWeek, toasts, dismiss } = useCompetitionEvents({ competition, thisWeek })
 
     /**
      * The URL is an output, not an input, after first render — this component
@@ -57,6 +74,17 @@ export function ArenaTabs({ initialTab, competition, thisWeek, lastWeek, yearGri
         const timer = window.setTimeout(() => {
             const params = new URLSearchParams(window.location.search)
             params.set('tab', tab)
+            /**
+             * This component is the ONLY writer of the Arena's query string, and
+             * `celebrate` is stripped here rather than by feature 10's hook for
+             * exactly that reason. Two components calling replaceState would race
+             * on this 150ms timer: whether the flag survived a refresh would
+             * depend on which fired first, which no unit test would catch.
+             *
+             * Stripping unconditionally is safe because the flag is consumed at
+             * mount, from the server-rendered prop -- not read back out of the URL.
+             */
+            params.delete('celebrate')
             window.history.replaceState(null, '', `/arena?${params.toString()}`)
         }, URL_SYNC_DEBOUNCE_MS)
 
@@ -90,6 +118,8 @@ export function ArenaTabs({ initialTab, competition, thisWeek, lastWeek, yearGri
          * clipping it.
          */
         <div className="flex min-h-[calc(100svh-5rem)] flex-col gap-4">
+            <ArenaToastStack toasts={toasts} onDismiss={dismiss} />
+
             <SegmentedTabs value={tab} onValueChange={setTab} />
 
             <div data-testid="arena-swipe" className="flex-1 overflow-hidden pb-24 touch-pan-y" {...swipe}>
@@ -116,7 +146,11 @@ export function ArenaTabs({ initialTab, competition, thisWeek, lastWeek, yearGri
                                 <LastWeekPanel competition={competition} lastWeek={lastWeek} />
                             )}
                             {each === 'this-week' && (
-                                <ThisWeekPanel competition={competition} thisWeek={thisWeek} />
+                                <ThisWeekPanel
+                                    competition={competition}
+                                    thisWeek={liveThisWeek}
+                                    celebrate={celebrate}
+                                />
                             )}
                             {each === 'all-time' && (
                                 <AllTimePanel competition={competition} yearGrid={yearGrid} />
