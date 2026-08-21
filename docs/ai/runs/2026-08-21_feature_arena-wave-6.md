@@ -7,8 +7,8 @@ Feature 12, the last item in the Arena breakdown. Built 2026-08-21 on branch
 - **Plan**: `docs/superpowers/plans/2026-08-21-arena-wave-6.md`
 - **Feature request**: `docs/ai/feature-requests/2026-08-18-arena-12-web-push.md`
 - **Shape**: serial, one track, eleven tasks, 93 TDD steps
-- **Status**: built, verified locally, and **the Android device pass is DONE** — it found
-  one real defect, fixed below. The production deploy is prepared but NOT executed.
+- **Status**: **SHIPPED.** Built, verified locally, Android device pass done (it found one
+  real defect, fixed below), merged as PR #27, and **deployed to production 2026-08-21**.
 
 ## What the feature request got wrong
 
@@ -142,21 +142,55 @@ select
   logged-out render. Visible throughout this wave's dev-server output. Pre-existing, and
   already on the index's Wave 7 list; not touched here.
 
-### 5. The production deploy, prepared and NOT executed
+### 5. The production deploy — EXECUTED 2026-08-21
 
-Needs separate explicit human approval. Nothing below has been run.
+Approved explicitly by the owner after the AGENTS.md sequence: local replay verified,
+the full SQL of all three migrations shown, `migration list --linked` and
+`db push --dry-run` shown, then an explicit yes to that specific deploy. Applied with
+the approval marker; `migration list --linked` afterwards shows 21 migrations with
+nothing pending.
 
-1. `npx supabase db push` for the three new migrations (`20260821000000`,
-   `20260821001000`, `20260821002000`), under the approval sequence in AGENTS.md.
-2. Vercel environment variables: `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`,
-   `PUSH_WEBHOOK_SECRET`, `SUPABASE_SECRET_KEY`.
-3. Two production Vault secrets, with `push_send_url` pointing at the **production
-   origin**, not `host.docker.internal`.
-4. Confirm `npx supabase migration list --linked` shows local and remote matching.
+What went out:
 
-Note that `20260820010000_privacy_hardening.sql` and `20260820005000` from Wave 5 are
-**also still undeployed**. A deploy now carries them too, and their revokes change
-production's grant surface. Read Wave 5's run log before approving.
+1. **Migrations** `20260821000000`, `20260821001000`, `20260821002000` — the table and
+   its RLS, the RPC, and `CREATE EXTENSION pg_net` plus the trigger. Nothing dropped,
+   nothing existing altered.
+2. **Five Vercel environment variables.** Four reused from `.env.local`; the fifth,
+   `SUPABASE_SECRET_KEY`, had to come from the Supabase dashboard because the value in
+   `.env.local` is the LOCAL stack's service role key and would not have worked. That
+   is the one most likely to be got wrong on a future environment.
+3. **Two production Vault secrets**, created in the dashboard SQL editor in this order:
+   `push_webhook_secret` first, then `push_send_url` pointing at
+   `https://<your-app>.vercel.app/api/push/send`.
+
+**The ordering was deliberate and is worth repeating on any future environment.** The
+trigger is inert while `push_send_url` is absent, so migrations can land long before
+anything is armed. `push_send_url` is the switch: push goes live the moment it exists.
+Any other order has the trigger firing at a route that is not configured yet, logging
+failures for no reason.
+
+Production pre-flight, all passing:
+
+| Check | Result |
+|---|---|
+| `POST /api/push/send` with no secret | **401 from the route**, not 307 to `/login` |
+| `/sw.js` | 200, `application/javascript`, both handlers present |
+| `/manifest.json` | 200, parses, `start_url` = `/arena?tab=this-week` |
+| `/icon-192.png` | 200, `image/png` |
+
+The sw.js check is not ceremony: a 200 alone would also be returned by an HTML
+fallback, and a service worker that is secretly a web page fails silently.
+
+Correction to an earlier note in this log: Wave 5's `20260820005000` and
+`20260820010000` were listed here as still undeployed. By the time Wave 6 shipped they
+had already been applied to production, so the Wave 6 push carried only its own three
+migrations.
+
+One deploy-time note for whoever runs the next one: the pre-flight commands in this log
+are bash. On this machine's PowerShell prompt `curl` is an alias for
+`Invoke-WebRequest`, which does not take `-H`/`-d` and chokes on a backslash line
+continuation. Use `Invoke-WebRequest -Method POST -Headers @{...}` or run them from the
+Git Bash shell.
 
 ## Local end-to-end verification
 
