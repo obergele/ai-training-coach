@@ -19,10 +19,17 @@ const eslintConfig = defineConfig([
     "supabase/.temp/**",
     "**/supabase/.temp/**",
     /**
-     * Agent worktrees are separate checkouts of this same repo, created by the
-     * harness for parallel tracks and already gitignored. ESLint does not read
-     * .gitignore, so without this it walks into them and lints another
-     * checkout's generated output as if it were project source.
+     * Agent worktrees are separate checkouts of this same repo, created for
+     * parallel tracks and already gitignored. ESLint does not read .gitignore,
+     * so without this it walks into them and lints another checkout's
+     * generated output as if it were project source.
+     *
+     * BOTH roots are listed, and both are load-bearing. `.gitignore` documents
+     * two separate worktree mechanisms — `/.worktrees/` for the
+     * `superpowers:using-git-worktrees` skill and `.claude/worktrees/` for the
+     * Agent tool's `isolation: "worktree"` — and either produces the same
+     * generated output. Ignoring only the one that happened to bite is how this
+     * recurs the first time a wave uses the other mechanism.
      *
      * Found the hard way on 2026-08-21: every Wave 5 track reported 0 lint
      * errors in its own worktree, and the merged branch reported 182 — all of
@@ -33,6 +40,8 @@ const eslintConfig = defineConfig([
      * extra copies of the repo to scan.
      */
     ".claude/worktrees/**",
+    ".worktrees/**",
+    "**/.worktrees/**",
   ]),
 ]);
 
