@@ -18,7 +18,7 @@ Features 10, 11 and 13, built 2026-08-20 → 2026-08-21 on branch `arena-wave-5`
 
 ## Result
 
-Zero-conflict three-way merge. 58 test files, **681 tests passing** against a freshly reset
+Zero-conflict three-way merge. 58 test files, **694 tests passing** against a freshly reset
 stack with all three Wave 5 migrations applied in sequence (`db reset` replays the whole
 directory, so its output lists more than this wave added — that is where an earlier "five" in
 this document came from). `next build` clean. Security review clean. Cross-user realtime
