@@ -2140,11 +2140,9 @@ describe('DailyShowdown tap targets', () => {
 
         // Guard against the test silently becoming an empty-box test again if
         // the fixtures change: assert it really is a ghost before asserting it
-        // is inert.
-        expect(ghost.querySelector('[data-testid="workout-box"]')).toHaveAttribute(
-            'data-variant',
-            'ghost',
-        )
+        // is inert. Reuses the file's own `variantOf` helper (already used
+        // elsewhere in this suite) rather than re-implementing the lookup.
+        expect(variantOf(ghost)).toBe('ghost')
         expect(ghost.tagName).not.toBe('BUTTON')
         expect(ghost).toHaveAttribute('role', 'img')
     })

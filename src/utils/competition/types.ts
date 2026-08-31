@@ -71,10 +71,14 @@ export type SessionDetail = {
 export type DayEntry = {
     day: DayIndex
     /**
-     * One entry per session, so a double day carries two. Derived from
-     * `sessions` and never set independently — scoring and the safety net read
-     * this, and a `categories` that disagreed with `sessions` would make the
-     * score disagree with the detail behind it.
+     * One entry per session, so a double day carries two. On the RPC-backed
+     * composition path (`daysFromSessions`), this is derived from `sessions`
+     * and never set independently — scoring and the safety net read this, and
+     * a `categories` that disagreed with `sessions` would make the score
+     * disagree with the detail behind it. `buildDayEntries` (score.ts) is a
+     * documented exception: it predates session detail, has no session rows
+     * to give, and sets `categories` directly while leaving `sessions` empty.
+     * It has no production caller today.
      */
     categories: WorkoutCategory[]
     /** Chronological within the day. */
