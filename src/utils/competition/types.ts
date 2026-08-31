@@ -46,7 +46,44 @@ export type WeekOutcome =
      */
     | 'empty'
 
-export type DayEntry = { day: DayIndex; categories: WorkoutCategory[] }
+/**
+ * One session, as it crosses the competition boundary. Every numeric field is
+ * nullable — see the note in format.ts for why duration and load are too.
+ *
+ * There is deliberately no session id and no user id here. Nothing in the UI
+ * needs one: (slot, date, time) orders the list and keys the elements, and
+ * returning an identifier with no consumer only enlarges the surface a future
+ * reviewer has to reason about. See the design doc §2.2.
+ */
+export type SessionDetail = {
+    category: WorkoutCategory
+    /** The activity type's own name, e.g. 'Morning Run'. Free text, unvalidated. */
+    activityName: string
+    date: string // 'yyyy-MM-dd', face value
+    time: string // 'HH:mm'
+    durationMinutes: number | null
+    distanceKm: number | null
+    aerobicTe: number | null
+    anaerobicTe: number | null
+    load: number | null
+}
+
+export type DayEntry = {
+    day: DayIndex
+    /**
+     * One entry per session, so a double day carries two. Derived from
+     * `sessions` and never set independently — scoring and the safety net read
+     * this, and a `categories` that disagreed with `sessions` would make the
+     * score disagree with the detail behind it.
+     */
+    categories: WorkoutCategory[]
+    /** Chronological within the day. */
+    sessions: SessionDetail[]
+    /** Sum of the non-null durations, or null when the day has none. */
+    totalDurationMinutes: number | null
+    /** Sum of the non-null distances, or null when no session recorded one. */
+    totalDistanceKm: number | null
+}
 
 export type PlayerWeek = {
     slot: PlayerSlot

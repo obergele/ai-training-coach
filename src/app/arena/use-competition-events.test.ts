@@ -40,6 +40,9 @@ const competition: CompetitionContext = {
 const emptyDays: DayEntry[] = [0, 1, 2, 3, 4, 5, 6].map((day) => ({
     day: day as DayIndex,
     categories: [],
+    sessions: [],
+    totalDurationMinutes: null,
+    totalDistanceKm: null,
 }))
 
 const thisWeek: WeekScore = {

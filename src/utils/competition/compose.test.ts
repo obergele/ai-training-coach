@@ -2,10 +2,10 @@ import { describe, it, expect } from 'vitest'
 import {
     buildWeekScore,
     buildYearGrid,
-    daysFromCounts,
+    daysFromSessions,
     toContext,
     type MemberRow,
-    type WeekCountRow,
+    type WeekSessionRow,
     type YearCountRow,
 } from './compose'
 
@@ -65,38 +65,110 @@ describe('toContext', () => {
     })
 })
 
-describe('daysFromCounts', () => {
-    const counts: WeekCountRow[] = [
-        { slot: 'p1', day_index: 0, category: 'RUN', workout_count: 2 },
-        { slot: 'p1', day_index: 6, category: 'GYM', workout_count: 1 },
-        { slot: 'p2', day_index: 1, category: 'RUN', workout_count: 1 },
+describe('daysFromSessions', () => {
+    const rows: WeekSessionRow[] = [
+        {
+            slot: 'p1', day_index: 0, category: 'RUN', activity_name: 'Morning Run',
+            session_date: '2026-06-08', session_time: '07:15:00', duration_minutes: 45,
+            distance_km: 8.2, aerobic_te: 3.4, anaerobic_te: 0.8, load: 212,
+        },
+        {
+            slot: 'p1', day_index: 0, category: 'GYM', activity_name: 'Evening Gym',
+            session_date: '2026-06-08', session_time: '18:40:00', duration_minutes: 60,
+            distance_km: null, aerobic_te: 1.2, anaerobic_te: 2.1, load: 148,
+        },
+        {
+            slot: 'p2', day_index: 1, category: 'RUN', activity_name: 'Juoksu',
+            session_date: '2026-06-09', session_time: '06:45:00', duration_minutes: 38,
+            distance_km: 6.4, aerobic_te: 2.9, anaerobic_te: 1.1, load: 130,
+        },
     ]
 
     it('always returns seven days, Monday first', () => {
-        const days = daysFromCounts(counts, 'p1')
+        const days = daysFromSessions(rows, 'p1')
 
         expect(days).toHaveLength(7)
         expect(days.map((day) => day.day)).toEqual([0, 1, 2, 3, 4, 5, 6])
     })
 
-    it('expands a count into that many entries', () => {
-        expect(daysFromCounts(counts, 'p1')[0].categories).toEqual(['RUN', 'RUN'])
+    it('derives categories from the sessions, one per session', () => {
+        expect(daysFromSessions(rows, 'p1')[0].categories).toEqual(['RUN', 'GYM'])
     })
 
     it('ignores the other player rows', () => {
-        expect(daysFromCounts(counts, 'p1')[1].categories).toEqual([])
-        expect(daysFromCounts(counts, 'p2')[1].categories).toEqual(['RUN'])
+        expect(daysFromSessions(rows, 'p1')[1].sessions).toEqual([])
+        expect(daysFromSessions(rows, 'p2')[1].sessions).toHaveLength(1)
     })
 
-    it('leaves untrained days empty', () => {
-        const days = daysFromCounts(counts, 'p1')
+    it('carries every session field through, trimming the seconds off time', () => {
+        expect(daysFromSessions(rows, 'p1')[0].sessions[0]).toEqual({
+            category: 'RUN',
+            activityName: 'Morning Run',
+            date: '2026-06-08',
+            time: '07:15',
+            durationMinutes: 45,
+            distanceKm: 8.2,
+            aerobicTe: 3.4,
+            anaerobicTe: 0.8,
+            load: 212,
+        })
+    })
 
+    it('sums the day duration across sessions', () => {
+        expect(daysFromSessions(rows, 'p1')[0].totalDurationMinutes).toBe(105)
+    })
+
+    // A gym session has no distance. The day's total is the run's alone, and
+    // must not be dragged to 0 by the null.
+    it('sums only the sessions that recorded a distance', () => {
+        expect(daysFromSessions(rows, 'p1')[0].totalDistanceKm).toBe(8.2)
+    })
+
+    it('leaves the distance null when no session recorded one', () => {
+        const gymOnly = [rows[1]]
+
+        expect(daysFromSessions(gymOnly, 'p1')[0].totalDistanceKm).toBeNull()
+        expect(daysFromSessions(gymOnly, 'p1')[0].totalDurationMinutes).toBe(60)
+    })
+
+    // Floating point: 8.2 + 3.1 is 11.299999999999999 unrounded, which would
+    // render as '11.30 km' in the sheet by luck and could render otherwise.
+    it('rounds a summed distance to two decimals', () => {
+        const two: WeekSessionRow[] = [
+            { ...rows[0], distance_km: 8.2 },
+            { ...rows[0], session_time: '19:00:00', distance_km: 3.1 },
+        ]
+
+        expect(daysFromSessions(two, 'p1')[0].totalDistanceKm).toBe(11.3)
+    })
+
+    // Production nullability drift: duration can be null even though
+    // init.sql says otherwise. A day of only such sessions has no total.
+    it('leaves the duration null when every session has a null duration', () => {
+        const nullDuration = [{ ...rows[0], duration_minutes: null, distance_km: null }]
+
+        expect(daysFromSessions(nullDuration, 'p1')[0].totalDurationMinutes).toBeNull()
+    })
+
+    it('leaves untrained days empty with null totals', () => {
+        const days = daysFromSessions(rows, 'p1')
+
+        expect(days[2].sessions).toEqual([])
         expect(days[2].categories).toEqual([])
-        expect(days[6].categories).toEqual(['GYM'])
+        expect(days[2].totalDurationMinutes).toBeNull()
+        expect(days[2].totalDistanceKm).toBeNull()
     })
 
     it('returns seven empty days for a player with no rows', () => {
-        expect(daysFromCounts([], 'p1').every((day) => day.categories.length === 0)).toBe(true)
+        expect(daysFromSessions([], 'p1').every((day) => day.sessions.length === 0)).toBe(true)
+    })
+
+    // Unreachable from the RPC, which derives day_index from ISODOW, but the
+    // guard exists so a malformed payload cannot write past the array.
+    it('drops a row with an out-of-range day index', () => {
+        const bad = [{ ...rows[0], day_index: 9 }]
+
+        expect(daysFromSessions(bad, 'p1').every((day) => day.sessions.length === 0)).toBe(true)
     })
 })
 
@@ -105,11 +177,32 @@ describe('buildWeekScore', () => {
     const DURING_WEEK_24 = new Date('2026-06-10T12:00:00Z')
     const AFTER_WEEK_24 = new Date('2026-08-19T12:00:00Z')
 
-    const counts: WeekCountRow[] = [
-        { slot: 'p1', day_index: 0, category: 'RUN', workout_count: 2 },
-        { slot: 'p1', day_index: 2, category: 'RUN', workout_count: 1 },
-        { slot: 'p1', day_index: 6, category: 'GYM', workout_count: 1 },
-        { slot: 'p2', day_index: 1, category: 'RUN', workout_count: 1 },
+    const session = (overrides: Partial<WeekSessionRow>): WeekSessionRow => ({
+        slot: 'p1',
+        day_index: 0,
+        category: 'RUN',
+        activity_name: 'Morning Run',
+        session_date: '2026-06-08',
+        session_time: '07:15:00',
+        duration_minutes: 45,
+        distance_km: 8.2,
+        aerobic_te: 3.4,
+        anaerobic_te: 0.8,
+        load: 212,
+        ...overrides,
+    })
+
+    // Same shape as the `daysFromSessions` fixture above: p1 trains RUN twice
+    // on day 0 (a double day), once more on day 2, and GYM once on day 6; p2
+    // trains RUN once on day 1. That reproduces the old aggregate fixture's
+    // counts (p1: 3 RUN + 1 GYM = 4 points, p2: 1 RUN = 1 point) one session
+    // row at a time.
+    const counts: WeekSessionRow[] = [
+        session({ day_index: 0, category: 'RUN', session_date: '2026-06-08' }),
+        session({ day_index: 0, category: 'RUN', session_date: '2026-06-08', session_time: '18:00:00' }),
+        session({ day_index: 2, category: 'RUN', session_date: '2026-06-10' }),
+        session({ day_index: 6, category: 'GYM', session_date: '2026-06-14' }),
+        session({ slot: 'p2', day_index: 1, category: 'RUN', session_date: '2026-06-09' }),
     ]
 
     it('counts points, categories and the safety net per player', () => {

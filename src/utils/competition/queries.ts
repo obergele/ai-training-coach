@@ -5,14 +5,63 @@ import {
     buildYearGrid,
     toContext,
     type MemberRow,
-    type WeekCountRow,
+    type WeekSessionRow,
     type YearCountRow,
 } from './compose'
-import type { CompetitionContext, WeekScore, YearGrid } from './types'
+import type { CompetitionContext, PlayerSlot, WeekScore, WorkoutCategory, YearGrid } from './types'
 import { getCompetitionWeek, getPreviousIsoWeek, getWeekStartFor } from './week'
 
 /** What `createClient()` resolves to — one client, reused for both RPC calls a loader makes. */
 type SupabaseServerClient = Awaited<ReturnType<typeof createClient>>
+
+/**
+ * One row of the legacy `get_competition_week` RPC: one row per (slot, day,
+ * category) carrying a count, not one row per session. `daysFromSessions`
+ * (arena-wave-8) needs the latter, so `sessionsFromCounts` below expands a
+ * count into that many session rows for `buildWeekScore` to consume.
+ *
+ * Temporary. Arena-wave-8's SQL task introduces `get_competition_week_detail`,
+ * which returns real per-session rows; once this loader calls that RPC
+ * instead, this type and `sessionsFromCounts` are dead code to delete.
+ */
+export type WeekCountRow = {
+    slot: PlayerSlot
+    day_index: number
+    category: WorkoutCategory
+    workout_count: number
+}
+
+/**
+ * Expands aggregate counts into placeholder session rows: same slot, day and
+ * category per unit of count, so the categories `daysFromSessions` derives —
+ * and therefore points, run/gym counts and the safety net — are unchanged
+ * from the pre-arena-wave-8 behaviour. The RPC this reads from has no
+ * per-session detail to give, so every detail field is null or empty; no
+ * screen in production renders session detail from this path yet.
+ */
+export function sessionsFromCounts(rows: WeekCountRow[]): WeekSessionRow[] {
+    const sessions: WeekSessionRow[] = []
+
+    for (const row of rows) {
+        for (let n = 0; n < row.workout_count; n += 1) {
+            sessions.push({
+                slot: row.slot,
+                day_index: row.day_index,
+                category: row.category,
+                activity_name: '',
+                session_date: '',
+                session_time: '00:00:00',
+                duration_minutes: null,
+                distance_km: null,
+                aerobic_te: null,
+                anaerobic_te: null,
+                load: null,
+            })
+        }
+    }
+
+    return sessions
+}
 
 /**
  * Server-only competition data access.
@@ -118,7 +167,13 @@ async function weekScoreFor(
         return null
     }
 
-    return buildWeekScore(members, (data ?? []) as WeekCountRow[], isoYear, isoWeek, now)
+    return buildWeekScore(
+        members,
+        sessionsFromCounts((data ?? []) as WeekCountRow[]),
+        isoYear,
+        isoWeek,
+        now,
+    )
 }
 
 export async function loadWeekScore(isoYear: number, isoWeek: number): Promise<WeekScore | null> {
