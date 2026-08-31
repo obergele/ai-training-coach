@@ -1,7 +1,10 @@
-import { Fragment } from 'react'
+'use client'
+
+import { Fragment, useState } from 'react'
 import { WorkoutBox } from '@/components/arena/workout-box'
 import { formatDistance, formatDuration } from '@/utils/competition/format'
 import type { DayEntry, DayIndex, PlayerSide, PlayerWeek, WorkoutCategory } from '@/utils/competition/types'
+import { SessionDetailSheet } from './session-detail-sheet'
 
 /**
  * The seven-day grid behind spec §4.A and §4.B. Both week screens render it;
@@ -77,6 +80,7 @@ function Cell({
     desaturated,
     todayIndex,
     animate,
+    onOpen,
 }: {
     side: PlayerSide
     day: DayIndex
@@ -88,25 +92,49 @@ function Cell({
     desaturated: boolean
     todayIndex: DayIndex | null
     animate: boolean
+    onOpen: () => void
 }) {
     const variant = variantFor(entry.categories, theirs, showGhosts)
+    const label = cellLabel(day, name, entry)
+
+    const box = (
+        <WorkoutBox
+            variant={variant}
+            categories={entry.categories}
+            accent={accent}
+            desaturated={desaturated}
+            pulse={variant === 'ghost' && day === todayIndex}
+            animate={animate}
+            totalDurationMinutes={entry.totalDurationMinutes}
+            totalDistanceKm={entry.totalDistanceKm}
+        />
+    )
+
+    // Only a day this player actually trained opens anything. A ghost box is
+    // the viewer's absence — see the test above for why it stays inert.
+    if (entry.sessions.length === 0) {
+        return (
+            // role="img" with a label makes everything inside presentational.
+            // That is exactly what the spec asks for: the ghost box is
+            // decoration, and the empty state underneath it is what gets
+            // announced.
+            <div role="img" aria-label={label} data-testid={`showdown-${side}-${day}`}>
+                {box}
+            </div>
+        )
+    }
 
     return (
-        // role="img" with a label makes everything inside presentational. That
-        // is exactly what the spec asks for: the ghost box is decoration, and
-        // the empty state underneath it is what gets announced.
-        <div role="img" aria-label={cellLabel(day, name, entry)} data-testid={`showdown-${side}-${day}`}>
-            <WorkoutBox
-                variant={variant}
-                categories={entry.categories}
-                accent={accent}
-                desaturated={desaturated}
-                pulse={variant === 'ghost' && day === todayIndex}
-                animate={animate}
-                totalDurationMinutes={entry.totalDurationMinutes}
-                totalDistanceKm={entry.totalDistanceKm}
-            />
-        </div>
+        <button
+            type="button"
+            aria-label={label}
+            aria-haspopup="dialog"
+            onClick={onOpen}
+            data-testid={`showdown-${side}-${day}`}
+            className="block w-full text-left"
+        >
+            {box}
+        </button>
     )
 }
 
@@ -118,6 +146,26 @@ export function DailyShowdown({
     todayIndex = null,
     animateDay = null,
 }: DailyShowdownProps) {
+    /**
+     * Which box the sheet is showing, and whether it is open. Two pieces of
+     * state, deliberately — do not collapse them into one nullable value.
+     *
+     * Closing by setting `openCell` back to null would unmount the whole Radix
+     * <Dialog> subtree in the same render, so Presence would never get to run
+     * the exit transition dialog.tsx specifies: the sheet would vanish
+     * instantly instead of sliding out. `isOpen` is therefore what closes it,
+     * and `openCell` stays put through the animation so the content is still
+     * mounted while Radix finishes with it.
+     *
+     * Keyed by side and day rather than by a session id — the RPC deliberately
+     * returns none (design §2.2) — and the pair is unique within one grid.
+     */
+    const [openCell, setOpenCell] = useState<{ side: PlayerSide; day: DayIndex } | null>(null)
+    const [isOpen, setIsOpen] = useState(false)
+
+    const openPlayer = openCell?.side === 'right' ? right : left
+    const openEntry = openCell ? openPlayer.days[openCell.day] : null
+
     return (
         <div
             data-testid="daily-showdown"
@@ -148,6 +196,10 @@ export function DailyShowdown({
                             desaturated={loser === 'left'}
                             todayIndex={todayIndex}
                             animate={day === animateDay}
+                            onOpen={() => {
+                                setOpenCell({ side: 'left', day })
+                                setIsOpen(true)
+                            }}
                         />
                         <span
                             data-testid="day-spine"
@@ -167,10 +219,25 @@ export function DailyShowdown({
                             desaturated={loser === 'right'}
                             todayIndex={todayIndex}
                             animate={false}
+                            onOpen={() => {
+                                setOpenCell({ side: 'right', day })
+                                setIsOpen(true)
+                            }}
                         />
                     </Fragment>
                 )
             })}
+
+            {openCell && openEntry && (
+                <SessionDetailSheet
+                    open={isOpen}
+                    onOpenChange={setIsOpen}
+                    playerName={openPlayer.displayName}
+                    date={openEntry.sessions[0].date}
+                    sessions={openEntry.sessions}
+                    accent={openPlayer.accent}
+                />
+            )}
         </div>
     )
 }

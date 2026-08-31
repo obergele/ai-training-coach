@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { makeDays, makeDaysFromSessions, makePlayerWeek, makeSessionDetail } from '@/test/arena-fixtures'
 import { DailyShowdown, cellLabel, variantFor } from './daily-showdown'
 
@@ -219,5 +220,68 @@ describe('DailyShowdown', () => {
         for (const cell of [...cells('left'), ...cells('right')]) {
             expect(cell.querySelector('[data-testid="workout-box"]')).not.toHaveAttribute('data-animate')
         }
+    })
+})
+
+describe('DailyShowdown tap targets', () => {
+    it('makes a day with workouts a button', () => {
+        render(<DailyShowdown left={ada} right={linus} />)
+
+        expect(screen.getByTestId('showdown-left-0').tagName).toBe('BUTTON')
+        expect(screen.getByTestId('showdown-left-0')).toHaveAttribute('aria-haspopup', 'dialog')
+    })
+
+    // The ghost is the viewer's absence and the rival's numbers are already on
+    // the same row one column over. A tappable ghost would be a second door to
+    // data already on screen, in a column that is not its owner's.
+    //
+    // right-0, NOT left-0 or left-1. With this file's fixtures ada trained days
+    // 0/2/4 and linus only day 2, so no LEFT column ghost exists at all —
+    // left-1 is empty for both players and would exercise the empty path twice
+    // while never touching the ghost path. right-0 is the real ghost: linus
+    // has no day 0, ada has RUN there.
+    it('leaves a ghost day inert', () => {
+        render(<DailyShowdown left={ada} right={linus} showGhosts />)
+        const ghost = screen.getByTestId('showdown-right-0')
+
+        // Guard against the test silently becoming an empty-box test again if
+        // the fixtures change: assert it really is a ghost before asserting it
+        // is inert. Reuses the file's own `variantOf` helper (already used
+        // elsewhere in this suite) rather than re-implementing the lookup.
+        expect(variantOf(ghost)).toBe('ghost')
+        expect(ghost.tagName).not.toBe('BUTTON')
+        expect(ghost).toHaveAttribute('role', 'img')
+    })
+
+    it('leaves an empty day inert', () => {
+        render(<DailyShowdown left={ada} right={linus} />)
+        const empty = screen.getByTestId('showdown-left-3')
+
+        expect(empty.tagName).not.toBe('BUTTON')
+        expect(empty).toHaveAttribute('role', 'img')
+    })
+
+    it('opens the sheet for the tapped player and day', async () => {
+        render(<DailyShowdown left={ada} right={linus} />)
+
+        await userEvent.click(screen.getByTestId('showdown-right-2'))
+
+        const sheet = screen.getByTestId('session-detail-sheet')
+        expect(sheet).toHaveTextContent('Linus')
+        // makeSessionDetail's default activityName, which makeDays gives every
+        // fixture session — proves a card rendered, not just the header.
+        expect(sheet).toHaveTextContent('Morning Run')
+    })
+
+    it('shows the second day data after closing the first', async () => {
+        render(<DailyShowdown left={ada} right={linus} />)
+
+        await userEvent.click(screen.getByTestId('showdown-left-0'))
+        expect(screen.getByTestId('session-detail-sheet')).toHaveTextContent('Ada')
+
+        await userEvent.keyboard('{Escape}')
+        await userEvent.click(screen.getByTestId('showdown-right-2'))
+
+        expect(screen.getByTestId('session-detail-sheet')).toHaveTextContent('Linus')
     })
 })
