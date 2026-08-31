@@ -141,7 +141,7 @@ describe('WorkoutBox totals', () => {
             />,
         )
 
-        expect(screen.getByTestId('workout-box')).toHaveTextContent('45m')
+        expect(screen.getByTestId('workout-totals')).toHaveTextContent('45m')
     })
 
     it('renders the distance beside the duration when the day has one', () => {
