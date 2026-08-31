@@ -298,9 +298,19 @@ accident before there was a second account; they are now load-bearing.
 5. **New `SECURITY DEFINER` functions need an explicit `REVOKE EXECUTE ...
    FROM PUBLIC, anon`.** Postgres grants EXECUTE to PUBLIC on creation.
 6. **The Arena's cross-user reads are the one sanctioned exception.** They go
-   through aggregate-only `SECURITY DEFINER` RPCs that verify membership, and
-   through `competition_events`, which holds no identifying column. Raw rows
-   never cross between users.
+   through `SECURITY DEFINER` RPCs that verify competition membership, floor
+   at the competition's `started_on`, and are limited to sessions whose
+   activity type scores points — and through `competition_events`, which holds
+   no identifying column. Three of those RPCs are aggregate-only
+   (`20260819040000`). The fourth, `get_competition_week_detail`
+   (`20260831000000`, Wave 8), returns per-session duration, distance, both
+   training effects, load, time of day and the activity type's free-text name
+   to both competitors: an intentional widening, specified in
+   `docs/superpowers/specs/2026-08-31-arena-session-detail-design.md` §2. **No
+   RPC returns a session id, a user id, or an email**, and
+   `competition-rpc.test.ts` asserts each one's exact column list, so adding a
+   column fails a test rather than shipping. Raw `sessions` rows still never
+   cross — every cross-user read is a projection chosen here.
 7. **The service role key never appears in a route or an action — with one
    named exception.** `src/app/api/push/send/route.ts` (feature 12, Wave 6)
    holds it, because it is the only code path in the app with no user

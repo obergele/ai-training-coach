@@ -304,6 +304,101 @@ describe.skipIf(!stackIsUp)('competition RPCs', () => {
         })
     })
 
+    describe('get_competition_week_detail', () => {
+        async function detail(client: SupabaseClient, isoYear = ISO_YEAR, isoWeek = ISO_WEEK) {
+            return client.rpc('get_competition_week_detail', {
+                p_competition_id: fixture.competitionId,
+                p_iso_year: isoYear,
+                p_iso_week: isoWeek,
+            })
+        }
+
+        // The column contract. This is the primary privacy proof for the new
+        // boundary: it fails on any addition or rename, so a later change that
+        // starts returning user_id or a session id cannot ship green.
+        it('returns exactly the documented columns', async () => {
+            const { data, error } = await detail(fixture.memberA)
+
+            expect(error).toBeNull()
+            expect(Object.keys(data![0]).sort()).toEqual(
+                [
+                    'aerobic_te', 'activity_name', 'anaerobic_te', 'category', 'day_index',
+                    'distance_km', 'duration_minutes', 'load', 'session_date', 'session_time',
+                    'slot',
+                ].sort(),
+            )
+        })
+
+        it('returns one row per scoring session, not one per day', async () => {
+            const { data } = await detail(fixture.memberA)
+            const mondayP1 = data!.filter(
+                (r: { slot: string; day_index: number }) => r.slot === 'p1' && r.day_index === 0,
+            )
+
+            expect(mondayP1).toHaveLength(2)
+        })
+
+        it('carries the opponent full session detail', async () => {
+            const { data } = await detail(fixture.memberA)
+            const theirs = data!.find((r: { slot: string }) => r.slot === 'p2')
+
+            expect(theirs).toMatchObject({
+                day_index: 1,
+                category: 'RUN',
+                duration_minutes: 38,
+                distance_km: 6.4,
+                aerobic_te: 2.9,
+                anaerobic_te: 1.1,
+                load: 130,
+            })
+            expect(theirs.activity_name).toContain('Run')
+            expect(theirs.session_time).toMatch(/^06:45/)
+        })
+
+        it('returns a null distance as null, not zero', async () => {
+            const { data } = await detail(fixture.memberA)
+            const gym = data!.find((r: { category: string }) => r.category === 'GYM')
+
+            expect(gym.distance_km).toBeNull()
+            expect(gym.duration_minutes).toBe(60)
+        })
+
+        it('orders rows by slot, then date, then time', async () => {
+            const { data } = await detail(fixture.memberA)
+            const keys = data!.map(
+                (r: { slot: string; session_date: string; session_time: string }) =>
+                    `${r.slot} ${r.session_date} ${r.session_time}`,
+            )
+
+            expect(keys).toEqual([...keys].sort())
+        })
+
+        // The lifetime floor. Without it, a member could ask for a year before
+        // the competition existed and read the opponent's pre-competition
+        // history — now in full detail rather than as an aggregate.
+        it('excludes sessions before started_on', async () => {
+            const { data } = await detail(fixture.memberA, PRE_ISO_YEAR, PRE_ISO_WEEK)
+
+            expect(data).toEqual([])
+        })
+
+        it('excludes non-scoring activity types', async () => {
+            const { data } = await detail(fixture.memberA)
+
+            expect(data!.some((r: { day_index: number; slot: string }) =>
+                r.slot === 'p1' && r.day_index === 1)).toBe(false)
+        })
+
+        // The authorization boundary. SECURITY DEFINER bypasses RLS entirely,
+        // so the membership check is the whole of it.
+        it('returns nothing to a non-member', async () => {
+            const { data, error } = await detail(fixture.outsider)
+
+            expect(error).toBeNull()
+            expect(data).toEqual([])
+        })
+    })
+
     describe('get_competition_year', () => {
         async function year(client: SupabaseClient, isoYear = ISO_YEAR) {
             return client.rpc('get_competition_year', {
@@ -361,8 +456,9 @@ describe.skipIf(!stackIsUp)('competition RPCs', () => {
 
     describe('privacy boundary', () => {
         // Every column the spec forbids crossing the boundary, plus the two
-        // identifiers. A single sweep over all three payloads catches a column
-        // added later by someone who did not read the spec.
+        // identifiers. Two sweeps below catch a column added later by someone
+        // who did not read the spec — see the "Split deliberately" comment
+        // just below for why there are two rather than one.
         //
         // This sweep is a secondary net, not the primary proof: substring
         // matching only catches a leaked column that keeps its forbidden
@@ -372,13 +468,12 @@ describe.skipIf(!stackIsUp)('competition RPCs', () => {
         // documented columns" tests above are what actually prove the column
         // contract; they fail on any addition or rename, named or not.
         //
-        // 'time' is deliberately absent from this list even though sessions
-        // carries a `time` column: it is a substring of the legitimate
-        // `timezone` key that get_my_competition returns, so adding it here
-        // would fail this sweep on correct output. Coverage for a leaked
-        // `time` column comes from the exact Object.keys assertions instead —
-        // do not "fix" this by adding it back.
-        const FORBIDDEN = [
+        // Split deliberately. The three original RPCs are still aggregate-only
+        // and must never return a measurement; the detail RPC returns
+        // measurements by design (Wave 8) but must still never return an
+        // identifier. One combined list could only be satisfied by weakening
+        // the guarantee on the original three.
+        const FORBIDDEN_ON_AGGREGATES = [
             'duration_minutes',
             'distance_km',
             'load',
@@ -389,7 +484,16 @@ describe.skipIf(!stackIsUp)('competition RPCs', () => {
             'email',
         ]
 
-        async function allPayloads(): Promise<string> {
+        const FORBIDDEN_EVERYWHERE = ['user_id', 'session_id', 'email']
+
+        // 'time' is deliberately absent from both lists even though sessions
+        // carries a `time` column: it is a substring of the legitimate
+        // `timezone` key get_my_competition returns, and of the legitimate
+        // `session_time` key the detail RPC returns. Coverage for a leaked
+        // `time` column comes from the exact Object.keys assertions instead —
+        // do not "fix" this by adding it back.
+
+        async function aggregatePayloads(): Promise<string> {
             const mine = await fixture.memberA.rpc('get_my_competition')
             const week = await fixture.memberA.rpc('get_competition_week', {
                 p_competition_id: fixture.competitionId,
@@ -402,11 +506,8 @@ describe.skipIf(!stackIsUp)('competition RPCs', () => {
             })
 
             // A vacuous sweep is worse than no sweep: if every RPC errored,
-            // each `data` would be null, the payload would stringify to
-            // "[null,null,null]", and both tests that call this helper would
-            // pass having proved nothing. Assert the calls actually
-            // succeeded and returned the rows the fixture guarantees exist
-            // before handing the payload to a substring search.
+            // each `data` would be null and the sweep would pass having proved
+            // nothing. Assert the calls succeeded first.
             expect(mine.error).toBeNull()
             expect(week.error).toBeNull()
             expect(year.error).toBeNull()
@@ -417,14 +518,44 @@ describe.skipIf(!stackIsUp)('competition RPCs', () => {
             return JSON.stringify([mine.data, week.data, year.data])
         }
 
-        it('leaks no forbidden column through any RPC', async () => {
-            const payload = await allPayloads()
+        async function detailPayload(): Promise<string> {
+            const detail = await fixture.memberA.rpc('get_competition_week_detail', {
+                p_competition_id: fixture.competitionId,
+                p_iso_year: ISO_YEAR,
+                p_iso_week: ISO_WEEK,
+            })
 
-            for (const column of FORBIDDEN) {
+            expect(detail.error).toBeNull()
+            expect(detail.data!.length).toBeGreaterThan(0)
+
+            return JSON.stringify(detail.data)
+        }
+
+        async function allPayloads(): Promise<string> {
+            return `${await aggregatePayloads()}${await detailPayload()}`
+        }
+
+        it('leaks no measurement through the three aggregate RPCs', async () => {
+            const payload = await aggregatePayloads()
+
+            for (const column of FORBIDDEN_ON_AGGREGATES) {
                 expect(payload).not.toContain(column)
             }
         })
 
+        it('leaks no identifier through any RPC, detail included', async () => {
+            const payload = await allPayloads()
+
+            for (const column of FORBIDDEN_EVERYWHERE) {
+                expect(payload).not.toContain(column)
+            }
+        })
+
+        // The detail RPC returns activity_name, which is free text either
+        // player typed. The fixture's names contain no '@', so this stays a
+        // valid email sweep — if a future fixture names an activity with an
+        // '@' this will fail, and the fix is to rename the fixture activity,
+        // not to drop the sweep.
         it('leaks no email address through any RPC', async () => {
             const payload = await allPayloads()
 
@@ -505,10 +636,16 @@ describe.skipIf(!stackIsUp)('competition RPCs', () => {
                 p_competition_id: fixture.competitionId,
                 p_iso_year: ISO_YEAR,
             })
+            const detail = await anon.rpc('get_competition_week_detail', {
+                p_competition_id: fixture.competitionId,
+                p_iso_year: ISO_YEAR,
+                p_iso_week: ISO_WEEK,
+            })
 
             expect(mine.error).not.toBeNull()
             expect(week.error).not.toBeNull()
             expect(year.error).not.toBeNull()
+            expect(detail.error).not.toBeNull()
         })
     })
 })

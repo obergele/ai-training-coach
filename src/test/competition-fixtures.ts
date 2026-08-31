@@ -91,11 +91,22 @@ export async function addActivityType(
     return data!.id
 }
 
+/** Per-session values a test wants to pin. Anything omitted gets the default. */
+export type SessionOverrides = {
+    time?: string
+    duration_minutes?: number | null
+    distance_km?: number | null
+    aerobic_te?: number | null
+    anaerobic_te?: number | null
+    load?: number | null
+}
+
 export async function addSession(
     admin: SupabaseClient,
     userId: string,
     activityTypeId: string,
     date: string,
+    overrides: SessionOverrides = {},
 ): Promise<void> {
     const { error } = await admin.from('sessions').insert({
         user_id: userId,
@@ -103,7 +114,14 @@ export async function addSession(
         date,
         time: '07:30',
         duration_minutes: 45,
+        // Session detail (Wave 8) reads these across the user boundary. They
+        // were absent before, which meant every detail assertion would have
+        // compared null to null and passed having proved nothing.
+        distance_km: 8.2,
+        aerobic_te: 3.4,
+        anaerobic_te: 0.8,
         load: 100,
+        ...overrides,
     })
     expect(error).toBeNull()
 }
@@ -128,9 +146,10 @@ export type CompetitionFixture = {
 /**
  * Creates player A (Ada), player B (Linus) and an outsider, a two-player
  * competition between A and B started on STARTED_ON, and one week of
- * sessions: player A gets 2 runs on Monday, 1 gym on Sunday, 1 non-scoring
- * "Sick" session on Tuesday, and 1 genuine pre-competition run; player B gets
- * 1 run on Tuesday. Signs in as member A and as the outsider.
+ * sessions: player A's Monday holds two runs, 45 and 30 minutes, the Sunday
+ * gym has no distance, plus a non-scoring "Sick" session on Tuesday and 1
+ * genuine pre-competition run; player B gets 1 run on Tuesday. Signs in as
+ * member A and as the outsider.
  */
 export async function seedCompetitionFixture(admin: SupabaseClient): Promise<CompetitionFixture> {
     const stamp = Date.now()
@@ -171,8 +190,10 @@ export async function seedCompetitionFixture(admin: SupabaseClient): Promise<Com
     const aGym = await addActivityType(admin, memberAId, `Gym ${stamp}`, 'GYM')
     const aSick = await addActivityType(admin, memberAId, `Sick ${stamp}`, 'OTHER', false)
     await addSession(admin, memberAId, aRun, MONDAY)
-    await addSession(admin, memberAId, aRun, MONDAY)
-    await addSession(admin, memberAId, aGym, SUNDAY)
+    await addSession(admin, memberAId, aRun, MONDAY, { time: '18:40', duration_minutes: 30, distance_km: 5.1 })
+    // A gym session records no distance. The day total must stay null rather
+    // than becoming 0, and the detail sheet must omit the row.
+    await addSession(admin, memberAId, aGym, SUNDAY, { distance_km: null, duration_minutes: 60 })
     await addSession(admin, memberAId, aSick, TUESDAY)
 
     // A genuine pre-competition run, logged before started_on. If the
@@ -182,7 +203,9 @@ export async function seedCompetitionFixture(admin: SupabaseClient): Promise<Com
 
     // Player B: 1 run on Tuesday.
     const bRun = await addActivityType(admin, memberBId, `Run ${stamp}`, 'RUN')
-    await addSession(admin, memberBId, bRun, TUESDAY)
+    await addSession(admin, memberBId, bRun, TUESDAY, {
+        time: '06:45', duration_minutes: 38, distance_km: 6.4, aerobic_te: 2.9, anaerobic_te: 1.1, load: 130,
+    })
 
     const memberA = await signIn(emails[0])
     const outsider = await signIn(emails[2])
