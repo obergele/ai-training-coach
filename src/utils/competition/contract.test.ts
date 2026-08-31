@@ -14,7 +14,7 @@ import {
     buildYearGrid,
     toContext,
     type MemberRow,
-    type WeekCountRow,
+    type WeekSessionRow,
     type YearCountRow,
 } from './compose'
 
@@ -37,7 +37,8 @@ const stackIsUp = await checkStackIsUp()
 guardCIStackDown(
     stackIsUp,
     'contract.test.ts is the only test that proves compose.ts matches the real column ' +
-        "names in 20260819040000_competition_rpcs.sql — it must not be allowed to skip " +
+        'names in 20260819040000_competition_rpcs.sql and ' +
+        '20260831000000_competition_week_detail.sql — it must not be allowed to skip ' +
         'silently. Fix the stack instead of ignoring this.',
 )
 
@@ -61,18 +62,18 @@ describe.skipIf(!stackIsUp)('RPC payloads compose into WeekScore and YearGrid', 
 
     it('composes a WeekScore from the real RPC payloads', async () => {
         const members = await fixture.memberA.rpc('get_my_competition')
-        const counts = await fixture.memberA.rpc('get_competition_week', {
+        const sessions = await fixture.memberA.rpc('get_competition_week_detail', {
             p_competition_id: fixture.competitionId,
             p_iso_year: ISO_YEAR,
             p_iso_week: ISO_WEEK,
         })
 
         expect(members.error).toBeNull()
-        expect(counts.error).toBeNull()
+        expect(sessions.error).toBeNull()
 
         const score = buildWeekScore(
             members.data as MemberRow[],
-            counts.data as WeekCountRow[],
+            sessions.data as WeekSessionRow[],
             ISO_YEAR,
             ISO_WEEK,
             NOW,
@@ -84,9 +85,24 @@ describe.skipIf(!stackIsUp)('RPC payloads compose into WeekScore and YearGrid', 
         expect(score!.competitionId).toBe(fixture.competitionId)
         expect(score!.p1.displayName).toBe('Ada')
         expect(score!.p2.displayName).toBe('Linus')
+
+        const monday = score!.p1.days[0]
+
+        // Column names match: a rename on either side lands here as undefined.
+        expect(monday.sessions).toHaveLength(2)
+        expect(monday.sessions[0].activityName).toContain('Run')
+        expect(monday.sessions[0].time).toMatch(/^\d{2}:\d{2}$/)
+        expect(monday.totalDurationMinutes).toBe(75)
+        expect(monday.totalDistanceKm).toBe(13.3)
+
+        // The gym session on Sunday recorded no distance.
+        expect(score!.p1.days[6].totalDistanceKm).toBeNull()
+        expect(score!.p1.days[6].totalDurationMinutes).toBe(60)
+
         // p1 (Ada): 2 runs + 1 gym = 3 points. p2 (Linus): 1 run = 1 point.
         // The non-scoring Sick session and the pre-competition run count
         // toward neither total.
+        // Scoring is unchanged by the switch to per-session rows.
         expect(score!.p1.points).toBe(3)
         expect(score!.p2.points).toBe(1)
         expect(score!.outcome).toBe('p1')

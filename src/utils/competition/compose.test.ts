@@ -2,11 +2,9 @@ import { describe, it, expect } from 'vitest'
 import {
     buildWeekScore,
     buildYearGrid,
-    daysFromCounts,
     daysFromSessions,
     toContext,
     type MemberRow,
-    type WeekCountRow,
     type WeekSessionRow,
     type YearCountRow,
 } from './compose'
@@ -64,41 +62,6 @@ describe('toContext', () => {
 
     it('returns null when a slot is missing', () => {
         expect(toContext([members[0]])).toBeNull()
-    })
-})
-
-describe('daysFromCounts', () => {
-    const counts: WeekCountRow[] = [
-        { slot: 'p1', day_index: 0, category: 'RUN', workout_count: 2 },
-        { slot: 'p1', day_index: 6, category: 'GYM', workout_count: 1 },
-        { slot: 'p2', day_index: 1, category: 'RUN', workout_count: 1 },
-    ]
-
-    it('always returns seven days, Monday first', () => {
-        const days = daysFromCounts(counts, 'p1')
-
-        expect(days).toHaveLength(7)
-        expect(days.map((day) => day.day)).toEqual([0, 1, 2, 3, 4, 5, 6])
-    })
-
-    it('expands a count into that many entries', () => {
-        expect(daysFromCounts(counts, 'p1')[0].categories).toEqual(['RUN', 'RUN'])
-    })
-
-    it('ignores the other player rows', () => {
-        expect(daysFromCounts(counts, 'p1')[1].categories).toEqual([])
-        expect(daysFromCounts(counts, 'p2')[1].categories).toEqual(['RUN'])
-    })
-
-    it('leaves untrained days empty', () => {
-        const days = daysFromCounts(counts, 'p1')
-
-        expect(days[2].categories).toEqual([])
-        expect(days[6].categories).toEqual(['GYM'])
-    })
-
-    it('returns seven empty days for a player with no rows', () => {
-        expect(daysFromCounts([], 'p1').every((day) => day.categories.length === 0)).toBe(true)
     })
 })
 
@@ -214,15 +177,36 @@ describe('buildWeekScore', () => {
     const DURING_WEEK_24 = new Date('2026-06-10T12:00:00Z')
     const AFTER_WEEK_24 = new Date('2026-08-19T12:00:00Z')
 
-    const counts: WeekCountRow[] = [
-        { slot: 'p1', day_index: 0, category: 'RUN', workout_count: 2 },
-        { slot: 'p1', day_index: 2, category: 'RUN', workout_count: 1 },
-        { slot: 'p1', day_index: 6, category: 'GYM', workout_count: 1 },
-        { slot: 'p2', day_index: 1, category: 'RUN', workout_count: 1 },
+    const sessions: WeekSessionRow[] = [
+        {
+            slot: 'p1', day_index: 0, category: 'RUN', activity_name: 'Morning Run',
+            session_date: '2026-06-08', session_time: '07:15:00', duration_minutes: 45,
+            distance_km: 8.2, aerobic_te: 3.4, anaerobic_te: 0.8, load: 212,
+        },
+        {
+            slot: 'p1', day_index: 0, category: 'RUN', activity_name: 'Evening Run',
+            session_date: '2026-06-08', session_time: '18:40:00', duration_minutes: 30,
+            distance_km: 5.1, aerobic_te: 2.1, anaerobic_te: 0.4, load: 130,
+        },
+        {
+            slot: 'p1', day_index: 2, category: 'RUN', activity_name: 'Midweek Run',
+            session_date: '2026-06-10', session_time: '07:00:00', duration_minutes: 40,
+            distance_km: 7.0, aerobic_te: 3.0, anaerobic_te: 0.6, load: 180,
+        },
+        {
+            slot: 'p1', day_index: 6, category: 'GYM', activity_name: 'Sunday Gym',
+            session_date: '2026-06-14', session_time: '18:00:00', duration_minutes: 60,
+            distance_km: null, aerobic_te: 1.2, anaerobic_te: 2.1, load: 148,
+        },
+        {
+            slot: 'p2', day_index: 1, category: 'RUN', activity_name: 'Juoksu',
+            session_date: '2026-06-09', session_time: '06:45:00', duration_minutes: 38,
+            distance_km: 6.4, aerobic_te: 2.9, anaerobic_te: 1.1, load: 130,
+        },
     ]
 
     it('counts points, categories and the safety net per player', () => {
-        const score = buildWeekScore(members, counts, 2026, 24, AFTER_WEEK_24)!
+        const score = buildWeekScore(members, sessions, 2026, 24, AFTER_WEEK_24)!
 
         expect(score.p1).toMatchObject({
             points: 4,
@@ -236,7 +220,7 @@ describe('buildWeekScore', () => {
     })
 
     it('carries the competition identity and the week start', () => {
-        const score = buildWeekScore(members, counts, 2026, 24, AFTER_WEEK_24)!
+        const score = buildWeekScore(members, sessions, 2026, 24, AFTER_WEEK_24)!
 
         expect(score).toMatchObject({
             competitionId: 'comp-1',
@@ -248,11 +232,11 @@ describe('buildWeekScore', () => {
     })
 
     it('reports a finished week as won', () => {
-        expect(buildWeekScore(members, counts, 2026, 24, AFTER_WEEK_24)!.outcome).toBe('p1')
+        expect(buildWeekScore(members, sessions, 2026, 24, AFTER_WEEK_24)!.outcome).toBe('p1')
     })
 
     it('reports the current week as in-progress', () => {
-        expect(buildWeekScore(members, counts, 2026, 24, DURING_WEEK_24)!.outcome).toBe('in-progress')
+        expect(buildWeekScore(members, sessions, 2026, 24, DURING_WEEK_24)!.outcome).toBe('in-progress')
     })
 
     it('reports a finished week nobody played as empty', () => {
@@ -267,7 +251,7 @@ describe('buildWeekScore', () => {
     })
 
     it('returns null when the caller is in no competition', () => {
-        expect(buildWeekScore([], counts, 2026, 24, AFTER_WEEK_24)).toBeNull()
+        expect(buildWeekScore([], sessions, 2026, 24, AFTER_WEEK_24)).toBeNull()
     })
 })
 

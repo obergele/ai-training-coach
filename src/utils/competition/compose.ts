@@ -42,14 +42,6 @@ export type MemberRow = {
     display_name: string
 }
 
-/** One row of `public.get_competition_week()`. */
-export type WeekCountRow = {
-    slot: PlayerSlot
-    day_index: number
-    category: WorkoutCategory
-    workout_count: number
-}
-
 /** One row of `public.get_competition_week_detail()`. */
 export type WeekSessionRow = {
     slot: PlayerSlot
@@ -92,36 +84,6 @@ export function toContext(rows: MemberRow[]): CompetitionContext | null {
         p1: { displayName: displayNameOrFallback(p1.display_name), accent: p1.accent },
         p2: { displayName: displayNameOrFallback(p2.display_name), accent: p2.accent },
     }
-}
-
-/**
- * Seven days, Monday first, for one player. The RPC returns aggregates, so a
- * count of 2 becomes two entries — that is what makes `countPoints` score a
- * double session correctly.
- */
-export function daysFromCounts(rows: WeekCountRow[], slot: PlayerSlot): DayEntry[] {
-    const days: DayEntry[] = [0, 1, 2, 3, 4, 5, 6].map((day) => ({
-        day: day as DayIndex,
-        categories: [],
-        // The aggregate RPC returns counts, not sessions. Empty rather than
-        // fabricated: no caller of this path renders session detail, and
-        // inventing placeholder rows would put made-up data in a production
-        // loader. Task 4 deletes this function outright.
-        sessions: [],
-        totalDurationMinutes: null,
-        totalDistanceKm: null,
-    }))
-
-    for (const row of rows) {
-        if (row.slot !== slot) continue
-        if (row.day_index < 0 || row.day_index > 6) continue
-
-        for (let n = 0; n < row.workout_count; n += 1) {
-            days[row.day_index].categories.push(row.category)
-        }
-    }
-
-    return days
 }
 
 /** Sum of the present values, or null when there are none. Not 0 — a day with
@@ -193,7 +155,7 @@ function isWeekComplete(isoYear: number, isoWeek: number, timezone: string, now:
 
 export function buildWeekScore(
     members: MemberRow[],
-    counts: WeekCountRow[],
+    sessions: WeekSessionRow[],
     isoYear: number,
     isoWeek: number,
     now: Date,
@@ -202,7 +164,7 @@ export function buildWeekScore(
     if (!context) return null
 
     const player = (slot: PlayerSlot): PlayerWeek => {
-        const days = daysFromCounts(counts, slot)
+        const days = daysFromSessions(sessions, slot)
 
         return {
             slot,

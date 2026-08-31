@@ -5,7 +5,7 @@ import {
     buildYearGrid,
     toContext,
     type MemberRow,
-    type WeekCountRow,
+    type WeekSessionRow,
     type YearCountRow,
 } from './compose'
 import type { CompetitionContext, WeekScore, YearGrid } from './types'
@@ -20,6 +20,11 @@ type SupabaseServerClient = Awaited<ReturnType<typeof createClient>>
  * `loadArenaScreen`, at the bottom of this file, is what the `/arena` route
  * actually uses: one context RPC plus three aggregate RPCs, in parallel, on
  * one Supabase client. It is the only loader `page.tsx` calls.
+ *
+ * As of Wave 8 the week RPC is `get_competition_week_detail`, which returns one
+ * row per session rather than a per-day count. `get_competition_week` still
+ * exists in the database and has no caller — a later contract migration drops
+ * it. Do not "restore" it here.
  *
  * `loadMyCompetition`, `loadWeekScore`, `loadCurrentWeekScore` and
  * `loadYearGrid` below are single-dataset loaders — each resolves its own
@@ -107,7 +112,7 @@ async function weekScoreFor(
     isoWeek: number,
     now: Date,
 ): Promise<WeekScore | null> {
-    const { data, error } = await supabase.rpc('get_competition_week', {
+    const { data, error } = await supabase.rpc('get_competition_week_detail', {
         p_competition_id: context.competitionId,
         p_iso_year: isoYear,
         p_iso_week: isoWeek,
@@ -118,7 +123,7 @@ async function weekScoreFor(
         return null
     }
 
-    return buildWeekScore(members, (data ?? []) as WeekCountRow[], isoYear, isoWeek, now)
+    return buildWeekScore(members, (data ?? []) as WeekSessionRow[], isoYear, isoWeek, now)
 }
 
 export async function loadWeekScore(isoYear: number, isoWeek: number): Promise<WeekScore | null> {
