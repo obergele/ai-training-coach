@@ -1466,7 +1466,9 @@ describe('WorkoutBox totals', () => {
             />,
         )
 
-        expect(screen.getByTestId('workout-totals')).toHaveTextContent('60m')
+        // '1h', not '60m' — formatDuration renders a whole hour without a
+        // stray zero-minutes suffix. See Task 1's format.test.ts.
+        expect(screen.getByTestId('workout-totals')).toHaveTextContent('1h')
         expect(screen.getByTestId('workout-totals')).not.toHaveTextContent('km')
     })
 
