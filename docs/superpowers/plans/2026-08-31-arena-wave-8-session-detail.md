@@ -1941,15 +1941,24 @@ describe('SessionDetailSheet', () => {
     })
 
     it('renders an em dash for a null training effect', () => {
-        renderSheet([makeSessionDetail({ aerobicTe: null, anaerobicTe: null, load: null })])
+        // load is deliberately left at its default (212). Nulling it alongside
+        // the TE fields would let formatLoad's own em dash satisfy the
+        // assertion even if the TE fields rendered something else entirely.
+        // The second assertion is the positive control.
+        renderSheet([makeSessionDetail({ aerobicTe: null, anaerobicTe: null })])
+        const card = screen.getByTestId('session-card-0')
 
-        expect(screen.getByTestId('session-card-0')).toHaveTextContent('—')
+        expect(card).toHaveTextContent('—')
+        expect(card).toHaveTextContent('212')
     })
 
     // Read-only for both players. The sheet is a scoreboard, not an editor.
     it('offers no edit or delete affordance', () => {
         renderSheet([run, gym])
 
+        // Positive control: a button does render (Close), so the absences
+        // below are not an artefact of queryByRole finding no button at all.
+        expect(screen.getByRole('button', { name: /close/i })).toBeInTheDocument()
         expect(screen.queryByRole('link')).toBeNull()
         expect(screen.queryByRole('button', { name: /edit|delete/i })).toBeNull()
     })
