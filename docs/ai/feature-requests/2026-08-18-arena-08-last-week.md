@@ -82,7 +82,8 @@ No schema changes. The previous week's `WeekScore` is fetched by feature 06's pa
 
 ## Security/permissions
 - Auth: authenticated members only; enforced upstream by feature 06's page guard
-- Data visibility: same aggregate-only data as This Week
+- Data visibility: same opponent data as This Week — aggregate-only until Wave 8
+  (2026-08-31) added a fourth RPC returning per-session detail; see AGENTS.md rule 6
 - Input validation: N/A
 
 ## Migration plan

@@ -192,7 +192,7 @@ export async function seedCompetitionFixture(admin: SupabaseClient): Promise<Com
     await addSession(admin, memberAId, aRun, MONDAY)
     await addSession(admin, memberAId, aRun, MONDAY, { time: '18:40', duration_minutes: 30, distance_km: 5.1 })
     // A gym session records no distance. The day total must stay null rather
-    // than becoming 0, and the detail sheet must omit the row.
+    // than becoming 0, and the detail sheet must omit the distance.
     await addSession(admin, memberAId, aGym, SUNDAY, { distance_km: null, duration_minutes: 60 })
     await addSession(admin, memberAId, aSick, TUESDAY)
 

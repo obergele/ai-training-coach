@@ -6,12 +6,12 @@
 -- That is still true of these three, and competition-rpc.test.ts holds them
 -- to it.
 --
--- It is no longer true of the Arena as a whole. 20260831000000_competition_
--- week_detail.sql (Wave 8) adds a fourth function that returns per-session
--- duration, distance, both training effects, load, time of day and the
--- activity type's own name, to both competitors. It still returns no session
--- id, user id or email. See docs/superpowers/specs/2026-08-31-arena-session-
--- detail-design.md §2.
+-- It is no longer true of the Arena as a whole.
+-- 20260831000000_competition_week_detail.sql (Wave 8) adds a fourth function
+-- that returns per-session duration, distance, both training effects, load,
+-- time of day and the activity type's own name, to both competitors. It
+-- still returns no session id, user id or email. See
+-- docs/superpowers/specs/2026-08-31-arena-session-detail-design.md §2.
 --
 -- SECURITY DEFINER means these run as the migration owner and bypass RLS
 -- entirely. The membership check is therefore not a convenience: it is the
