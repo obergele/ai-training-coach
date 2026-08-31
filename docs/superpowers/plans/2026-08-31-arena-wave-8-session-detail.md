@@ -423,7 +423,32 @@ Expected: FAIL — `daysFromSessions` is not exported.
 
 - [ ] **Step 5: Implement `daysFromSessions` in `compose.ts`**
 
-Replace the `WeekCountRow` type and the whole `daysFromCounts` function with:
+**This step is purely additive. Keep `WeekCountRow`, keep `daysFromCounts`, and keep
+`buildWeekScore`'s existing signature.** `queries.ts` still calls the aggregate
+`get_competition_week` RPC until Task 4, and `contract.test.ts` runs that path against a
+live database — deleting the count path here would break the production loader two tasks
+before its replacement exists, and the only way to bridge the gap is to invent an adapter
+that fabricates placeholder session rows. Task 4 deletes the count path at the moment its
+last caller goes away.
+
+`daysFromCounts` does need one change: its `DayEntry` literal must fill the three new
+fields. It has no session rows to give, and that is the honest representation:
+
+```ts
+    const days: DayEntry[] = [0, 1, 2, 3, 4, 5, 6].map((day) => ({
+        day: day as DayIndex,
+        categories: [],
+        // The aggregate RPC returns counts, not sessions. Empty rather than
+        // fabricated: no caller of this path renders session detail, and
+        // inventing placeholder rows would put made-up data in a production
+        // loader. Task 4 deletes this function outright.
+        sessions: [],
+        totalDurationMinutes: null,
+        totalDistanceKm: null,
+    }))
+```
+
+Then add the following alongside it:
 
 ```ts
 /** One row of `public.get_competition_week_detail()`. */
@@ -499,10 +524,9 @@ export function daysFromSessions(rows: WeekSessionRow[], slot: PlayerSlot): DayE
 }
 ```
 
-Then in `buildWeekScore`, change the `player` helper's first line from
-`const days = daysFromCounts(counts, slot)` to `const days = daysFromSessions(sessions, slot)`,
-and change `buildWeekScore`'s second parameter from `counts: WeekCountRow[]` to
-`sessions: WeekSessionRow[]`.
+Do **not** touch `buildWeekScore` in this task — it keeps taking `WeekCountRow[]` and
+calling `daysFromCounts`. `daysFromSessions` ships tested but unwired; Task 4 is what
+switches the loader over, which is what Task 4 is for.
 
 - [ ] **Step 6: Fix `buildDayEntries` in `score.ts`**
 
@@ -1218,7 +1242,21 @@ Expected: FAIL — `queries.ts` has not changed yet, but this test calls the RPC
 it fails on the assertions if `compose.ts` is fed the wrong shape. Confirm the failure is an
 assertion, not a missing function.
 
-- [ ] **Step 3: Point `queries.ts` at the new RPC**
+- [ ] **Step 3: Switch `buildWeekScore` to sessions and delete the count path**
+
+Task 2 left both paths in place deliberately. This is where the old one dies, because
+this is where its last caller goes away. In `src/utils/competition/compose.ts`:
+
+- change `buildWeekScore`'s second parameter from `counts: WeekCountRow[]` to
+  `sessions: WeekSessionRow[]`, and its `player` helper's first line from
+  `const days = daysFromCounts(counts, slot)` to `const days = daysFromSessions(sessions, slot)`
+- delete `daysFromCounts` and the `WeekCountRow` type outright
+- delete the `daysFromCounts` describe block from `compose.test.ts` if Task 2 left one
+
+Leaving either behind is not harmless: a second composition path that no caller uses is
+exactly the kind of thing a later reader wires up by accident.
+
+- [ ] **Step 4: Point `queries.ts` at the new RPC**
 
 In `src/utils/competition/queries.ts`, change the import of `type WeekCountRow` to
 `type WeekSessionRow`, and in `weekScoreFor` change the call and the cast:
@@ -1247,21 +1285,23 @@ Add a line to the file's top doc comment, after the sentence about the three agg
  * it. Do not "restore" it here.
 ```
 
-- [ ] **Step 4: Update the queries unit test's RPC name**
+- [ ] **Step 5: Update the queries unit test's RPC name**
 
 In `src/utils/competition/queries.test.ts`, replace every `'get_competition_week'` string
 used to stub or assert the week call with `'get_competition_week_detail'`, and update any
 stubbed row literal to the `WeekSessionRow` shape from Task 2.
 
-- [ ] **Step 5: Run the tests to verify they pass**
+- [ ] **Step 6: Run the tests to verify they pass**
 
 Run: `npx vitest run src/utils/competition`
-Expected: PASS.
+Expected: PASS. `contract.test.ts` runs against the live local stack and is the test that
+proves the SQL column names and `WeekSessionRow` agree — if it skips, the stack is down
+and you have not verified the thing this task exists to verify.
 
-- [ ] **Step 6: Commit**
+- [ ] **Step 7: Commit**
 
 ```bash
-git add src/utils/competition/queries.ts src/utils/competition/queries.test.ts src/utils/competition/contract.test.ts
+git add src/utils/competition/queries.ts src/utils/competition/queries.test.ts src/utils/competition/contract.test.ts src/utils/competition/compose.ts src/utils/competition/compose.test.ts
 git commit -m "feat(arena): load week screens from the session detail RPC"
 ```
 
