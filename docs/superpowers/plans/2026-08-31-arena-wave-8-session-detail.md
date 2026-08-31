@@ -1387,7 +1387,15 @@ through Docker rather than installing anything:
 docker exec supabase_db_Sport-tracker psql -U postgres -c "SELECT s.date, s.time, s.duration_minutes, s.distance_km, s.aerobic_te, s.load, a.name FROM sessions s JOIN activity_types a ON a.id = s.activity_type_id WHERE s.date >= date_trunc('week', CURRENT_DATE)::date ORDER BY s.date, s.time;"
 ```
 
-Expected: seven rows, three with a `distance_km`, all with an `aerobic_te`.
+Expected: **eight** rows — the seven scoring sessions plus the non-scoring Sick session,
+which falls in the current week and which this query does not filter out. **Four** carry a
+`distance_km`: Ada's two Monday runs, Linus's Tuesday run and his Thursday cycle. (Three
+activity *types* record a distance, but Ada logs two runs, so four *rows* do.) **Seven**
+carry an `aerobic_te` — every scoring row. The Sick row has neither, which is correct and
+deliberately untouched.
+
+The arithmetic that matters for Task 9: Ada's Monday sums to 75 min / 13.30 km and Linus's
+Thursday is 75 min / 32.60 km, rendering as `1h 15m · 13.3 km` and `1h 15m · 32.6 km`.
 
 - [ ] **Step 5: Commit**
 
