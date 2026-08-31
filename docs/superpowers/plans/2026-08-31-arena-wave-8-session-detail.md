@@ -2058,10 +2058,23 @@ describe('DailyShowdown tap targets', () => {
     // The ghost is the viewer's absence and the rival's numbers are already on
     // the same row one column over. A tappable ghost would be a second door to
     // data already on screen, in a column that is not its owner's.
+    //
+    // right-0, NOT left-0 or left-1. With this file's fixtures ada trained days
+    // 0/2/4 and linus only day 2, so no LEFT column ghost exists at all —
+    // left-1 is empty for both players and would exercise the empty path twice
+    // while never touching the ghost path. right-0 is the real ghost: linus
+    // has no day 0, ada has RUN there.
     it('leaves a ghost day inert', () => {
         render(<DailyShowdown left={ada} right={linus} showGhosts />)
-        const ghost = screen.getByTestId('showdown-left-1')
+        const ghost = screen.getByTestId('showdown-right-0')
 
+        // Guard against the test silently becoming an empty-box test again if
+        // the fixtures change: assert it really is a ghost before asserting it
+        // is inert.
+        expect(ghost.querySelector('[data-testid="workout-box"]')).toHaveAttribute(
+            'data-variant',
+            'ghost',
+        )
         expect(ghost.tagName).not.toBe('BUTTON')
         expect(ghost).toHaveAttribute('role', 'img')
     })
