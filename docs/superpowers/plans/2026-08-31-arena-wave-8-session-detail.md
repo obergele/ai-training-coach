@@ -1553,7 +1553,14 @@ totalDistanceKm = null,` and render, immediately after the `shown.map(...)` bloc
                     // tracking-wider font-black: at 360 px a column is roughly
                     // 148 px and the widest realistic value ('1h 15m · 32.6 km')
                     // does not fit at that weight and letter-spacing.
-                    className="text-[0.625rem] font-semibold tracking-normal tabular-nums"
+                    //
+                    // normal-case is load-bearing for the same reason. The cva
+                    // base sets `uppercase` and text-transform inherits, so
+                    // without this the line renders '8.2 KM' — wider than the
+                    // lowercase worst case measured above, and invisible to
+                    // vitest, since toHaveTextContent reads textContent, which
+                    // text-transform does not touch.
+                    className="text-[0.625rem] font-semibold tracking-normal normal-case tabular-nums"
                 >
                     {formatDuration(totalDurationMinutes)}
                     {totalDistanceKm !== null && ` · ${formatDistance(totalDistanceKm, 1)}`}
