@@ -1380,8 +1380,11 @@ Expected: migrations replay and the seed loads with no error.
 
 Verify the data is actually shaped as intended:
 
+`psql` is not on this machine's PATH, but the stack's database container carries it. Run it
+through Docker rather than installing anything:
+
 ```bash
-npx supabase db reset >/dev/null 2>&1 && psql "postgresql://postgres:postgres@127.0.0.1:55322/postgres" -c "SELECT s.date, s.time, s.duration_minutes, s.distance_km, s.aerobic_te, s.load, a.name FROM sessions s JOIN activity_types a ON a.id = s.activity_type_id WHERE s.date >= date_trunc('week', CURRENT_DATE)::date ORDER BY s.date, s.time;"
+docker exec supabase_db_Sport-tracker psql -U postgres -c "SELECT s.date, s.time, s.duration_minutes, s.distance_km, s.aerobic_te, s.load, a.name FROM sessions s JOIN activity_types a ON a.id = s.activity_type_id WHERE s.date >= date_trunc('week', CURRENT_DATE)::date ORDER BY s.date, s.time;"
 ```
 
 Expected: seven rows, three with a `distance_km`, all with an `aerobic_te`.
