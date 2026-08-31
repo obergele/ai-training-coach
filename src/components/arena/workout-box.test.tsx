@@ -128,3 +128,98 @@ describe('WorkoutBox dopamine hook', () => {
         expect(screen.getByTestId('workout-box').className).toMatch(/animate-in/)
     })
 })
+
+describe('WorkoutBox totals', () => {
+    it('renders the duration under the category', () => {
+        render(
+            <WorkoutBox
+                variant="single"
+                categories={['RUN']}
+                accent="cyan"
+                totalDurationMinutes={45}
+                totalDistanceKm={null}
+            />,
+        )
+
+        expect(screen.getByTestId('workout-box')).toHaveTextContent('45m')
+    })
+
+    it('renders the distance beside the duration when the day has one', () => {
+        render(
+            <WorkoutBox
+                variant="single"
+                categories={['RUN']}
+                accent="cyan"
+                totalDurationMinutes={45}
+                totalDistanceKm={8.2}
+            />,
+        )
+
+        expect(screen.getByTestId('workout-totals')).toHaveTextContent('45m · 8.2 km')
+    })
+
+    // A gym day has no distance. Printing '0 km' would state something false.
+    //
+    // Deviation from the brief: 60 minutes formats as '1h' (formatDuration
+    // renders whole hours without a stray minutes suffix — see
+    // format.test.ts's 'renders whole hours without a stray zero'), not
+    // '60m'. The brief's literal expectation could never pass against the
+    // already-shipped Task 1 formatter, so the assertion is corrected to
+    // match it rather than the input changed.
+    it('omits the distance entirely when the day recorded none', () => {
+        render(
+            <WorkoutBox
+                variant="single"
+                categories={['GYM']}
+                accent="cyan"
+                totalDurationMinutes={60}
+                totalDistanceKm={null}
+            />,
+        )
+
+        expect(screen.getByTestId('workout-totals')).toHaveTextContent('1h')
+        expect(screen.getByTestId('workout-totals')).not.toHaveTextContent('km')
+    })
+
+    it('renders the summed totals on a double box', () => {
+        render(
+            <WorkoutBox
+                variant="double"
+                categories={['RUN', 'GYM']}
+                accent="cyan"
+                totalDurationMinutes={105}
+                totalDistanceKm={8.2}
+            />,
+        )
+
+        expect(screen.getByTestId('workout-totals')).toHaveTextContent('1h 45m · 8.2 km')
+    })
+
+    it('renders an em dash when the duration is null but the day has workouts', () => {
+        render(
+            <WorkoutBox
+                variant="single"
+                categories={['RUN']}
+                accent="cyan"
+                totalDurationMinutes={null}
+                totalDistanceKm={null}
+            />,
+        )
+
+        expect(screen.getByTestId('workout-totals')).toHaveTextContent('—')
+    })
+
+    // The ghost is the viewer's ABSENCE. Numbers there would read as a workout.
+    it.each(['ghost', 'empty', 'locked'] as const)('renders no totals on a %s box', (variant) => {
+        render(
+            <WorkoutBox
+                variant={variant}
+                accent="cyan"
+                totalDurationMinutes={45}
+                totalDistanceKm={8.2}
+            />,
+        )
+
+        expect(screen.queryByTestId('workout-totals')).toBeNull()
+    })
+})

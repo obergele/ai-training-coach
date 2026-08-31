@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { render, screen } from '@testing-library/react'
-import { makeDays, makePlayerWeek } from '@/test/arena-fixtures'
+import { makeDays, makeDaysFromSessions, makePlayerWeek, makeSessionDetail } from '@/test/arena-fixtures'
 import { DailyShowdown, cellLabel, variantFor } from './daily-showdown'
 
 const ada = makePlayerWeek({
@@ -45,14 +45,73 @@ describe('variantFor', () => {
 })
 
 describe('cellLabel', () => {
-    it('names the day, the player and the categories', () => {
-        expect(cellLabel(0, 'Ada', ['RUN'])).toBe('Monday, Ada: RUN')
-        expect(cellLabel(2, 'Ada', ['RUN', 'GYM'])).toBe('Wednesday, Ada: RUN, GYM')
+    const monday = makeDaysFromSessions({
+        0: [makeSessionDetail({ category: 'RUN', durationMinutes: 45, distanceKm: 8.2 })],
+    })[0]
+
+    const wednesday = makeDaysFromSessions({
+        2: [
+            makeSessionDetail({ category: 'RUN', durationMinutes: 45, distanceKm: 8.2 }),
+            makeSessionDetail({ category: 'GYM', durationMinutes: 60, distanceKm: null }),
+        ],
+    })[2]
+
+    it('names the day, the player, the categories and the totals', () => {
+        expect(cellLabel(0, 'Ada', monday)).toBe('Monday, Ada: RUN, 45m, 8.2 km')
     })
 
-    it('announces an empty day plainly', () => {
-        expect(cellLabel(3, 'Ada', [])).toBe('Thursday, Ada: no workout')
+    it('sums a double day and omits a distance the day does not have', () => {
+        expect(cellLabel(2, 'Ada', wednesday)).toBe('Wednesday, Ada: RUN, GYM, 1h 45m, 8.2 km')
     })
+
+    it('announces an empty day plainly, with no totals', () => {
+        const empty = makeDaysFromSessions({})[3]
+
+        expect(cellLabel(3, 'Ada', empty)).toBe('Thursday, Ada: no workout')
+    })
+})
+
+describe('DailyShowdown totals', () => {
+    it('renders each player day totals on their own box', () => {
+        render(<DailyShowdown left={ada} right={linus} />)
+
+        expect(screen.getByTestId('showdown-left-0')).toHaveTextContent('45m')
+        expect(screen.getByTestId('showdown-right-2')).toHaveTextContent('45m')
+    })
+
+    // Holds makeDays' DISTANCE_CATEGORIES rule to an observable consequence.
+    // Without it the fixture hands every category makeSessionDetail's default
+    // 8.2 km, and this suite plus three panel suites render a distance on a
+    // box whose activity does not record one.
+    //
+    // TREADMILL is here because it is the trap: it reads like a running
+    // category but seedActivities gives it has_distance: false, and a set
+    // written from intuition rather than from that file gets it wrong.
+    // The two tables together cover all nine WorkoutCategory values, so a
+    // category added later without a decision here fails neither — check that
+    // the union still matches the type when one is added.
+    it.each(['GYM', 'TENNIS', 'TREADMILL', 'OTHER'] as const)(
+        'renders no distance for a %s-only day',
+        (category) => {
+            const noDistance = makePlayerWeek({ days: makeDays({ 0: [category] }) })
+
+            render(<DailyShowdown left={noDistance} right={linus} />)
+
+            expect(screen.getByTestId('showdown-left-0')).toHaveTextContent('45m')
+            expect(screen.getByTestId('showdown-left-0')).not.toHaveTextContent('km')
+        },
+    )
+
+    it.each(['RUN', 'CYCLING', 'SWIM', 'SKATING', 'SKIING'] as const)(
+        'renders a distance for a %s-only day',
+        (category) => {
+            const withDistance = makePlayerWeek({ days: makeDays({ 0: [category] }) })
+
+            render(<DailyShowdown left={withDistance} right={linus} />)
+
+            expect(screen.getByTestId('showdown-left-0')).toHaveTextContent('8.2 km')
+        },
+    )
 })
 
 describe('DailyShowdown', () => {
@@ -126,11 +185,15 @@ describe('DailyShowdown', () => {
     // The ghost is a taunt, not information. role="img" with a label makes the
     // box's own contents presentational, so a screen reader hears the plain
     // empty state and never the decoration.
+    //
+    // Deviation from pre-existing text: cellLabel's format changed under this
+    // task to include the day's totals, so Ada's Monday (RUN at the fixture's
+    // default 45m / 8.2 km) now reads with them appended.
     it('announces the empty state under a ghost box', () => {
         render(<DailyShowdown left={ada} right={linus} showGhosts />)
 
         expect(screen.getByLabelText('Monday, Linus: no workout')).toBeInTheDocument()
-        expect(screen.getByLabelText('Monday, Ada: RUN')).toBeInTheDocument()
+        expect(screen.getByLabelText('Monday, Ada: RUN, 45m, 8.2 km')).toBeInTheDocument()
     })
 
     // Feature 10's dopamine hook: only the viewer's box for the given day

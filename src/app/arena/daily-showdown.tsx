@@ -1,6 +1,7 @@
 import { Fragment } from 'react'
 import { WorkoutBox } from '@/components/arena/workout-box'
-import type { DayIndex, PlayerSide, PlayerWeek, WorkoutCategory } from '@/utils/competition/types'
+import { formatDistance, formatDuration } from '@/utils/competition/format'
+import type { DayEntry, DayIndex, PlayerSide, PlayerWeek, WorkoutCategory } from '@/utils/competition/types'
 
 /**
  * The seven-day grid behind spec §4.A and §4.B. Both week screens render it;
@@ -56,10 +57,13 @@ export function variantFor(
     return 'empty'
 }
 
-export function cellLabel(day: DayIndex, name: string, categories: WorkoutCategory[]): string {
-    return categories.length === 0
-        ? `${DAY_NAMES[day]}, ${name}: no workout`
-        : `${DAY_NAMES[day]}, ${name}: ${categories.join(', ')}`
+export function cellLabel(day: DayIndex, name: string, entry: DayEntry): string {
+    if (entry.categories.length === 0) return `${DAY_NAMES[day]}, ${name}: no workout`
+
+    const parts = [entry.categories.join(', '), formatDuration(entry.totalDurationMinutes)]
+    if (entry.totalDistanceKm !== null) parts.push(formatDistance(entry.totalDistanceKm, 1))
+
+    return `${DAY_NAMES[day]}, ${name}: ${parts.join(', ')}`
 }
 
 function Cell({
@@ -67,7 +71,7 @@ function Cell({
     day,
     name,
     accent,
-    mine,
+    entry,
     theirs,
     showGhosts,
     desaturated,
@@ -78,27 +82,29 @@ function Cell({
     day: DayIndex
     name: string
     accent: PlayerWeek['accent']
-    mine: WorkoutCategory[]
+    entry: DayEntry
     theirs: WorkoutCategory[]
     showGhosts: boolean
     desaturated: boolean
     todayIndex: DayIndex | null
     animate: boolean
 }) {
-    const variant = variantFor(mine, theirs, showGhosts)
+    const variant = variantFor(entry.categories, theirs, showGhosts)
 
     return (
         // role="img" with a label makes everything inside presentational. That
         // is exactly what the spec asks for: the ghost box is decoration, and
         // the empty state underneath it is what gets announced.
-        <div role="img" aria-label={cellLabel(day, name, mine)} data-testid={`showdown-${side}-${day}`}>
+        <div role="img" aria-label={cellLabel(day, name, entry)} data-testid={`showdown-${side}-${day}`}>
             <WorkoutBox
                 variant={variant}
-                categories={mine}
+                categories={entry.categories}
                 accent={accent}
                 desaturated={desaturated}
                 pulse={variant === 'ghost' && day === todayIndex}
                 animate={animate}
+                totalDurationMinutes={entry.totalDurationMinutes}
+                totalDistanceKm={entry.totalDistanceKm}
             />
         </div>
     )
@@ -119,8 +125,15 @@ export function DailyShowdown({
         >
             {DAY_INITIALS.map((initial, index) => {
                 const day = index as DayIndex
-                const leftCategories = left.days[day]?.categories ?? []
-                const rightCategories = right.days[day]?.categories ?? []
+                const emptyDay: DayEntry = {
+                    day,
+                    categories: [],
+                    sessions: [],
+                    totalDurationMinutes: null,
+                    totalDistanceKm: null,
+                }
+                const leftEntry = left.days[day] ?? emptyDay
+                const rightEntry = right.days[day] ?? emptyDay
 
                 return (
                     <Fragment key={day}>
@@ -129,8 +142,8 @@ export function DailyShowdown({
                             day={day}
                             name={left.displayName}
                             accent={left.accent}
-                            mine={leftCategories}
-                            theirs={rightCategories}
+                            entry={leftEntry}
+                            theirs={rightEntry.categories}
                             showGhosts={showGhosts}
                             desaturated={loser === 'left'}
                             todayIndex={todayIndex}
@@ -148,8 +161,8 @@ export function DailyShowdown({
                             day={day}
                             name={right.displayName}
                             accent={right.accent}
-                            mine={rightCategories}
-                            theirs={leftCategories}
+                            entry={rightEntry}
+                            theirs={leftEntry.categories}
                             showGhosts={showGhosts}
                             desaturated={loser === 'right'}
                             todayIndex={todayIndex}
