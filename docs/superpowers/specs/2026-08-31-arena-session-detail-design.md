@@ -215,7 +215,8 @@ New files: `src/components/ui/dialog.tsx` (from the `radix-ui` package already i
 
 The sheet's header names the player and the date — `formatSessionDate` output, uppercased
 by CSS, not by the formatter. Its body renders one card per session in chronological
-order, each with up to seven of the eight fields listed in §1: activity name, date, time,
+order, each with up to eight fields listed in §1 — seven when the session recorded no
+distance, since that row is omitted rather than dashed: activity name, date, time,
 duration, distance, aerobic TE, anaerobic TE, load. The distance row is omitted rather than
 dashed when the session recorded none — a gym session has no distance to report, which is
 different from one whose distance went missing. A day with two sessions shows two cards. It
