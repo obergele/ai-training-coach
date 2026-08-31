@@ -14,10 +14,9 @@ import {
     buildYearGrid,
     toContext,
     type MemberRow,
-    type WeekSessionRow,
+    type WeekCountRow,
     type YearCountRow,
 } from './compose'
-import type { PlayerSlot, WorkoutCategory } from './types'
 
 /**
  * Track A wrote three SECURITY DEFINER RPCs. Track B wrote row types and
@@ -32,47 +31,6 @@ import type { PlayerSlot, WorkoutCategory } from './types'
  * `null` on a composed field, not as a type error, which is why every
  * assertion below checks a value rather than merely a shape.
  */
-
-/**
- * `get_competition_week` (applied migration `20260819040000_competition_rpcs
- * .sql`) still returns one row per (slot, day, category) with a count, not
- * one row per session — arena-wave-8's SQL task has not swapped this suite
- * onto `get_competition_week_detail` yet. This local copy of
- * `queries.ts`'s `sessionsFromCounts` bridges the count-shaped payload into
- * the session-shaped input `buildWeekScore` now takes, so this suite keeps
- * proving the real RPC's category/day columns compose into the right score.
- * Delete this bridge, and switch the RPC call below, once that task lands.
- */
-type WeekCountRow = {
-    slot: PlayerSlot
-    day_index: number
-    category: WorkoutCategory
-    workout_count: number
-}
-
-function sessionsFromCounts(rows: WeekCountRow[]): WeekSessionRow[] {
-    const sessions: WeekSessionRow[] = []
-
-    for (const row of rows) {
-        for (let n = 0; n < row.workout_count; n += 1) {
-            sessions.push({
-                slot: row.slot,
-                day_index: row.day_index,
-                category: row.category,
-                activity_name: '',
-                session_date: '',
-                session_time: '00:00:00',
-                duration_minutes: null,
-                distance_km: null,
-                aerobic_te: null,
-                anaerobic_te: null,
-                load: null,
-            })
-        }
-    }
-
-    return sessions
-}
 
 const stackIsUp = await checkStackIsUp()
 
@@ -114,7 +72,7 @@ describe.skipIf(!stackIsUp)('RPC payloads compose into WeekScore and YearGrid', 
 
         const score = buildWeekScore(
             members.data as MemberRow[],
-            sessionsFromCounts(counts.data as WeekCountRow[]),
+            counts.data as WeekCountRow[],
             ISO_YEAR,
             ISO_WEEK,
             NOW,

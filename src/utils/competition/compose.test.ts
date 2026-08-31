@@ -2,9 +2,11 @@ import { describe, it, expect } from 'vitest'
 import {
     buildWeekScore,
     buildYearGrid,
+    daysFromCounts,
     daysFromSessions,
     toContext,
     type MemberRow,
+    type WeekCountRow,
     type WeekSessionRow,
     type YearCountRow,
 } from './compose'
@@ -62,6 +64,41 @@ describe('toContext', () => {
 
     it('returns null when a slot is missing', () => {
         expect(toContext([members[0]])).toBeNull()
+    })
+})
+
+describe('daysFromCounts', () => {
+    const counts: WeekCountRow[] = [
+        { slot: 'p1', day_index: 0, category: 'RUN', workout_count: 2 },
+        { slot: 'p1', day_index: 6, category: 'GYM', workout_count: 1 },
+        { slot: 'p2', day_index: 1, category: 'RUN', workout_count: 1 },
+    ]
+
+    it('always returns seven days, Monday first', () => {
+        const days = daysFromCounts(counts, 'p1')
+
+        expect(days).toHaveLength(7)
+        expect(days.map((day) => day.day)).toEqual([0, 1, 2, 3, 4, 5, 6])
+    })
+
+    it('expands a count into that many entries', () => {
+        expect(daysFromCounts(counts, 'p1')[0].categories).toEqual(['RUN', 'RUN'])
+    })
+
+    it('ignores the other player rows', () => {
+        expect(daysFromCounts(counts, 'p1')[1].categories).toEqual([])
+        expect(daysFromCounts(counts, 'p2')[1].categories).toEqual(['RUN'])
+    })
+
+    it('leaves untrained days empty', () => {
+        const days = daysFromCounts(counts, 'p1')
+
+        expect(days[2].categories).toEqual([])
+        expect(days[6].categories).toEqual(['GYM'])
+    })
+
+    it('returns seven empty days for a player with no rows', () => {
+        expect(daysFromCounts([], 'p1').every((day) => day.categories.length === 0)).toBe(true)
     })
 })
 
@@ -177,32 +214,11 @@ describe('buildWeekScore', () => {
     const DURING_WEEK_24 = new Date('2026-06-10T12:00:00Z')
     const AFTER_WEEK_24 = new Date('2026-08-19T12:00:00Z')
 
-    const session = (overrides: Partial<WeekSessionRow>): WeekSessionRow => ({
-        slot: 'p1',
-        day_index: 0,
-        category: 'RUN',
-        activity_name: 'Morning Run',
-        session_date: '2026-06-08',
-        session_time: '07:15:00',
-        duration_minutes: 45,
-        distance_km: 8.2,
-        aerobic_te: 3.4,
-        anaerobic_te: 0.8,
-        load: 212,
-        ...overrides,
-    })
-
-    // Same shape as the `daysFromSessions` fixture above: p1 trains RUN twice
-    // on day 0 (a double day), once more on day 2, and GYM once on day 6; p2
-    // trains RUN once on day 1. That reproduces the old aggregate fixture's
-    // counts (p1: 3 RUN + 1 GYM = 4 points, p2: 1 RUN = 1 point) one session
-    // row at a time.
-    const counts: WeekSessionRow[] = [
-        session({ day_index: 0, category: 'RUN', session_date: '2026-06-08' }),
-        session({ day_index: 0, category: 'RUN', session_date: '2026-06-08', session_time: '18:00:00' }),
-        session({ day_index: 2, category: 'RUN', session_date: '2026-06-10' }),
-        session({ day_index: 6, category: 'GYM', session_date: '2026-06-14' }),
-        session({ slot: 'p2', day_index: 1, category: 'RUN', session_date: '2026-06-09' }),
+    const counts: WeekCountRow[] = [
+        { slot: 'p1', day_index: 0, category: 'RUN', workout_count: 2 },
+        { slot: 'p1', day_index: 2, category: 'RUN', workout_count: 1 },
+        { slot: 'p1', day_index: 6, category: 'GYM', workout_count: 1 },
+        { slot: 'p2', day_index: 1, category: 'RUN', workout_count: 1 },
     ]
 
     it('counts points, categories and the safety net per player', () => {
