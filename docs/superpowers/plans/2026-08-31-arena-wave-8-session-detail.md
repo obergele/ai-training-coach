@@ -551,13 +551,25 @@ export function makeSessionDetail(overrides: Partial<SessionDetail> = {}): Sessi
 }
 
 /**
- * Which categories record a distance, mirroring `activity_types.has_distance`
- * in the seed: Run and Cycling do, Gym and Tennis do not.
+ * Which categories record a distance. Copied from the app's own default
+ * activity types in `src/app/(auth)/actions.ts` — `seedActivities` sets
+ * `has_distance` true for Run, Cycling, Swim, Ice Skating and Cross-Country
+ * Skiing, and FALSE for Treadmill, Tennis and Gym.
+ *
+ * Treadmill is the counter-intuitive one and is deliberately absent: a
+ * treadmill session records no distance in this app. Do not "complete" this
+ * list by adding it.
+ *
+ * Not derived programmatically from that file on purpose — `seedActivities`
+ * takes a `SupabaseClient`, and this module states that it deliberately imports
+ * nothing from Supabase so a jsdom component test never pulls a database client
+ * into its module graph. The cost is that the two can drift; the comment above
+ * names the source so a reader knows where to check.
  *
  * Load-bearing, not decoration. `makeSessionDetail`'s default `distanceKm` is
- * 8.2, so overriding only the category would build a GYM day carrying 8.2 km —
- * contradicting the rule two other tests in this plan assert, and doing it
- * inside `this-week-panel.test.tsx`, `last-week-panel.test.tsx` and
+ * 8.2, so overriding only the category would build a GYM or TREADMILL day
+ * carrying 8.2 km — contradicting the rule other tests in this plan assert, and
+ * doing it inside `this-week-panel.test.tsx`, `last-week-panel.test.tsx` and
  * `celebration-hydration.test.tsx`, none of which this plan otherwise touches.
  */
 const DISTANCE_CATEGORIES = new Set<WorkoutCategory>([
@@ -565,7 +577,6 @@ const DISTANCE_CATEGORIES = new Set<WorkoutCategory>([
     'CYCLING',
     'SWIM',
     'SKATING',
-    'TREADMILL',
     'SKIING',
 ])
 
@@ -1544,18 +1555,39 @@ describe('DailyShowdown totals', () => {
         expect(screen.getByTestId('showdown-right-2')).toHaveTextContent('45m')
     })
 
-    // Holds makeDays' DISTANCE_CATEGORIES rule to an observable consequence:
-    // a gym day must render no distance. Without that rule the fixture would
-    // hand every category makeSessionDetail's default 8.2 km, and this suite
-    // plus three panel suites would render a distance on a gym box.
-    it('renders no distance for a gym-only day', () => {
-        const gymOnly = makePlayerWeek({ days: makeDays({ 0: ['GYM'] }) })
+    // Holds makeDays' DISTANCE_CATEGORIES rule to an observable consequence.
+    // Without it the fixture hands every category makeSessionDetail's default
+    // 8.2 km, and this suite plus three panel suites render a distance on a
+    // box whose activity does not record one.
+    //
+    // TREADMILL is here because it is the trap: it reads like a running
+    // category but seedActivities gives it has_distance: false, and a set
+    // written from intuition rather than from that file gets it wrong.
+    // The two tables together cover all nine WorkoutCategory values, so a
+    // category added later without a decision here fails neither — check that
+    // the union still matches the type when one is added.
+    it.each(['GYM', 'TENNIS', 'TREADMILL', 'OTHER'] as const)(
+        'renders no distance for a %s-only day',
+        (category) => {
+            const noDistance = makePlayerWeek({ days: makeDays({ 0: [category] }) })
 
-        render(<DailyShowdown left={gymOnly} right={linus} />)
+            render(<DailyShowdown left={noDistance} right={linus} />)
 
-        expect(screen.getByTestId('showdown-left-0')).toHaveTextContent('45m')
-        expect(screen.getByTestId('showdown-left-0')).not.toHaveTextContent('km')
-    })
+            expect(screen.getByTestId('showdown-left-0')).toHaveTextContent('45m')
+            expect(screen.getByTestId('showdown-left-0')).not.toHaveTextContent('km')
+        },
+    )
+
+    it.each(['RUN', 'CYCLING', 'SWIM', 'SKATING', 'SKIING'] as const)(
+        'renders a distance for a %s-only day',
+        (category) => {
+            const withDistance = makePlayerWeek({ days: makeDays({ 0: [category] }) })
+
+            render(<DailyShowdown left={withDistance} right={linus} />)
+
+            expect(screen.getByTestId('showdown-left-0')).toHaveTextContent('8.2 km')
+        },
+    )
 })
 ```
 
