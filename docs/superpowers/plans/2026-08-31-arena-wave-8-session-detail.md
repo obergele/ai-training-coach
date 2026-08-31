@@ -551,18 +551,42 @@ export function makeSessionDetail(overrides: Partial<SessionDetail> = {}): Sessi
 }
 
 /**
+ * Which categories record a distance, mirroring `activity_types.has_distance`
+ * in the seed: Run and Cycling do, Gym and Tennis do not.
+ *
+ * Load-bearing, not decoration. `makeSessionDetail`'s default `distanceKm` is
+ * 8.2, so overriding only the category would build a GYM day carrying 8.2 km —
+ * contradicting the rule two other tests in this plan assert, and doing it
+ * inside `this-week-panel.test.tsx`, `last-week-panel.test.tsx` and
+ * `celebration-hydration.test.tsx`, none of which this plan otherwise touches.
+ */
+const DISTANCE_CATEGORIES = new Set<WorkoutCategory>([
+    'RUN',
+    'CYCLING',
+    'SWIM',
+    'SKATING',
+    'TREADMILL',
+    'SKIING',
+])
+
+/**
  * Seven days, Monday first. Pass only the days that have workouts.
  *
  * Sessions and totals are derived from the categories given, so a fixture
  * cannot claim two categories and one session. A test needing specific
- * durations passes `bySessions` instead.
+ * durations or a distance on an unusual category uses `makeDaysFromSessions`.
  */
 export function makeDays(byDay: Partial<Record<DayIndex, WorkoutCategory[]>> = {}): DayEntry[] {
     return makeDaysFromSessions(
         Object.fromEntries(
             Object.entries(byDay).map(([day, categories]) => [
                 day,
-                (categories ?? []).map((category) => makeSessionDetail({ category })),
+                (categories ?? []).map((category) =>
+                    makeSessionDetail({
+                        category,
+                        distanceKm: DISTANCE_CATEGORIES.has(category) ? 8.2 : null,
+                    }),
+                ),
             ]),
         ) as Partial<Record<DayIndex, SessionDetail[]>>,
     )
@@ -1271,8 +1295,8 @@ Add a comment above it:
 -- carry NULL, which is what proves the box face omits a distance rather than
 -- printing 0 km. Ada's Monday holds two runs, so it is the double-box day that
 -- exercises the summed duration (75m) and summed distance (13.30 km) at once.
--- Linus's Thursday cycle is the widest value on the grid (75m · 32.6 km) and is
--- the one to check for overflow at 360 px.
+-- Linus's Thursday cycle is the widest value on the grid (1h 15m · 32.6 km)
+-- and is the one to check for overflow at 360 px.
 ```
 
 - [ ] **Step 2: Do the same for last week's sessions**
@@ -1518,6 +1542,19 @@ describe('DailyShowdown totals', () => {
 
         expect(screen.getByTestId('showdown-left-0')).toHaveTextContent('45m')
         expect(screen.getByTestId('showdown-right-2')).toHaveTextContent('45m')
+    })
+
+    // Holds makeDays' DISTANCE_CATEGORIES rule to an observable consequence:
+    // a gym day must render no distance. Without that rule the fixture would
+    // hand every category makeSessionDetail's default 8.2 km, and this suite
+    // plus three panel suites would render a distance on a gym box.
+    it('renders no distance for a gym-only day', () => {
+        const gymOnly = makePlayerWeek({ days: makeDays({ 0: ['GYM'] }) })
+
+        render(<DailyShowdown left={gymOnly} right={linus} />)
+
+        expect(screen.getByTestId('showdown-left-0')).toHaveTextContent('45m')
+        expect(screen.getByTestId('showdown-left-0')).not.toHaveTextContent('km')
     })
 })
 ```
@@ -2100,27 +2137,42 @@ Inside `DailyShowdown`, above the return:
 
 ```tsx
     /**
-     * Which box is open, or null. Keyed by side and day rather than by a
-     * session id — the RPC deliberately returns none (design §2.2) — and the
-     * pair is unique within one grid.
+     * Which box the sheet is showing, and whether it is open. Two pieces of
+     * state, deliberately — do not collapse them into one nullable value.
+     *
+     * Closing by setting `openCell` back to null would unmount the whole Radix
+     * <Dialog> subtree in the same render, so Presence would never get to run
+     * the exit transition dialog.tsx specifies: the sheet would vanish
+     * instantly instead of sliding out. `isOpen` is therefore what closes it,
+     * and `openCell` stays put through the animation so the content is still
+     * mounted while Radix finishes with it.
+     *
+     * Keyed by side and day rather than by a session id — the RPC deliberately
+     * returns none (design §2.2) — and the pair is unique within one grid.
      */
     const [openCell, setOpenCell] = useState<{ side: PlayerSide; day: DayIndex } | null>(null)
+    const [isOpen, setIsOpen] = useState(false)
 
     const openPlayer = openCell?.side === 'right' ? right : left
     const openEntry = openCell ? openPlayer.days[openCell.day] : null
 ```
 
-Pass `onOpen={() => setOpenCell({ side: 'left', day })}` to the left `<Cell>` and the
-matching `'right'` to the right one. Then render the sheet after the seven rows, still
-inside the component's root element:
+Pass this to the left `<Cell>`, and the same with `'right'` to the right one:
+
+```tsx
+                            onOpen={() => {
+                                setOpenCell({ side: 'left', day })
+                                setIsOpen(true)
+                            }}
+```
+
+Then render the sheet after the seven rows, still inside the component's root element:
 
 ```tsx
             {openCell && openEntry && (
                 <SessionDetailSheet
-                    open
-                    onOpenChange={(next) => {
-                        if (!next) setOpenCell(null)
-                    }}
+                    open={isOpen}
+                    onOpenChange={setIsOpen}
                     playerName={openPlayer.displayName}
                     date={openEntry.sessions[0].date}
                     sessions={openEntry.sessions}
