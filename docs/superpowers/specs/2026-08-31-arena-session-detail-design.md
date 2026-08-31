@@ -187,7 +187,7 @@ component.
 | `formatDuration(min)` | `45m`, `1h 45m` | `—` |
 | `formatDistance(km, decimals)` | `8.2 km`, `8.20 km` | `—` |
 | `formatTe(value)` | `3.4` | `—` |
-| `formatSessionDate(iso)` | `Mon 25 Aug 2026` | n/a |
+| `formatSessionDate(iso)` | `Tue 25 Aug 2026` | n/a |
 
 ## 5. Feature 15 — the box face
 

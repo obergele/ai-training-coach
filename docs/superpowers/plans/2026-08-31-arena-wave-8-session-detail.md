@@ -139,10 +139,11 @@ describe('formatLoad', () => {
 })
 
 describe('formatSessionDate', () => {
-    // 2026-08-25 is a Monday. A bare 'yyyy-MM-dd' is read at face value, the
-    // same rule the RPCs use for sessions.date — no timezone shifting.
+    // 2026-08-25 is a Tuesday. A bare 'yyyy-MM-dd' is read at face value, the
+    // same rule the RPCs use for sessions.date — no timezone shifting, so the
+    // weekday cannot drift by one across a boundary.
     it('renders a short weekday, day, month and year', () => {
-        expect(formatSessionDate('2026-08-25')).toBe('Mon 25 Aug 2026')
+        expect(formatSessionDate('2026-08-25')).toBe('Tue 25 Aug 2026')
     })
 
     it('does not shift the day across a month boundary', () => {
@@ -1847,7 +1848,7 @@ describe('SessionDetailSheet', () => {
         renderSheet()
 
         expect(screen.getByRole('dialog')).toHaveTextContent('Ada')
-        expect(screen.getByRole('dialog')).toHaveTextContent('Mon 25 Aug 2026')
+        expect(screen.getByRole('dialog')).toHaveTextContent('Tue 25 Aug 2026')
     })
 
     it('renders every stat of a session', () => {

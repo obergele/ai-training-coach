@@ -40,7 +40,7 @@ focus back on the box that opened it.
 ## Main user flow
 1. User opens `/arena` and sees their rival trained on Tuesday for 62 minutes
 2. They tap the rival's Tuesday box
-3. A sheet slides up: "LINUS — TUE 26 AUG 2026", one card, "Evening Run", 18:40, 1h 02m,
+3. A sheet slides up: "LINUS — WED 26 AUG 2026", one card, "Evening Run", 18:40, 1h 02m,
    11.10 km, aerobic 2.9, anaerobic 1.1, load 148
 4. They dismiss it and tap their own Wednesday box to compare
 
