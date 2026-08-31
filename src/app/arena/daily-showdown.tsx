@@ -80,6 +80,7 @@ function Cell({
     desaturated,
     todayIndex,
     animate,
+    expanded,
     onOpen,
 }: {
     side: PlayerSide
@@ -92,6 +93,8 @@ function Cell({
     desaturated: boolean
     todayIndex: DayIndex | null
     animate: boolean
+    /** True while this exact cell is the one whose sheet is open. */
+    expanded: boolean
     onOpen: () => void
 }) {
     const variant = variantFor(entry.categories, theirs, showGhosts)
@@ -129,6 +132,7 @@ function Cell({
             type="button"
             aria-label={label}
             aria-haspopup="dialog"
+            aria-expanded={expanded}
             onClick={onOpen}
             data-testid={`showdown-${side}-${day}`}
             className="block w-full text-left"
@@ -196,6 +200,7 @@ export function DailyShowdown({
                             desaturated={loser === 'left'}
                             todayIndex={todayIndex}
                             animate={day === animateDay}
+                            expanded={isOpen && openCell?.side === 'left' && openCell.day === day}
                             onOpen={() => {
                                 setOpenCell({ side: 'left', day })
                                 setIsOpen(true)
@@ -219,6 +224,7 @@ export function DailyShowdown({
                             desaturated={loser === 'right'}
                             todayIndex={todayIndex}
                             animate={false}
+                            expanded={isOpen && openCell?.side === 'right' && openCell.day === day}
                             onOpen={() => {
                                 setOpenCell({ side: 'right', day })
                                 setIsOpen(true)
@@ -228,7 +234,16 @@ export function DailyShowdown({
                 )
             })}
 
-            {openCell && openEntry && (
+            {/* openCell deliberately outlives the close so Radix can animate out
+                (see the state comment above), and a `router.refresh()` fired by
+                an opponent's insert can re-render with fresh props while that
+                state survives. The `sessions.length > 0` guard matches the
+                `?? emptyDay` fallback the render loop above uses for the same
+                "this day's data disappeared under us" case: without it, an
+                out-of-band delete or a session moved off a scoring activity
+                type empties `openEntry.sessions` and `sessions[0].date` below
+                throws during render. */}
+            {openCell && openEntry && openEntry.sessions.length > 0 && (
                 <SessionDetailSheet
                     open={isOpen}
                     onOpenChange={setIsOpen}

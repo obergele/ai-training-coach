@@ -5,6 +5,7 @@ import {
     formatLoad,
     formatSessionDate,
     formatTe,
+    formatTime,
 } from './format'
 
 describe('formatDuration', () => {
@@ -71,6 +72,18 @@ describe('formatLoad', () => {
 
     it('renders an em dash for null', () => {
         expect(formatLoad(null)).toBe('—')
+    })
+})
+
+describe('formatTime', () => {
+    // Production has session_time nullable; a null must render the same dash
+    // the other formatters use, not the string 'null' and not a throw.
+    it('renders the trimmed HH:mm value', () => {
+        expect(formatTime('07:15')).toBe('07:15')
+    })
+
+    it('renders an em dash for null', () => {
+        expect(formatTime(null)).toBe('—')
     })
 })
 

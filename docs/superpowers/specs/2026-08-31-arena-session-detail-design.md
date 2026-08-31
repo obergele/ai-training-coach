@@ -215,9 +215,12 @@ New files: `src/components/ui/dialog.tsx` (from the `radix-ui` package already i
 
 The sheet's header names the player and the date — `formatSessionDate` output, uppercased
 by CSS, not by the formatter. Its body renders one card per session in chronological
-order, each with the eight fields listed in §1: activity name, date, time, duration,
-distance, aerobic TE, anaerobic TE, load. A day with two sessions shows two cards. It is **read-only for both players** — no edit, no delete, and no link to
-`/session/[id]` even for the viewer's own session.
+order, each with up to seven of the eight fields listed in §1: activity name, date, time,
+duration, distance, aerobic TE, anaerobic TE, load. The distance row is omitted rather than
+dashed when the session recorded none — a gym session has no distance to report, which is
+different from one whose distance went missing. A day with two sessions shows two cards. It
+is **read-only for both players** — no edit, no delete, and no link to `/session/[id]` even
+for the viewer's own session.
 
 Dismissal: backdrop tap, Escape, and the close control. Focus is trapped while open and
 returns to the box that opened it.
@@ -262,8 +265,11 @@ an explicit verification step rather than an assumption.
       other variant
 - [ ] `daily-showdown.test.tsx` — which boxes are buttons and which remain `role="img"`;
       ghost and empty stay inert; tapping opens the sheet for the right player and day
-- [ ] `session-detail-sheet.test.tsx` — eight rows per card, a missing distance renders as
-      the dash, a two-session day renders two cards, all three dismissal paths
+- [ ] `session-detail-sheet.test.tsx` — up to eight rows per card, a session with no
+      distance omits that row rather than dashing it, a two-session day renders two cards,
+      Escape and the close control both dismiss it. Backdrop tap is Radix's own behaviour
+      and jsdom's pointer-events make it awkward to assert reliably here — it is covered by
+      the browser pass below instead, not by this unit suite.
 
 **Whole-app**:
 
@@ -272,8 +278,9 @@ an explicit verification step rather than an assumption.
 - [ ] `npm run build` — the RSC boundary, which vitest cannot reach
 - [ ] `npx supabase db reset` replays every migration from empty without error
 - [ ] browser pass at 360 px, signed in as **both** `ada@arena.test` and
-      `linus@arena.test`, confirming each sees the other's numbers and detail. Meaningful
-      only after D10 seeds distances and training effects.
+      `linus@arena.test`, confirming each sees the other's numbers and detail, and that a
+      backdrop tap dismisses the sheet. Meaningful only after D10 seeds distances and
+      training effects.
 - [ ] no roborev review left failing and open
 
 **Deploy** — the migration is purely additive (one new function, no policy change, no

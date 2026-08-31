@@ -114,6 +114,17 @@ describe('daysFromSessions', () => {
         })
     })
 
+    // Production has session_time nullable (format.ts's file note). Without
+    // the `?.` this threw a TypeError inside daysFromSessions, which — because
+    // one RPC call returns both players' rows — would take both players'
+    // Arena screens down over one bad row.
+    it('composes a null session_time to a null time instead of throwing', () => {
+        const nullTime = [{ ...rows[0], session_time: null }]
+
+        expect(() => daysFromSessions(nullTime, 'p1')).not.toThrow()
+        expect(daysFromSessions(nullTime, 'p1')[0].sessions[0].time).toBeNull()
+    })
+
     it('sums the day duration across sessions', () => {
         expect(daysFromSessions(rows, 'p1')[0].totalDurationMinutes).toBe(105)
     })

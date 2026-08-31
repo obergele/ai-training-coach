@@ -347,6 +347,14 @@ A new user-owned table must add itself to that suite.
 
 Required variables (set in `.env.local`, never commit this file):
 
+**This repo's `.env.local` points `NEXT_PUBLIC_SUPABASE_URL` at the linked *production*
+Supabase project, not the local stack** — a plain `npm run dev` therefore talks to
+production, reads and writes included. Since Arena Wave 8 that also means `/arena` renders
+the opponent's full session detail and its tap targets sit one mis-click from a production
+write. Use `npm run dev:local` to run against the local stack (`127.0.0.1:55321`) instead,
+or override both Supabase variables at the shell yourself — see "Local ports are remapped"
+above.
+
 | Variable | Purpose |
 |---|---|
 | `NEXT_PUBLIC_SUPABASE_URL` | Supabase project URL |

@@ -60,7 +60,7 @@ export type SessionDetail = {
     /** The activity type's own name, e.g. 'Morning Run'. Free text, unvalidated. */
     activityName: string
     date: string // 'yyyy-MM-dd', face value
-    time: string // 'HH:mm'
+    time: string | null // 'HH:mm'
     durationMinutes: number | null
     distanceKm: number | null
     aerobicTe: number | null

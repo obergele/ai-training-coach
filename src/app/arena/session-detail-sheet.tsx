@@ -8,6 +8,7 @@ import {
     formatLoad,
     formatSessionDate,
     formatTe,
+    formatTime,
 } from '@/utils/competition/format'
 import type { PlayerAccent, SessionDetail } from '@/utils/competition/types'
 
@@ -73,7 +74,7 @@ export function SessionDetailSheet({
                                 {session.activityName}
                             </p>
                             <Stat label="Date" value={formatSessionDate(session.date)} />
-                            <Stat label="Time" value={session.time} />
+                            <Stat label="Time" value={formatTime(session.time)} />
                             <Stat label="Duration" value={formatDuration(session.durationMinutes)} />
                             {/* Omitted, not dashed: a gym session has no distance to
                                 report, which is different from one whose distance is

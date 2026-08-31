@@ -42,6 +42,12 @@ export function formatLoad(value: number | null): string {
     return value === null ? MISSING : String(value)
 }
 
+/** Already trimmed to 'HH:mm' by `daysFromSessions`. Nullable for the same
+ * production reason as the others — see the file note above. */
+export function formatTime(value: string | null): string {
+    return value === null ? MISSING : value
+}
+
 /**
  * A bare 'yyyy-MM-dd' read at face value — the same rule the RPCs apply to
  * sessions.date. parseISO on a date-only string builds a local midnight, so no

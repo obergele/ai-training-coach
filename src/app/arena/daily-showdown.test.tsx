@@ -57,12 +57,26 @@ describe('cellLabel', () => {
         ],
     })[2]
 
+    // Neither session records a distance at all, unlike `wednesday` above
+    // where RUN's 8.2 km masks GYM's null — this is the case that actually
+    // exercises the "day has no distance" branch of cellLabel.
+    const wednesdayNoDistance = makeDaysFromSessions({
+        2: [
+            makeSessionDetail({ category: 'GYM', durationMinutes: 60, distanceKm: null }),
+            makeSessionDetail({ category: 'TENNIS', durationMinutes: 45, distanceKm: null }),
+        ],
+    })[2]
+
     it('names the day, the player, the categories and the totals', () => {
         expect(cellLabel(0, 'Ada', monday)).toBe('Monday, Ada: RUN, 45m, 8.2 km')
     })
 
-    it('sums a double day and omits a distance the day does not have', () => {
+    it('sums a double day and ignores a session with no distance', () => {
         expect(cellLabel(2, 'Ada', wednesday)).toBe('Wednesday, Ada: RUN, GYM, 1h 45m, 8.2 km')
+    })
+
+    it('omits the distance entirely when no session in the day has one', () => {
+        expect(cellLabel(2, 'Ada', wednesdayNoDistance)).toBe('Wednesday, Ada: GYM, TENNIS, 1h 45m')
     })
 
     it('announces an empty day plainly, with no totals', () => {
@@ -229,6 +243,20 @@ describe('DailyShowdown tap targets', () => {
 
         expect(screen.getByTestId('showdown-left-0').tagName).toBe('BUTTON')
         expect(screen.getByTestId('showdown-left-0')).toHaveAttribute('aria-haspopup', 'dialog')
+        // Nothing is open yet, so no cell claims to own a sheet.
+        expect(screen.getByTestId('showdown-left-0')).toHaveAttribute('aria-expanded', 'false')
+    })
+
+    // aria-expanded has to name the ONE cell whose sheet is open, not just
+    // "a sheet is open somewhere" — a screen reader on left-2 (also tappable,
+    // also left closed) must not be told it owns the dialog left-0 opened.
+    it('sets aria-expanded only on the cell whose sheet is open', async () => {
+        render(<DailyShowdown left={ada} right={linus} />)
+
+        await userEvent.click(screen.getByTestId('showdown-left-0'))
+
+        expect(screen.getByTestId('showdown-left-0')).toHaveAttribute('aria-expanded', 'true')
+        expect(screen.getByTestId('showdown-left-2')).toHaveAttribute('aria-expanded', 'false')
     })
 
     // The ghost is the viewer's absence and the rival's numbers are already on

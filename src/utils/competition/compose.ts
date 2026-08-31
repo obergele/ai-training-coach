@@ -49,7 +49,7 @@ export type WeekSessionRow = {
     category: WorkoutCategory
     activity_name: string
     session_date: string
-    session_time: string
+    session_time: string | null
     duration_minutes: number | null
     distance_km: number | null
     aerobic_te: number | null
@@ -125,7 +125,10 @@ export function daysFromSessions(rows: WeekSessionRow[], slot: PlayerSlot): DayE
             activityName: row.activity_name,
             date: row.session_date,
             // PostgREST renders a TIME as 'HH:mm:ss'; the UI never shows seconds.
-            time: row.session_time.slice(0, 5),
+            // session_time is nullable in production for the same reason
+            // duration/load/distance are (format.ts's note) — a null here must
+            // compose to a null time, not throw.
+            time: row.session_time?.slice(0, 5) ?? null,
             durationMinutes: row.duration_minutes,
             distanceKm: row.distance_km,
             aerobicTe: row.aerobic_te,
