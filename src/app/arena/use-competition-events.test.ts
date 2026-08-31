@@ -164,8 +164,8 @@ describe('useCompetitionEvents', () => {
         expect(result.current.toasts).toHaveLength(1)
         expect(result.current.toasts[0]).toMatchObject({
             id: 'e1',
-            title: 'Lead Stolen!',
-            body: 'Linus just logged a RUN session and took the lead (1-2).',
+            title: 'Johtoasema vaihtunut',
+            body: 'Linus kävi treenaamassa, kun sä vaan laiskottelet (1-2).',
             accent: 'lime',
         })
     })
@@ -300,7 +300,7 @@ describe('useCompetitionEvents', () => {
         emit({ event_type: 'tie_secured', category: 'RUN', p1_points: 1, p2_points: 3 })
 
         expect(refresh).toHaveBeenCalledTimes(1)
-        expect(result.current.toasts[0]).toMatchObject({ title: 'Shield Activated' })
+        expect(result.current.toasts[0]).toMatchObject({ title: 'Viikkotavoite suoritettu' })
     })
 
     it('refreshes the panel for a double_day event instead of advancing points alone', () => {
@@ -309,7 +309,7 @@ describe('useCompetitionEvents', () => {
         emit({ event_type: 'double_day', p1_points: 1, p2_points: 2 })
 
         expect(refresh).toHaveBeenCalledTimes(1)
-        expect(result.current.toasts[0]).toMatchObject({ title: 'Double Day' })
+        expect(result.current.toasts[0]).toMatchObject({ title: 'Tuplapäivä!' })
     })
 
     // The refresh is the whole update for these two. Writing the new points in
@@ -361,7 +361,7 @@ describe('useCompetitionEvents', () => {
         expect(() => emit({ event_type: 'photo_finish', p1_points: 1, p2_points: 5 })).not.toThrow()
 
         expect(result.current.week.p2.points).toBe(5)
-        expect(result.current.toasts[0]).toMatchObject({ title: 'Workout Logged' })
+        expect(result.current.toasts[0]).toMatchObject({ title: 'Treeni lisätty' })
     })
 
     // A different malformed row, so the handler's own guard is exercised rather

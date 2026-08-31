@@ -40,14 +40,13 @@ export type UseCompetitionEventsResult = {
 const NO_TOASTS: ArenaToast[] = []
 
 /**
- * The event types whose §6 copy describes something no event row carries.
+ * The event types whose copy describes something no event row carries.
  *
- * "just finished their 3rd RUN. They have secured the tie" is a claim about
- * SafetyNetPips, about TugOfWarBar's frozen-at-centre state and about
- * WeekCountdown's tied state; "logged their second session today" is a claim
- * about a box in DailyShowdown. A row carries a points snapshot, a category
- * and a week — none of those four fields — so these two cannot be settled
- * locally at all.
+ * "juoksi kolmannen kerran tällä viikolla" is a claim about SafetyNetPips,
+ * about TugOfWarBar's frozen-at-centre state and about WeekCountdown's tied
+ * state; "treenasi jo toista kertaa tänään" is a claim about a box in
+ * DailyShowdown. A row carries a points snapshot, a category and a week —
+ * none of those four fields — so these two cannot be settled locally at all.
  *
  * `standard` and `lead_change` say only what the score now is, and the score
  * IS in the row.
@@ -160,13 +159,13 @@ export function useCompetitionEvents({
                  * month, and refreshing for it would spend a round trip re-reading
                  * the week the row is not about.
                  *
-                 * The toast: every §6 line is unqualified present tense — "just
-                 * finished their 3rd RUN", "logged their second session today",
-                 * "The score is now 3-2" — so on a screen showing THIS week it
-                 * reads as a claim about this week, whichever week the row is
-                 * really about. A "Shield Activated" pill beside SafetyNetPips
-                 * showing 1 of 3 runs does not look like news from last month; it
-                 * looks like a bug.
+                 * The toast: every line is unqualified present tense — "juoksi
+                 * kolmannen kerran tällä viikolla", "treenasi jo toista kertaa
+                 * tänään", "Tilanne on nyt 3-2" — so on a screen showing THIS
+                 * week it reads as a claim about this week, whichever week the
+                 * row is really about. A "Viikkotavoite suoritettu" pill beside
+                 * SafetyNetPips showing 1 of 3 runs does not look like news from
+                 * last month; it looks like a bug.
                  *
                  * The rule underneath both halves is that a toast must never
                  * contradict the panel beside it. For an event in THIS week the
@@ -189,7 +188,7 @@ export function useCompetitionEvents({
                  * cannot settle `safetyNetSecured`, `outcome` or `days`, and
                  * deriving them from a partial row would be inventing state; but
                  * advancing `points` alone and leaving the rest is worse than
-                 * either, because it pairs a pill reading "secured the tie" with
+                 * either, because it pairs a "Viikkotavoite suoritettu" pill with
                  * pips still at 2 of 3, a bar still off-centre and an empty box in
                  * today's column, and it stays that way until the viewer
                  * navigates. One refresh moves all of it at once, a beat later.

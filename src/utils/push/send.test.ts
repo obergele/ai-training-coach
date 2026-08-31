@@ -14,8 +14,8 @@ import { sendToSubscriptions } from './send'
 import type { PushPayload } from './types'
 
 const PAYLOAD: PushPayload = {
-    title: 'Lead Stolen!',
-    body: 'Linus just logged a TENNIS session and took the lead (2-3).',
+    title: 'Johtoasema vaihtunut',
+    body: 'Linus kävi treenaamassa, kun sä vaan laiskottelet (2-3).',
     url: '/arena?tab=this-week&celebrate=opponent',
     tag: 'arena-competition',
 }

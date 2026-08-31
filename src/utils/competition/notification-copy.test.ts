@@ -19,57 +19,72 @@ const names = { p1: 'Ada', p2: 'Linus' }
 describe('buildNotificationCopy', () => {
     it('lead_change', () => {
         expect(buildNotificationCopy({ ...base, eventType: 'lead_change' }, names)).toEqual({
-            title: 'Lead Stolen!',
-            body: 'Ada just logged a RUN session and took the lead (3-2).',
+            title: 'Johtoasema vaihtunut',
+            body: 'Ada kävi treenaamassa, kun sä vaan laiskottelet (3-2).',
         })
     })
 
     it('tie_secured', () => {
         expect(buildNotificationCopy({ ...base, eventType: 'tie_secured' }, names)).toEqual({
-            title: 'Shield Activated',
-            body: 'Ada just finished their 3rd RUN. They have secured the tie.',
+            title: 'Viikkotavoite suoritettu',
+            body: 'Ada juoksi kolmannen kerran tällä viikolla.',
         })
     })
 
     // The trigger's OTHER tie_secured branch: the first GYM of a week that
-    // already holds three runs. Spec §6 only writes the 3rd-RUN wording, and
-    // emitting it here would tell the opponent about a run that never happened.
-    it('tie_secured names the GYM when the gym is what secured it', () => {
-        expect(
-            buildNotificationCopy({ ...base, eventType: 'tie_secured', category: 'GYM' }, names),
-        ).toEqual({
-            title: 'Shield Activated',
-            body: 'Ada just finished their 1st GYM. They have secured the tie.',
+    // already holds three runs. The Finnish copy no longer names the category
+    // the way the English "1st GYM" did, but the claim it must not make is
+    // unchanged — a gym session may not be reported as a run.
+    it('does not claim a run when the gym is what secured the tie', () => {
+        const copy = buildNotificationCopy(
+            { ...base, eventType: 'tie_secured', category: 'GYM' },
+            names,
+        )
+
+        expect(copy).toEqual({
+            title: 'Viikkotavoite suoritettu',
+            body: 'Ada kävi treenaamassa ja saavutti viikkotavoitteen.',
         })
+        expect(copy.body).not.toMatch(/juoksi/)
     })
 
     it('tie_secured falls back to a plain workout when the category is null', () => {
         const copy = buildNotificationCopy({ ...base, eventType: 'tie_secured', category: null }, names)
-        expect(copy.body).toBe('Ada just finished their workout. They have secured the tie.')
+        expect(copy.body).toBe('Ada kävi treenaamassa ja saavutti viikkotavoitteen.')
     })
 
     it('double_day', () => {
         expect(buildNotificationCopy({ ...base, eventType: 'double_day' }, names)).toEqual({
-            title: 'Double Day',
-            body: 'Ada logged their second session today.',
+            title: 'Tuplapäivä!',
+            body: 'Ada treenasi jo toista kertaa tänään.',
         })
     })
 
     it('standard', () => {
         expect(buildNotificationCopy({ ...base, eventType: 'standard' }, names)).toEqual({
-            title: 'Workout Logged',
-            body: 'The score is now 3-2.',
+            title: 'Treeni lisätty',
+            body: 'Tilanne on nyt 3-2.',
         })
     })
 
     it('names the p2 actor when the actor is p2', () => {
         const copy = buildNotificationCopy({ ...base, actorSlot: 'p2', eventType: 'double_day' }, names)
-        expect(copy.body).toBe('Linus logged their second session today.')
+        expect(copy.body).toBe('Linus treenasi jo toista kertaa tänään.')
     })
 
-    it('falls back to OTHER when the category is null', () => {
-        const copy = buildNotificationCopy({ ...base, eventType: 'lead_change', category: null }, names)
-        expect(copy.body).toBe('Ada just logged a workout and took the lead (3-2).')
+    // The English line named the category and so had to say something else
+    // when there was none. The Finnish one names no sport, which means a null
+    // category is no longer a separate case — and this is what would catch a
+    // reintroduced branch that only one of the two arms updates.
+    it('gives lead_change the same line whether or not the event names a category', () => {
+        const withCategory = buildNotificationCopy({ ...base, eventType: 'lead_change' }, names)
+        const withoutCategory = buildNotificationCopy(
+            { ...base, eventType: 'lead_change', category: null },
+            names,
+        )
+
+        expect(withoutCategory).toEqual(withCategory)
+        expect(withoutCategory.body).toBe('Ada kävi treenaamassa, kun sä vaan laiskottelet (3-2).')
     })
 
     /**
@@ -80,9 +95,9 @@ describe('buildNotificationCopy', () => {
      * database, not this function; and the caller destructures the result
      * inside a websocket callback, where a TypeError takes the Arena down.
      *
-     * §6's own `standard` line is the fallback because it is true of every
-     * event: the row always carries the score. Nothing new is invented, so the
-     * verbatim-copy constraint is untouched.
+     * The `standard` line is the fallback because it is true of every event:
+     * the row always carries the score. Nothing new is invented, so no sentence
+     * exists here that the rest of the copy does not already say.
      */
     it('falls back to the score line for an event type it does not know', () => {
         const copy = buildNotificationCopy(
@@ -90,6 +105,6 @@ describe('buildNotificationCopy', () => {
             names,
         )
 
-        expect(copy).toEqual({ title: 'Workout Logged', body: 'The score is now 3-2.' })
+        expect(copy).toEqual({ title: 'Treeni lisätty', body: 'Tilanne on nyt 3-2.' })
     })
 })

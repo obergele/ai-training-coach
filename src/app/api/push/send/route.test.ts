@@ -97,13 +97,13 @@ describe('POST /api/push/send', () => {
         expect(mockRpc).not.toHaveBeenCalled()
     })
 
-    it('looks the event up by id and sends the section 6 copy', async () => {
+    it('looks the event up by id and sends the notification copy', async () => {
         await send({ event_id: EVENT_ID })
 
         expect(mockRpc).toHaveBeenCalledWith('get_push_targets', { p_event_id: EVENT_ID })
         expect(mockSend).toHaveBeenCalledWith(TARGETS.subscriptions, {
-            title: 'Lead Stolen!',
-            body: 'Linus just logged a TENNIS session and took the lead (2-3).',
+            title: 'Johtoasema vaihtunut',
+            body: 'Linus kävi treenaamassa, kun sä vaan laiskottelet (2-3).',
             url: '/arena?tab=this-week&celebrate=opponent',
             tag: 'arena-competition',
         })

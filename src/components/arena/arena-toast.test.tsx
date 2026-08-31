@@ -5,8 +5,8 @@ import { ArenaToastStack, TOAST_DURATION_MS, type ArenaToast } from './arena-toa
 
 const toast: ArenaToast = {
     id: 't1',
-    title: 'Lead Stolen!',
-    body: 'Linus just logged a RUN session and took the lead (1-2).',
+    title: 'Johtoasema vaihtunut',
+    body: 'Linus kävi treenaamassa, kun sä vaan laiskottelet (1-2).',
     accent: 'lime',
 }
 
@@ -135,9 +135,9 @@ describe('ArenaToastStack', () => {
     it('shows the finished copy it was handed, and does not re-derive it', () => {
         render(<ArenaToastStack toasts={[toast]} onDismiss={vi.fn()} />)
 
-        expect(screen.getByText('Lead Stolen!')).toBeInTheDocument()
+        expect(screen.getByText('Johtoasema vaihtunut')).toBeInTheDocument()
         expect(
-            screen.getByText('Linus just logged a RUN session and took the lead (1-2).'),
+            screen.getByText('Linus kävi treenaamassa, kun sä vaan laiskottelet (1-2).'),
         ).toBeInTheDocument()
     })
 

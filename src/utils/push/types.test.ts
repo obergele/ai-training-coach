@@ -166,11 +166,11 @@ describe('toCompetitionEvent', () => {
     })
 
     // "The copy exists in exactly one place" is only true if this conversion
-    // feeds the real generator. Asserting the real section 6 sentence here is
+    // feeds the real generator. Asserting the real rendered sentence here is
     // what makes a silent field rename fail loudly.
     it('produces a row buildNotificationCopy renders correctly', () => {
         const copy = buildNotificationCopy(toCompetitionEvent(row), { p1: 'Ada', p2: 'Linus' })
-        expect(copy.title).toBe('Lead Stolen!')
-        expect(copy.body).toBe('Linus just logged a TENNIS session and took the lead (2-3).')
+        expect(copy.title).toBe('Johtoasema vaihtunut')
+        expect(copy.body).toBe('Linus kävi treenaamassa, kun sä vaan laiskottelet (2-3).')
     })
 })

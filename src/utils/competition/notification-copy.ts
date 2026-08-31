@@ -16,11 +16,13 @@ export type CompetitionEvent = {
 }
 
 /**
- * Spec §6, verbatim. Feature 12 renders the same strings into push payloads,
- * so this is the single source — do not restate the copy in a service worker.
+ * Finnish copy, superseding the English sentences spec §6 writes verbatim:
+ * the Arena's two players read Finnish, and §6's wording was never what they
+ * saw. Feature 12 renders these same strings into push payloads, so this is
+ * still the single source — do not restate the copy in a service worker.
  *
- * "their" throughout: the copy is about whichever player scored, and the app
- * knows their display name but not their pronouns.
+ * Every sentence names the actor rather than referring back to them, so the
+ * pronoun problem §6 answered with "their" does not arise in the translation.
  */
 export function buildNotificationCopy(
     event: CompetitionEvent,
@@ -30,44 +32,49 @@ export function buildNotificationCopy(
     const score = `${event.p1Points}-${event.p2Points}`
 
     /**
-     * §6's `standard` line, named because two branches return it. It is the
+     * The `standard` line, named because two branches return it. It is the
      * one sentence here that is true of EVERY event — every row carries a
      * points snapshot — which is what makes it usable as the fallback below.
      */
     const scoreLine = { title: 'Treeni lisätty', body: `Tilanne on nyt ${score}.` }
 
     switch (event.eventType) {
+        /**
+         * Not parameterised on event.category, unlike the English line it
+         * replaces: this one is a jab at the reader rather than a report of
+         * what the opponent logged, and naming the sport inside it reads as
+         * filler. The translation kept the old ternary with both arms spelling
+         * the same sentence; the branch is gone rather than dead.
+         */
         case 'lead_change':
             return {
                 title: 'Johtoasema vaihtunut',
-                body: event.category
-                    ? `${actor} kävi treenaamassa, kun sä vaan laiskottelet (${score}).`
-                    : `${actor} kävi treenaamassa, kun sä vaan laiskottelet (${score}).`,
+                body: `${actor} kävi treenaamassa, kun sä vaan laiskottelet (${score}).`,
             }
         /**
          * Two branches of the trigger produce this event: the 3rd RUN of the
          * week, and the FIRST GYM logged once three runs are already in it —
-         * both complete the same 3-runs-and-1-gym safety net. Spec §6 writes
-         * only the first, and that sentence is kept byte-identical for the case
-         * it describes.
+         * both complete the same 3-runs-and-1-gym safety net.
          *
-         * Ruling of 2026-08-20, a deliberate and narrow deviation from the
-         * "§6 copy is verbatim" constraint: reusing the RUN sentence for the
-         * GYM branch tells a player their opponent finished a run they did not
-         * do. A factual falsehood about someone's training is worse than
-         * departing from a document that never contemplated the second branch,
-         * and narrowing the trigger instead would delete a legitimate shield
-         * moment. Parameterised on event.category, exactly like lead_change
-         * above. "1st GYM" is precise: that branch only fires when the gym
-         * count is exactly one.
+         * Ruling of 2026-08-20, carried across the translation: reusing the RUN
+         * sentence for the GYM branch tells a player their opponent finished a
+         * run they did not do. A factual falsehood about someone's training is
+         * worse than departing from a document that never contemplated the
+         * second branch, and narrowing the trigger instead would delete a
+         * legitimate shield moment.
+         *
+         * Where the English answered that with a parameterised "1st {CATEGORY}",
+         * the Finnish answers it with one sentence that names no category at
+         * all — true of the GYM branch and of a null category alike. So the
+         * ruling holds with one branch fewer, and nothing here claims a run.
          */
         case 'tie_secured':
             return {
                 title: 'Viikkotavoite suoritettu',
                 body:
                     event.category === 'RUN'
-                        ? `${actor} juoksi kolmannen kerran tällä viikolle.`
-                        : `${actor} kävi treenamassa ja saavutti viikkotavoitteen.`,
+                        ? `${actor} juoksi kolmannen kerran tällä viikolla.`
+                        : `${actor} kävi treenaamassa ja saavutti viikkotavoitteen.`,
             }
         case 'double_day':
             return { title: 'Tuplapäivä!', body: `${actor} treenasi jo toista kertaa tänään.` }

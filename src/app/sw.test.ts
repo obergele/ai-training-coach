@@ -50,8 +50,8 @@ function collector() {
 }
 
 const PAYLOAD = {
-    title: 'Lead Stolen!',
-    body: 'Linus just logged a TENNIS session and took the lead (2-3).',
+    title: 'Johtoasema vaihtunut',
+    body: 'Linus kävi treenaamassa, kun sä vaan laiskottelet (2-3).',
     url: '/arena?tab=this-week&celebrate=opponent',
     tag: 'arena-competition',
 }
@@ -65,7 +65,7 @@ describe('push handler', () => {
         await c.settled()
 
         expect(self.registration.showNotification).toHaveBeenCalledWith(
-            'Lead Stolen!',
+            'Johtoasema vaihtunut',
             expect.objectContaining({ body: PAYLOAD.body, tag: 'arena-competition' }),
         )
     })
@@ -77,7 +77,7 @@ describe('push handler', () => {
     it('contains no notification copy of its own', () => {
         const source = readFileSync(SW_PATH, 'utf8')
 
-        expect(source).not.toMatch(/Lead Stolen|Shield Activated|Double Day|The score is now/)
+        expect(source).not.toMatch(/Johtoasema vaihtunut|Viikkotavoite suoritettu|Tuplapäivä|Tilanne on nyt/)
     })
 
     it('carries the deep link through to the notification data', async () => {
