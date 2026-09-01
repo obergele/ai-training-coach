@@ -97,6 +97,12 @@ export function buildDayEntries(rows: SessionRow[], weekStart: string): DayEntry
     const entries: DayEntry[] = [0, 1, 2, 3, 4, 5, 6].map((day) => ({
         day: day as DayIndex,
         categories: [],
+        // This builder predates session detail and has no session rows to
+        // carry — it exists for the raw-rows path, which the Arena no longer
+        // takes. A caller that needs detail composes from the RPC instead.
+        sessions: [],
+        totalDurationMinutes: null,
+        totalDistanceKm: null,
     }))
 
     for (const row of rows) {

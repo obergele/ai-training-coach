@@ -185,15 +185,22 @@ WHERE user_id IN (
 -- Ada has 2 runs and 1 gym, so her safety-net pips are partly filled but NOT
 -- secured (the floor is 3 runs and 1 gym) — which is the more interesting pip
 -- state to look at than either empty or locked.
-INSERT INTO public.sessions (user_id, activity_type_id, date, time, duration_minutes, load)
+--
+-- Distances only on the types that have them (Run, Cycling); Gym and Tennis
+-- carry NULL, which is what proves the box face omits a distance rather than
+-- printing 0 km. Ada's Monday holds two runs, so it is the double-box day that
+-- exercises the summed duration (75m) and summed distance (13.30 km) at once.
+-- Linus's Thursday cycle is the widest value on the grid (1h 15m · 32.6 km)
+-- and is the one to check for overflow at 360 px.
+INSERT INTO public.sessions (user_id, activity_type_id, date, time, duration_minutes, distance_km, aerobic_te, anaerobic_te, load)
 VALUES
-    ('11111111-1111-4111-8111-111111111111', 'a0000000-0000-4000-8000-000000000001', date_trunc('week', CURRENT_DATE)::date,     '07:30', 45, 110),
-    ('11111111-1111-4111-8111-111111111111', 'a0000000-0000-4000-8000-000000000001', date_trunc('week', CURRENT_DATE)::date,     '18:00', 30,  70),
-    ('11111111-1111-4111-8111-111111111111', 'a0000000-0000-4000-8000-000000000002', date_trunc('week', CURRENT_DATE)::date + 2, '17:15', 60, 120),
-    ('11111111-1111-4111-8111-111111111111', 'a0000000-0000-4000-8000-000000000003', date_trunc('week', CURRENT_DATE)::date + 4, '19:00', 90, 140),
-    ('22222222-2222-4222-8222-222222222222', 'b0000000-0000-4000-8000-000000000001', date_trunc('week', CURRENT_DATE)::date + 1, '06:45', 50, 130),
-    ('22222222-2222-4222-8222-222222222222', 'b0000000-0000-4000-8000-000000000003', date_trunc('week', CURRENT_DATE)::date + 3, '16:30', 75, 150),
-    ('22222222-2222-4222-8222-222222222222', 'b0000000-0000-4000-8000-000000000002', date_trunc('week', CURRENT_DATE)::date + 5, '11:00', 55, 100);
+    ('11111111-1111-4111-8111-111111111111', 'a0000000-0000-4000-8000-000000000001', date_trunc('week', CURRENT_DATE)::date,     '07:30', 45,  8.20, 3.4, 0.8, 110),
+    ('11111111-1111-4111-8111-111111111111', 'a0000000-0000-4000-8000-000000000001', date_trunc('week', CURRENT_DATE)::date,     '18:00', 30,  5.10, 2.6, 0.4,  70),
+    ('11111111-1111-4111-8111-111111111111', 'a0000000-0000-4000-8000-000000000002', date_trunc('week', CURRENT_DATE)::date + 2, '17:15', 60,  NULL, 1.9, 2.4, 120),
+    ('11111111-1111-4111-8111-111111111111', 'a0000000-0000-4000-8000-000000000003', date_trunc('week', CURRENT_DATE)::date + 4, '19:00', 90,  NULL, 2.8, 1.6, 140),
+    ('22222222-2222-4222-8222-222222222222', 'b0000000-0000-4000-8000-000000000001', date_trunc('week', CURRENT_DATE)::date + 1, '06:45', 50, 10.40, 3.1, 1.1, 130),
+    ('22222222-2222-4222-8222-222222222222', 'b0000000-0000-4000-8000-000000000003', date_trunc('week', CURRENT_DATE)::date + 3, '16:30', 75, 32.60, 3.6, 0.6, 150),
+    ('22222222-2222-4222-8222-222222222222', 'b0000000-0000-4000-8000-000000000002', date_trunc('week', CURRENT_DATE)::date + 5, '11:00', 55,  NULL, 2.2, 2.9, 100);
 
 -- A non-scoring session in the current week. It appears in History but must NOT
 -- move the Arena score — if it does, scores_points is being ignored somewhere.
@@ -203,15 +210,15 @@ VALUES
 
 -- Last week, finished: Ada 5 – Linus 2, a decisive win so the Last Week panel
 -- has a Banner of Glory to render and a loser's side to desaturate.
-INSERT INTO public.sessions (user_id, activity_type_id, date, time, duration_minutes, load)
+INSERT INTO public.sessions (user_id, activity_type_id, date, time, duration_minutes, distance_km, aerobic_te, anaerobic_te, load)
 VALUES
-    ('11111111-1111-4111-8111-111111111111', 'a0000000-0000-4000-8000-000000000001', date_trunc('week', CURRENT_DATE)::date - 7, '07:30', 45, 110),
-    ('11111111-1111-4111-8111-111111111111', 'a0000000-0000-4000-8000-000000000001', date_trunc('week', CURRENT_DATE)::date - 5, '07:30', 50, 120),
-    ('11111111-1111-4111-8111-111111111111', 'a0000000-0000-4000-8000-000000000001', date_trunc('week', CURRENT_DATE)::date - 3, '07:30', 40, 100),
-    ('11111111-1111-4111-8111-111111111111', 'a0000000-0000-4000-8000-000000000002', date_trunc('week', CURRENT_DATE)::date - 2, '17:15', 60, 120),
-    ('11111111-1111-4111-8111-111111111111', 'a0000000-0000-4000-8000-000000000003', date_trunc('week', CURRENT_DATE)::date - 1, '19:00', 90, 140),
-    ('22222222-2222-4222-8222-222222222222', 'b0000000-0000-4000-8000-000000000001', date_trunc('week', CURRENT_DATE)::date - 6, '06:45', 50, 130),
-    ('22222222-2222-4222-8222-222222222222', 'b0000000-0000-4000-8000-000000000002', date_trunc('week', CURRENT_DATE)::date - 4, '11:00', 55, 100);
+    ('11111111-1111-4111-8111-111111111111', 'a0000000-0000-4000-8000-000000000001', date_trunc('week', CURRENT_DATE)::date - 7, '07:30', 45, 8.20, 3.4, 0.8, 110),
+    ('11111111-1111-4111-8111-111111111111', 'a0000000-0000-4000-8000-000000000001', date_trunc('week', CURRENT_DATE)::date - 5, '07:30', 50, 9.05, 3.5, 0.9, 120),
+    ('11111111-1111-4111-8111-111111111111', 'a0000000-0000-4000-8000-000000000001', date_trunc('week', CURRENT_DATE)::date - 3, '07:30', 40, 7.30, 3.0, 0.7, 100),
+    ('11111111-1111-4111-8111-111111111111', 'a0000000-0000-4000-8000-000000000002', date_trunc('week', CURRENT_DATE)::date - 2, '17:15', 60, NULL, 1.9, 2.4, 120),
+    ('11111111-1111-4111-8111-111111111111', 'a0000000-0000-4000-8000-000000000003', date_trunc('week', CURRENT_DATE)::date - 1, '19:00', 90, NULL, 2.8, 1.6, 140),
+    ('22222222-2222-4222-8222-222222222222', 'b0000000-0000-4000-8000-000000000001', date_trunc('week', CURRENT_DATE)::date - 6, '06:45', 50, 10.40, 3.1, 1.1, 130),
+    ('22222222-2222-4222-8222-222222222222', 'b0000000-0000-4000-8000-000000000002', date_trunc('week', CURRENT_DATE)::date - 4, '11:00', 55,  NULL, 2.2, 2.9, 100);
 
 -- Weeks 2 through 8 back, so the All-Time grid has a run of finished weeks
 -- rather than two boxes and a lot of charcoal. The modulo pattern gives a mix

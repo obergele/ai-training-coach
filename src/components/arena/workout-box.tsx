@@ -1,6 +1,7 @@
 import type { CSSProperties } from 'react'
 import { cva } from 'class-variance-authority'
 import { cn } from '@/lib/utils'
+import { formatDistance, formatDuration } from '@/utils/competition/format'
 import type { PlayerAccent, WorkoutCategory } from '@/utils/competition/types'
 
 const workoutBox = cva(
@@ -38,6 +39,13 @@ export type WorkoutBoxProps = {
      */
     animate?: boolean
     className?: string
+    /**
+     * The day's totals, summed across every session that day. Rendered only on
+     * the filled variants — a ghost box is the viewer's absence, and numbers
+     * there would read as a workout they did not do.
+     */
+    totalDurationMinutes?: number | null
+    totalDistanceKm?: number | null
 }
 
 export function WorkoutBox({
@@ -48,6 +56,8 @@ export function WorkoutBox({
     pulse = false,
     animate = false,
     className,
+    totalDurationMinutes = null,
+    totalDistanceKm = null,
 }: WorkoutBoxProps) {
     const shown = categories.slice(0, 2)
 
@@ -84,6 +94,26 @@ export function WorkoutBox({
             {shown.map((category, index) => (
                 <span key={`${category}-${index}`}>{category}</span>
             ))}
+            {(effectiveVariant === 'single' || effectiveVariant === 'double') && (
+                <span
+                    data-testid="workout-totals"
+                    // Deliberately NOT inheriting the category line's
+                    // tracking-wider font-black: at 360 px a column is roughly
+                    // 148 px and the widest realistic value ('1h 15m · 32.6 km')
+                    // does not fit at that weight and letter-spacing. normal-case
+                    // is also required, not cosmetic: the box's cva base sets
+                    // uppercase unconditionally (text-transform is inherited),
+                    // and uppercase glyphs are wider than lowercase ones — at
+                    // this column width that difference is exactly the margin
+                    // this line exists to protect. toHaveTextContent cannot
+                    // catch a missing normal-case here since it reads raw
+                    // textContent, which text-transform does not touch.
+                    className="text-[0.625rem] font-semibold tracking-normal tabular-nums normal-case"
+                >
+                    {formatDuration(totalDurationMinutes)}
+                    {totalDistanceKm !== null && ` · ${formatDistance(totalDistanceKm, 1)}`}
+                </span>
+            )}
         </div>
     )
 }

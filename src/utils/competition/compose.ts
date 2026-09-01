@@ -42,12 +42,19 @@ export type MemberRow = {
     display_name: string
 }
 
-/** One row of `public.get_competition_week()`. */
-export type WeekCountRow = {
+/** One row of `public.get_competition_week_detail()`. */
+export type WeekSessionRow = {
     slot: PlayerSlot
     day_index: number
     category: WorkoutCategory
-    workout_count: number
+    activity_name: string
+    session_date: string
+    session_time: string | null
+    duration_minutes: number | null
+    distance_km: number | null
+    aerobic_te: number | null
+    anaerobic_te: number | null
+    load: number | null
 }
 
 /** One row of `public.get_competition_year()`. */
@@ -79,24 +86,61 @@ export function toContext(rows: MemberRow[]): CompetitionContext | null {
     }
 }
 
+/** Sum of the present values, or null when there are none. Not 0 — a day with
+ * no recorded distance has no distance, and rendering it as `0.00 km` would
+ * state something false about the workout. */
+function sumOrNull(values: (number | null)[]): number | null {
+    const present = values.filter((value): value is number => value !== null)
+
+    return present.length === 0 ? null : present.reduce((total, value) => total + value, 0)
+}
+
+/** distance_km is NUMERIC(.,2) at rest; summing floats reintroduces error. */
+function roundTo2(value: number | null): number | null {
+    return value === null ? null : Math.round(value * 100) / 100
+}
+
 /**
- * Seven days, Monday first, for one player. The RPC returns aggregates, so a
- * count of 2 becomes two entries — that is what makes `countPoints` score a
- * double session correctly.
+ * Seven days, Monday first, for one player, from the per-session payload.
+ *
+ * `categories` is derived here rather than taken from the rows, so the value
+ * scoring reads and the list the detail sheet renders come from one place and
+ * cannot disagree.
  */
-export function daysFromCounts(rows: WeekCountRow[], slot: PlayerSlot): DayEntry[] {
+export function daysFromSessions(rows: WeekSessionRow[], slot: PlayerSlot): DayEntry[] {
     const days: DayEntry[] = [0, 1, 2, 3, 4, 5, 6].map((day) => ({
         day: day as DayIndex,
         categories: [],
+        sessions: [],
+        totalDurationMinutes: null,
+        totalDistanceKm: null,
     }))
 
     for (const row of rows) {
         if (row.slot !== slot) continue
         if (row.day_index < 0 || row.day_index > 6) continue
 
-        for (let n = 0; n < row.workout_count; n += 1) {
-            days[row.day_index].categories.push(row.category)
-        }
+        days[row.day_index].sessions.push({
+            category: row.category,
+            activityName: row.activity_name,
+            date: row.session_date,
+            // PostgREST renders a TIME as 'HH:mm:ss'; the UI never shows seconds.
+            // session_time is nullable in production for the same reason
+            // duration/load/distance are (format.ts's note) — a null here must
+            // compose to a null time, not throw.
+            time: row.session_time?.slice(0, 5) ?? null,
+            durationMinutes: row.duration_minutes,
+            distanceKm: row.distance_km,
+            aerobicTe: row.aerobic_te,
+            anaerobicTe: row.anaerobic_te,
+            load: row.load,
+        })
+    }
+
+    for (const day of days) {
+        day.categories = day.sessions.map((session) => session.category)
+        day.totalDurationMinutes = sumOrNull(day.sessions.map((s) => s.durationMinutes))
+        day.totalDistanceKm = roundTo2(sumOrNull(day.sessions.map((s) => s.distanceKm)))
     }
 
     return days
@@ -114,7 +158,7 @@ function isWeekComplete(isoYear: number, isoWeek: number, timezone: string, now:
 
 export function buildWeekScore(
     members: MemberRow[],
-    counts: WeekCountRow[],
+    sessions: WeekSessionRow[],
     isoYear: number,
     isoWeek: number,
     now: Date,
@@ -123,7 +167,7 @@ export function buildWeekScore(
     if (!context) return null
 
     const player = (slot: PlayerSlot): PlayerWeek => {
-        const days = daysFromCounts(counts, slot)
+        const days = daysFromSessions(sessions, slot)
 
         return {
             slot,

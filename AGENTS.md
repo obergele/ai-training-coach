@@ -298,9 +298,23 @@ accident before there was a second account; they are now load-bearing.
 5. **New `SECURITY DEFINER` functions need an explicit `REVOKE EXECUTE ...
    FROM PUBLIC, anon`.** Postgres grants EXECUTE to PUBLIC on creation.
 6. **The Arena's cross-user reads are the one sanctioned exception.** They go
-   through aggregate-only `SECURITY DEFINER` RPCs that verify membership, and
-   through `competition_events`, which holds no identifying column. Raw rows
-   never cross between users.
+   through four `SECURITY DEFINER` RPCs — and through `competition_events`,
+   which holds no identifying column. `get_my_competition` filters on
+   `auth.uid()` in its own WHERE clause and reads no `sessions` row at all.
+   The other three — `get_competition_week`, `get_competition_year` and
+   `get_competition_week_detail` — each read `sessions`, so each runs an
+   explicit competition-membership check, floors at the competition's
+   `started_on`, and is limited to sessions whose activity type scores points.
+   Three of the four are aggregate-only (`20260819040000`). The fourth,
+   `get_competition_week_detail` (`20260831000000`, Wave 8), returns
+   per-session duration, distance, both training effects, load, time of day
+   and the activity type's free-text name to both competitors: an intentional
+   widening, specified in
+   `docs/superpowers/specs/2026-08-31-arena-session-detail-design.md` §2. **No
+   RPC returns a session id, a user id, or an email**, and
+   `competition-rpc.test.ts` asserts each one's exact column list, so adding a
+   column fails a test rather than shipping. Raw `sessions` rows still never
+   cross — every cross-user read is a projection chosen here.
 7. **The service role key never appears in a route or an action — with one
    named exception.** `src/app/api/push/send/route.ts` (feature 12, Wave 6)
    holds it, because it is the only code path in the app with no user
@@ -332,6 +346,14 @@ A new user-owned table must add itself to that suite.
 ## Environment Variables
 
 Required variables (set in `.env.local`, never commit this file):
+
+**This repo's `.env.local` points `NEXT_PUBLIC_SUPABASE_URL` at the linked *production*
+Supabase project, not the local stack** — a plain `npm run dev` therefore talks to
+production, reads and writes included. Since Arena Wave 8 that also means `/arena` renders
+the opponent's full session detail and its tap targets sit one mis-click from a production
+write. Use `npm run dev:local` to run against the local stack (`127.0.0.1:55321`) instead,
+or override both Supabase variables at the shell yourself — see "Local ports are remapped"
+above.
 
 | Variable | Purpose |
 |---|---|

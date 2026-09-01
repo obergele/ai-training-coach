@@ -17,6 +17,11 @@ function days(entries: Partial<Record<number, string[]>>): DayEntry[] {
     return [0, 1, 2, 3, 4, 5, 6].map((day) => ({
         day: day as DayEntry['day'],
         categories: (entries[day] ?? []) as DayEntry['categories'],
+        // This helper only exercises category-based scoring — no test in this
+        // file reads session detail.
+        sessions: [],
+        totalDurationMinutes: null,
+        totalDistanceKm: null,
     }))
 }
 

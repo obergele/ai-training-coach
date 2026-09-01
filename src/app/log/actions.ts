@@ -40,8 +40,8 @@ const ARENA_THIS_WEEK = '/arena?tab=this-week'
  * - It is dated outside the current week, which is the week This Week renders.
  * - It is dated before the competition's `started_on`. That floor can fall
  *   mid-week, so this is a separate question from the one above, and it is the
- *   question every scoring path actually asks: the event trigger and both
- *   week/year RPCs all join on `s.date >= c.started_on`. A session below the
+ *   question every scoring path actually asks: the event trigger and all three
+ *   week/year RPCs join on `s.date >= c.started_on`. A session below the
  *   floor is not part of the competition and scores nothing.
  * - Its activity type does not score. `scores_points = false` — "Sick" is the
  *   documented case — makes buildDayEntries skip the row entirely, so the

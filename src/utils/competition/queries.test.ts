@@ -62,7 +62,7 @@ describe('competition queries', () => {
 
         await loadWeekScore(2026, 24)
 
-        expect(rpc).toHaveBeenNthCalledWith(2, 'get_competition_week', {
+        expect(rpc).toHaveBeenNthCalledWith(2, 'get_competition_week_detail', {
             p_competition_id: 'comp-1',
             p_iso_year: 2026,
             p_iso_week: 24,
@@ -72,7 +72,18 @@ describe('competition queries', () => {
     it('composes a WeekScore from the week RPC payload', async () => {
         rpc.mockResolvedValueOnce({ data: memberRows, error: null })
         rpc.mockResolvedValueOnce({
-            data: [{ slot: 'p1', day_index: 0, category: 'RUN', workout_count: 2 }],
+            data: [
+                {
+                    slot: 'p1', day_index: 0, category: 'RUN', activity_name: 'Morning Run',
+                    session_date: '2026-06-08', session_time: '07:30:00', duration_minutes: 45,
+                    distance_km: 8.2, aerobic_te: 3.4, anaerobic_te: 0.8, load: 100,
+                },
+                {
+                    slot: 'p1', day_index: 0, category: 'RUN', activity_name: 'Evening Run',
+                    session_date: '2026-06-08', session_time: '18:40:00', duration_minutes: 30,
+                    distance_km: 5.1, aerobic_te: 2.1, anaerobic_te: 0.4, load: 60,
+                },
+            ],
             error: null,
         })
 
@@ -137,9 +148,15 @@ describe('competition queries', () => {
     // Nested (not a sibling describe) so the beforeEach above — which resets
     // rpc between every test — still applies here too.
     describe('loadArenaScreen', () => {
-        const weekRows = [{ slot: 'p1', day_index: 0, category: 'RUN', workout_count: 2 }]
+        const weekRows = [
+            {
+                slot: 'p1', day_index: 0, category: 'RUN', activity_name: 'Morning Run',
+                session_date: '2026-06-08', session_time: '07:30:00', duration_minutes: 45,
+                distance_km: 8.2, aerobic_te: 3.4, anaerobic_te: 0.8, load: 100,
+            },
+        ]
         // YearCountRow is { iso_week, slot, points, run_count, gym_count } — the
-        // year RPC returns `points`, the week RPC returns `workout_count`.
+        // year RPC returns `points`, the week detail RPC returns one row per session.
         const yearRows = [{ iso_week: 24, slot: 'p1', points: 2, run_count: 2, gym_count: 0 }]
 
         it('resolves the competition context exactly once', async () => {
@@ -163,8 +180,8 @@ describe('competition queries', () => {
             const args = rpc.mock.calls.slice(1)
             expect(args).toEqual(
                 expect.arrayContaining([
-                    ['get_competition_week', { p_competition_id: 'comp-1', p_iso_year: 2026, p_iso_week: 24 }],
-                    ['get_competition_week', { p_competition_id: 'comp-1', p_iso_year: 2026, p_iso_week: 23 }],
+                    ['get_competition_week_detail', { p_competition_id: 'comp-1', p_iso_year: 2026, p_iso_week: 24 }],
+                    ['get_competition_week_detail', { p_competition_id: 'comp-1', p_iso_year: 2026, p_iso_week: 23 }],
                     ['get_competition_year', { p_competition_id: 'comp-1', p_iso_year: 2026 }],
                 ]),
             )
@@ -219,9 +236,9 @@ describe('competition queries', () => {
             expect(screen.data.lastWeek).toBeNull()
             expect(screen.data.thisWeek).not.toBeNull()
 
-            const weekCalls = rpc.mock.calls.filter(([name]) => name === 'get_competition_week')
+            const weekCalls = rpc.mock.calls.filter(([name]) => name === 'get_competition_week_detail')
             expect(weekCalls).toEqual([
-                ['get_competition_week', { p_competition_id: 'comp-1', p_iso_year: 2026, p_iso_week: 24 }],
+                ['get_competition_week_detail', { p_competition_id: 'comp-1', p_iso_year: 2026, p_iso_week: 24 }],
             ])
             // context + this-week + year — no round trip for last week.
             expect(rpc).toHaveBeenCalledTimes(3)
@@ -253,10 +270,10 @@ describe('competition queries', () => {
             expect(screen.data.lastWeek?.isoWeek).toBe(23)
             expect(screen.data.lastWeek?.weekStart).toBe('2026-06-01')
 
-            const weekCalls = rpc.mock.calls.filter(([name]) => name === 'get_competition_week')
+            const weekCalls = rpc.mock.calls.filter(([name]) => name === 'get_competition_week_detail')
             expect(weekCalls).toEqual([
-                ['get_competition_week', { p_competition_id: 'comp-1', p_iso_year: 2026, p_iso_week: 24 }],
-                ['get_competition_week', { p_competition_id: 'comp-1', p_iso_year: 2026, p_iso_week: 23 }],
+                ['get_competition_week_detail', { p_competition_id: 'comp-1', p_iso_year: 2026, p_iso_week: 24 }],
+                ['get_competition_week_detail', { p_competition_id: 'comp-1', p_iso_year: 2026, p_iso_week: 23 }],
             ])
         })
 
