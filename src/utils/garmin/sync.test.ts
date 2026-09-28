@@ -133,6 +133,40 @@ describe.skipIf(!stackIsUp)('syncGarmin', () => {
         })
     })
 
+    it('persists a rotated token even when a later Postgres write fails', async () => {
+        let profileCalls = 0
+        vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
+            const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url)
+            if (url.hostname.endsWith('garmin.com')) {
+                if (url.hostname === 'diauth.garmin.com') return Promise.resolve(json({ access_token: 'access-3', refresh_token: 'refresh-3' }))
+                if (url.pathname.endsWith('/socialProfile') && profileCalls++ === 0) return Promise.resolve(json({ message: 'expired' }, 401))
+                const response = happy(url, init)
+                return Promise.resolve(response ?? new Response('{"error":"unrouted"}', { status: 500 }))
+            }
+            if (init?.method === 'POST' && url.pathname.includes('/rest/v1/garmin_daily_metrics')) {
+                return Promise.resolve(
+                    new Response(JSON.stringify({ message: 'boom', code: 'XX000' }), {
+                        status: 500,
+                        headers: { 'content-type': 'application/json' },
+                    }),
+                )
+            }
+            return realFetch(input, init)
+        })
+
+        // supabase-js captures fetch when a client is created; a fresh client
+        // made after the stub above is the one whose Postgres writes actually
+        // reach the injected 500 (`user`, made in beforeAll, would bypass it).
+        const late = await signIn(email)
+
+        const result = await syncGarmin(late, userId, { today: '2026-09-29' })
+        expect(result).toEqual({ status: 'error', message: 'garmin_daily_metrics upsert: XX000' })
+
+        expect(JSON.parse((await new SupabaseTokenStore(user, userId).load())!)).toEqual({
+            di_token: 'access-3', di_refresh_token: 'refresh-3', di_client_id: 'client',
+        })
+    })
+
     it('treats a 500 on the profile call as transient, not as a dead credential', async () => {
         stubGarmin((url) => (url.pathname.endsWith('/socialProfile') ? json({ message: 'boom' }, 500) : null))
         expect(await syncGarmin(user, userId, { today: '2026-09-29' })).toEqual({ status: 'error', message: 'socialProfile: 500' })

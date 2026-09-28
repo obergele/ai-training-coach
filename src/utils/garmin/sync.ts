@@ -100,6 +100,16 @@ export async function syncGarmin(
     const client = new GarminClient()
     client.loads(tokens)
 
+    /** Best effort, on every path out of the fetch phase: a rotated refresh token must reach the database even when the run fails. */
+    async function persistTokens(): Promise<string | null> {
+        try {
+            await store.save(client.dumps())
+            return null
+        } catch (err) {
+            return err instanceof Error ? err.message : 'token persist failed'
+        }
+    }
+
     let display: string
     try {
         display = await fetchDisplayName(client)
@@ -123,7 +133,10 @@ export async function syncGarmin(
         const { error } = await supabase
             .from('garmin_daily_metrics')
             .upsert(row, { onConflict: 'user_id,date' })
-        if (error) return { status: 'error', message: `garmin_daily_metrics upsert: ${error.code}` }
+        if (error) {
+            await persistTokens()
+            return { status: 'error', message: `garmin_daily_metrics upsert: ${error.code}` }
+        }
         daysUpserted += 1
     }
 
@@ -136,16 +149,28 @@ export async function syncGarmin(
             const { error } = await supabase
                 .from('garmin_activities')
                 .upsert(rows, { onConflict: 'user_id,garmin_activity_id' })
-            if (error) return { status: 'error', message: `garmin_activities upsert: ${error.code}` }
+            if (error) {
+                await persistTokens()
+                return { status: 'error', message: `garmin_activities upsert: ${error.code}` }
+            }
         }
         activitiesUpserted = rows.length
     } catch (err) {
         warnings.push(`activities: ${statusOf(err)}`)
     }
 
-    // Persist after the fetches: the refresh, if any, happened inside them.
-    await store.save(client.dumps())
-    await store.recordSync({ error: warnings.length > 0 ? warnings.join('; ') : null })
+    // Tokens are persisted on every path out of the fetch phase, not only
+    // here: the two early returns above call persistTokens() too, because a
+    // refresh (and its rotated refresh token) can happen during the fetches
+    // and must reach the database even when a later write fails.
+    const persistError = await persistTokens()
+    if (persistError) return { status: 'error', message: persistError }
+
+    try {
+        await store.recordSync({ error: warnings.length > 0 ? warnings.join('; ') : null })
+    } catch (err) {
+        return { status: 'error', message: err instanceof Error ? err.message : 'sync stamp failed' }
+    }
 
     return { status: 'synced', daysUpserted, activitiesUpserted, warnings }
 }
