@@ -1,0 +1,105 @@
+{
+  "userId": 1000001,
+  "mostRecentVO2Max": {
+    "userId": 1000001,
+    "generic": {
+      "calendarDate": "2026-08-29",
+      "vo2MaxPreciseValue": 51.4,
+      "vo2MaxValue": 45,
+      "fitnessAge": null,
+      "fitnessAgeDescription": null,
+      "maxMetCategory": 0
+    },
+    "cycling": null,
+    "heatAltitudeAcclimation": {
+      "calendarDate": "2026-08-27",
+      "altitudeAcclimationDate": "2026-08-26",
+      "previousAltitudeAcclimationDate": "2026-08-26",
+      "heatAcclimationDate": "2026-08-29",
+      "previousHeatAcclimationDate": "2026-08-29",
+      "altitudeAcclimation": 0,
+      "previousAltitudeAcclimation": 0,
+      "heatAcclimationPercentage": 0,
+      "previousHeatAcclimationPercentage": 0,
+      "heatTrend": null,
+      "altitudeTrend": null,
+      "currentAltitude": 0,
+      "previousAltitude": 0,
+      "acclimationPercentage": 0,
+      "previousAcclimationPercentage": 0,
+      "altitudeAcclimationLocalTimestamp": "2026-09-30T22:17:00.0"
+    }
+  },
+  "mostRecentTrainingLoadBalance": {
+    "userId": 1000001,
+    "metricsTrainingLoadBalanceDTOMap": {
+      "device-1": {
+        "calendarDate": "2026-08-26",
+        "deviceId": "device-1",
+        "monthlyLoadAerobicLow": 510,
+        "monthlyLoadAerobicHigh": 760,
+        "monthlyLoadAnaerobic": 330,
+        "monthlyLoadAerobicLowTargetMin": 200,
+        "monthlyLoadAerobicLowTargetMax": 530,
+        "monthlyLoadAerobicHighTargetMin": 400,
+        "monthlyLoadAerobicHighTargetMax": 730,
+        "monthlyLoadAnaerobicTargetMin": 110,
+        "monthlyLoadAnaerobicTargetMax": 330,
+        "trainingBalanceFeedbackPhrase": "ABOVE_TARGETS",
+        "primaryTrainingDevice": true
+      }
+    },
+    "recordedDevices": [
+      {
+        "deviceId": "device-1",
+        "imageURL": "https://static.garmincdn.com/en/products/010-02410-15/v/cf-sm-2x3-3ef77ce6-2be9-4842-81b7-094622cf5f33.png",
+        "deviceName": "fenix 6 Pro Solar",
+        "category": 0
+      }
+    ]
+  },
+  "mostRecentTrainingStatus": {
+    "userId": 1000001,
+    "latestTrainingStatusData": {
+      "device-1": {
+        "calendarDate": "2026-08-28",
+        "sinceDate": "2026-08-28",
+        "weeklyTrainingLoad": null,
+        "trainingStatus": 9,
+        "timestamp": 1790842620000,
+        "deviceId": "device-1",
+        "loadTunnelMin": null,
+        "loadTunnelMax": null,
+        "loadLevelTrend": null,
+        "sport": "RUNNING",
+        "subSport": "GENERIC",
+        "fitnessTrendSport": "RUNNING",
+        "fitnessTrend": 3,
+        "trainingStatusFeedbackPhrase": "PRODUCTIVE_1",
+        "trainingPaused": false,
+        "acuteTrainingLoadDTO": {
+          "acwrPercent": 95,
+          "acwrStatus": "OPTIMAL",
+          "acwrStatusFeedback": "FEEDBACK_2",
+          "dailyTrainingLoadAcute": 320,
+          "maxTrainingLoadChronic": 570,
+          "minTrainingLoadChronic": 310,
+          "dailyTrainingLoadChronic": 380,
+          "dailyAcuteChronicWorkloadRatio": 2
+        },
+        "primaryTrainingDevice": true
+      }
+    },
+    "recordedDevices": [
+      {
+        "deviceId": "device-1",
+        "imageURL": "https://s3.amazonaws.com/garmin-connect-prod/profile_images/6e5d6aa1-0576-4e07-8bac-90fec0b2cdd5-71.png",
+        "deviceName": "fenix 6 Pro Solar",
+        "category": 2
+      }
+    ],
+    "showSelector": false,
+    "lastPrimarySyncDate": null
+  },
+  "heatAltitudeAcclimationDTO": null
+}

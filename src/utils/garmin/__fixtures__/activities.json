@@ -1,0 +1,28 @@
+[
+  {
+    "activityId": 1234567890,
+    "activityName": "Morning Run",
+    "startTimeGMT": "2026-09-27 05:12:34",
+    "activityType": {
+      "typeKey": "running"
+    },
+    "duration": 2712.5,
+    "distance": 8012.3,
+    "averageHR": 148,
+    "maxHR": 171,
+    "aerobicTrainingEffect": 3.2,
+    "anaerobicTrainingEffect": 0.4,
+    "activityTrainingLoad": 92.7
+  },
+  {
+    "activityId": 1234567891,
+    "activityName": "Gym",
+    "startTimeGMT": "2026-09-26 16:00:00",
+    "activityType": {
+      "typeKey": "strength_training"
+    },
+    "duration": 3600,
+    "averageHR": 148,
+    "maxHR": 171
+  }
+]
