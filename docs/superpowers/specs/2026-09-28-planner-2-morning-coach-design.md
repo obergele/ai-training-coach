@@ -631,7 +631,8 @@ exception, and the README feature list.
 - The Tuesday practice is already on the owner's Google Calendar, so it appears as a busy
   block and needs no event from us. If it is not, the commitment is still enforced and
   the owner adds the calendar entry by hand once.
-- Supabase Auth's password-grant rate limit tolerates eleven sign-ins a day from one IP.
+- Supabase Auth's password-grant rate limit tolerates twelve sign-ins a day from one IP:
+  one per cron slot, 05:00 through 10:30 UTC every 30 minutes (§3.1).
 - The watch produces `hrvSummary` and a sleep record with an end timestamp; if HRV is
   absent the brief carries nulls and the coach is told.
 - Vercel's project has Fluid compute on (the default), so `maxDuration = 120` is honoured
