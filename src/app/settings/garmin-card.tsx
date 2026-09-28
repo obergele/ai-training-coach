@@ -6,19 +6,14 @@ import { Button } from '@/components/ui/button'
 
 export type GarminConnection = {
     status: 'not_connected' | 'connected' | 'invalid'
-    connectedAt: string | null
-    lastSyncedAt: string | null
+    connectedLabel: string
+    lastSyncLabel: string
     lastError: string | null
 }
 
 interface GarminCardProps {
     connection: GarminConnection
     onDisconnectAction: () => Promise<{ success: true } | { error: string }>
-}
-
-function stamp(iso: string | null): string {
-    if (!iso) return 'never'
-    return new Date(iso).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })
 }
 
 const SCRIPT_HINT = 'On your own computer, from the repository: python scripts/garmin-login.py'
@@ -60,9 +55,9 @@ export function GarminCard({ connection, onDisconnectAction }: GarminCardProps) 
             {connection.status === 'invalid' && <p className="text-sm">{SCRIPT_HINT}</p>}
             <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
                 <dt className="text-muted-foreground">Connected</dt>
-                <dd>{stamp(connection.connectedAt)}</dd>
+                <dd>{connection.connectedLabel}</dd>
                 <dt className="text-muted-foreground">Last sync</dt>
-                <dd>{stamp(connection.lastSyncedAt)}</dd>
+                <dd>{connection.lastSyncLabel}</dd>
                 {connection.lastError && (
                     <>
                         <dt className="text-muted-foreground">Last error</dt>

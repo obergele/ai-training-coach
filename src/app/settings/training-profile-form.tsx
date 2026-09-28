@@ -31,6 +31,7 @@ export function TrainingProfileForm({ activityTypes, initial, onSubmitAction }: 
     const [targets, setTargets] = useState<WeeklyTarget[]>(initial.weekly_targets)
     const [commitments, setCommitments] = useState<Commitment[]>(initial.commitments)
     const firstType = activityTypes[0]?.id ?? ''
+    const hasActivityTypes = activityTypes.length > 0
 
     // A profile never saved carries the column default 'UTC'; propose the
     // phone's own zone instead, once, on the client. Read after mount, not
@@ -74,6 +75,10 @@ export function TrainingProfileForm({ activityTypes, initial, onSubmitAction }: 
                 <p className="text-sm text-muted-foreground">The coach reads this word for word every morning.</p>
             </div>
 
+            {!hasActivityTypes && (
+                <p className="text-sm text-muted-foreground">Add an activity type on the Log page first.</p>
+            )}
+
             <div className="grid gap-2" data-testid="targets">
                 <Label>Weekly targets</Label>
                 {targets.map((row, index) => (
@@ -96,7 +101,7 @@ export function TrainingProfileForm({ activityTypes, initial, onSubmitAction }: 
                         </Button>
                     </div>
                 ))}
-                <Button type="button" variant="outline" className="h-11" onClick={() => setTargets(list => [...list, { activity_type_id: firstType, per_week: 1 }])}>
+                <Button type="button" variant="outline" className="h-11" disabled={!hasActivityTypes} onClick={() => setTargets(list => [...list, { activity_type_id: firstType, per_week: 1 }])}>
                     Add target
                 </Button>
             </div>
@@ -142,7 +147,7 @@ export function TrainingProfileForm({ activityTypes, initial, onSubmitAction }: 
                         </Button>
                     </div>
                 ))}
-                <Button type="button" variant="outline" className="h-11"
+                <Button type="button" variant="outline" className="h-11" disabled={!hasActivityTypes}
                     onClick={() => setCommitments(list => [...list, { activity_type_id: firstType, weekday: 2, start_time: '18:00', duration_minutes: 90, label: '' }])}>
                     Add commitment
                 </Button>

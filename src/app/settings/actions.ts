@@ -53,6 +53,14 @@ function jsonField(formData: FormData, name: string): unknown {
     }
 }
 
+/** A Zod issue's path[0] into a message a person can act on, instead of Zod's own field-agnostic prose. */
+const TRAINING_PROFILE_ISSUE_MESSAGES: Record<string, string> = {
+    timezone: 'Choose a timezone.',
+    coach_notes: 'Coach notes are too long.',
+    weekly_targets: 'Check the weekly targets: pick an activity and 0–7 per week.',
+    commitments: 'Check the commitments: pick an activity, a weekday, a time (HH:mm) and 15–300 minutes.',
+}
+
 export async function saveTrainingProfile(
     prevState: TrainingProfileState,
     formData: FormData,
@@ -68,7 +76,9 @@ export async function saveTrainingProfile(
         commitments: jsonField(formData, 'commitments'),
     })
     if (!parsed.success) {
-        return { error: parsed.error.issues[0]?.message ?? 'Check the profile fields.' }
+        const path = parsed.error.issues[0]?.path[0]
+        const message = typeof path === 'string' ? TRAINING_PROFILE_ISSUE_MESSAGES[path] : undefined
+        return { error: message ?? 'Check the profile fields.' }
     }
 
     // Every referenced activity type must be this user's own (the FK only checks existence).

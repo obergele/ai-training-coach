@@ -53,4 +53,11 @@ describe('TrainingProfileForm', () => {
         render(<TrainingProfileForm activityTypes={types} initial={DEFAULT_TRAINING_PROFILE} onSubmitAction={vi.fn()} />)
         for (const button of screen.getAllByRole('button')) expect(button.className).toMatch(/h-11/)
     })
+
+    it('disables the Add buttons and explains why when there are no activity types', () => {
+        render(<TrainingProfileForm activityTypes={[]} initial={DEFAULT_TRAINING_PROFILE} onSubmitAction={vi.fn()} />)
+        expect(screen.getByRole('button', { name: 'Add target' })).toBeDisabled()
+        expect(screen.getByRole('button', { name: 'Add commitment' })).toBeDisabled()
+        expect(screen.getByText('Add an activity type on the Log page first.')).toBeInTheDocument()
+    })
 })
