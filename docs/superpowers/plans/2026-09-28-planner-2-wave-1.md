@@ -171,6 +171,7 @@ export async function GET(request: Request) {
     const client = new GarminClient()
     client.loads(Buffer.from(encoded, 'base64').toString('utf8'))
     const before = client.di_token
+    const beforeRefresh = client.di_refresh_token
 
     let display = ''
     try {
@@ -195,6 +196,7 @@ export async function GET(request: Request) {
         cdate,
         displayNamePresent: display.length > 0,
         tokenRefreshed: client.di_token !== before,
+        refreshTokenRotated: client.di_refresh_token !== beforeRefresh,
         results,
     })
 }
@@ -228,6 +230,7 @@ Redeploy the preview so the variable is picked up. Sign in on the preview URL, t
 3. Field paths this watch actually populates, one line each: sleep score, sleep minutes, sleep start and end **GMT** epoch ms, HRV last night / weekly / status, body battery at wake / low / high, average stress, resting HR, steps, VO2max, training status phrase, acute load, load ratio and its scale (percent or ratio), training readiness score and `validSleep`.
 4. **The freshness signal**: for the `?date=<today>` call, is `dailySleepDTO.sleepEndTimestampGMT` present and on today's local date once the watch has synced, and absent or yesterday's before? State which.
 5. The activities list: does `limit` need raising above 20 for 14 days, and are `aerobicTrainingEffect`, `anaerobicTrainingEffect`, `activityTrainingLoad`, `averageHR`, `maxHR`, `distance`, `duration`, `startTimeGMT`, `activityType.typeKey` present?
+6. **Token refresh behaviour.** Read `node_modules/garmin-auth/dist/client.js`: `connectapi()` refreshes on a 401 inside each request with no lock, so concurrent requests can race a refresh. Record that, and whether Garmin rotated the refresh token on the call where `tokenRefreshed` was true (compare `di_refresh_token` before and after; the probe route can return that boolean). Task 8 fetches the daily endpoints sequentially because of this; if the spike shows refreshes never rotate the refresh token, say so in the note but keep the sequential fetch.
 
 Fixtures: copy each endpoint's `data` into `src/utils/garmin/__fixtures__/<name>.json`, then **scrub**: replace `displayName`, `userProfilePK`, device ids and activity names with placeholders, and shift every numeric measurement to a nearby round number. The tests need the shape and the paths, not the owner's readings.
 
@@ -686,7 +689,7 @@ In `OWNED_TABLES`, append after `'push_subscriptions'`:
     'garmin_credentials', 'garmin_daily_metrics', 'garmin_activities', 'planner_runs',
 ```
 
-Update the comment above it: the list now holds fifteen tables, and the four new ones arrived with Planner 2.0 Wave 1 (`docs/superpowers/specs/2026-09-28-planner-2-morning-coach-design.md` §5). Update the two `guardCIStackDown` sentences and the `describe` comment that say "eleven" to say "fifteen".
+Update the comment above it: the list now holds fifteen tables, and the four new ones arrived with Planner 2.0 Wave 1 (`docs/superpowers/specs/2026-09-28-planner-2-morning-coach-design.md` §5). The file says "eleven" in **three** places, and all three become "fifteen": the comment above the `guardCIStackDown` call (line 42, "any of the eleven owned tables"), the string argument inside that call (line 46), and the comment directly above the `OWNED_TABLES` declaration (line 57, "The eleven user-owned tables"). Confirm with `grep -n eleven src/utils/ownership-rls.test.ts` printing nothing afterwards.
 
 - [ ] **Step 2: Add the `TOUCH` fields**
 
@@ -2205,22 +2208,28 @@ function isRejection(err: unknown): boolean {
         || err.message.startsWith('No DI refresh')
 }
 
+/**
+ * The six daily endpoints for one date, one after another — deliberately not
+ * in parallel. GarminClient refreshes the DI token inside each request on a
+ * 401, with no lock, and the refresh token can rotate; six concurrent
+ * requests meeting an expired token would race six refreshes on one stale
+ * refresh token and most would lose. Sequential costs about two seconds a
+ * day and cannot race.
+ */
 async function fetchDay(
     client: GarminClient,
     display: string,
     cdate: string,
 ): Promise<{ payloads: DailyPayloads; warnings: string[] }> {
-    const names = Object.keys(DAILY) as DailyEndpointName[]
-    const settled = await Promise.allSettled(
-        names.map(name => garminGet<unknown>(client, DAILY[name].spec, { display, cdate })),
-    )
     const payloads: DailyPayloads = {}
     const warnings: string[] = []
-    settled.forEach((outcome, index) => {
-        const name = names[index]
-        if (outcome.status === 'fulfilled') payloads[name] = outcome.value
-        else warnings.push(`${DAILY[name].label} ${cdate}: ${statusOf(outcome.reason)}`)
-    })
+    for (const name of Object.keys(DAILY) as DailyEndpointName[]) {
+        try {
+            payloads[name] = await garminGet<unknown>(client, DAILY[name].spec, { display, cdate })
+        } catch (err) {
+            warnings.push(`${DAILY[name].label} ${cdate}: ${statusOf(err)}`)
+        }
+    }
     return { payloads, warnings }
 }
 
