@@ -9,8 +9,8 @@
     "sleepWindowConfirmationType": "enhanced_confirmed_final",
     "sleepStartTimestampGMT": 1790632800000,
     "sleepEndTimestampGMT": 1790659800000,
-    "sleepStartTimestampLocal": 1790772720000,
-    "sleepEndTimestampLocal": 1790778060000,
+    "sleepStartTimestampLocal": 1790643600000,
+    "sleepEndTimestampLocal": 1790670600000,
     "autoSleepStartTimestampGMT": null,
     "autoSleepEndTimestampGMT": null,
     "sleepQualityTypePK": null,
@@ -84,7 +84,6 @@
     },
     "sleepVersion": 3
   },
-  "remSleepData": true,
   "restlessMomentsCount": 45,
   "respirationVersion": 110,
   "skinTempDataExists": false,

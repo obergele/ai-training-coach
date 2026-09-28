@@ -49,18 +49,24 @@ All seven endpoints still returned 200 immediately afterward.
 
 ## 4. The freshness signal
 
-Confirmed: on the `?date=<today>` call, `dailySleepDTO.sleepEndTimestampGMT` was present
-and fell on today's local date, and `calendarDate` equalled the requested `cdate`. On the
-`?date=<yesterday>` call, the same field's end timestamp fell on the prior day. So "last
-night's sleep is in" = `dailySleepDTO.sleepEndTimestampGMT` present **and** on today's
-local date; absent, or dated before today, means the watch hasn't synced yet.
+Only the "synced" branch was actually observed, not the "not yet synced" one. On every
+one of the five calls — both `?date=<today>` calls, `?date=<yesterday>`, and both forced
+refreshes — `dailySleepDTO.sleepEndTimestampGMT` was present and matched the requested
+date's `calendarDate`; the endpoint was never queried for a date the watch hadn't synced
+yet, so that branch (the field absent, or dated before the requested day) is **inferred**
+from the endpoint's date-keyed request/response shape, not measured. The rule we're
+proposing — "last night's sleep is in" = `dailySleepDTO.sleepEndTimestampGMT` present
+**and** on today's local date, otherwise the watch hasn't synced — is therefore a
+hypothesis this spike is consistent with, not one it confirmed both branches of. Task 8's
+freshness test must cover the absent-or-stale case with a constructed fixture; it cannot
+lean on this spike having observed it.
 
 ## 5. Activities list
 
 `limit` needs raising above the endpoint's default of 20 to cover a 14-day range (Task 7
 raises it to 100). All of `aerobicTrainingEffect`, `anaerobicTrainingEffect`,
 `activityTrainingLoad`, `averageHR`, `maxHR`, `distance`, `duration`, `startTimeGMT`, and
-`activityType.typeKey` are present on the one real activity observed (a run). A
+`activityType.typeKey` are present on the one real activity observed. A
 strength-training-style activity is not guaranteed to carry `distance`,
 `aerobicTrainingEffect`, `anaerobicTrainingEffect` or `activityTrainingLoad` — the
 `activities` fixture's second entry models that by omitting them.
@@ -96,8 +102,10 @@ not immediately invalidate the one it replaced.
 - **(e) An old refresh token stays usable after rotation.** A run that refreshes but
   crashes before saving the new tokens is not fatal — the next run can still authenticate
   with the stale-but-still-valid refresh token.
-- **(f) The freshness rule.** "Last night's sleep is in" = `dailySleepDTO.sleepEndTimestampGMT`
-  present and on today's local date; otherwise the watch hasn't synced yet.
+- **(f) The freshness rule is a hypothesis, not a measured fact.** "Last night's sleep is
+  in" = `dailySleepDTO.sleepEndTimestampGMT` present and on today's local date; the spike
+  only ever observed the synced branch, so the absent-or-stale branch needs its own test
+  fixture in Task 8, not a citation to this spike.
 
 ## Fixtures
 
