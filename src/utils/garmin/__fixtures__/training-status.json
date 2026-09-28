@@ -1,0 +1,69 @@
+{
+  "userId": 1000001,
+  "mostRecentVO2Max": {
+    "userId": 1000001,
+    "generic": {
+      "calendarDate": "2026-09-29",
+      "vo2MaxPreciseValue": 51.4,
+      "vo2MaxValue": 45,
+      "fitnessAge": null,
+      "fitnessAgeDescription": null,
+      "maxMetCategory": 0
+    },
+    "cycling": null,
+    "heatAltitudeAcclimation": {
+      "calendarDate": "2026-09-29",
+      "altitudeAcclimationDate": "2026-10-01",
+      "previousAltitudeAcclimationDate": "2026-09-30",
+      "heatAcclimationDate": "2026-09-30",
+      "previousHeatAcclimationDate": "2026-09-30",
+      "altitudeAcclimation": 0,
+      "previousAltitudeAcclimation": 0,
+      "heatAcclimationPercentage": 0,
+      "previousHeatAcclimationPercentage": 0,
+      "heatTrend": null,
+      "altitudeTrend": null,
+      "currentAltitude": 0,
+      "previousAltitude": 0,
+      "acclimationPercentage": 0,
+      "previousAcclimationPercentage": 0,
+      "altitudeAcclimationLocalTimestamp": "2026-09-30T22:17:00.0"
+    }
+  },
+  "mostRecentTrainingStatus": {
+    "userId": 1000001,
+    "latestTrainingStatusData": {
+      "device-1": {
+        "calendarDate": "2026-09-29",
+        "sinceDate": "2026-09-15",
+        "weeklyTrainingLoad": null,
+        "trainingStatus": 9,
+        "timestamp": 1790704800000,
+        "deviceId": "device-1",
+        "loadTunnelMin": null,
+        "loadTunnelMax": null,
+        "loadLevelTrend": null,
+        "sport": "RUNNING",
+        "subSport": "GENERIC",
+        "fitnessTrendSport": "RUNNING",
+        "fitnessTrend": 3,
+        "trainingStatusFeedbackPhrase": "PRODUCTIVE_1",
+        "trainingPaused": false,
+        "acuteTrainingLoadDTO": {
+          "acwrPercent": 95,
+          "acwrStatus": "OPTIMAL",
+          "acwrStatusFeedback": "FEEDBACK_2",
+          "dailyTrainingLoadAcute": 320,
+          "maxTrainingLoadChronic": 570,
+          "minTrainingLoadChronic": 310,
+          "dailyTrainingLoadChronic": 380,
+          "dailyAcuteChronicWorkloadRatio": 0.95
+        },
+        "primaryTrainingDevice": true
+      }
+    },
+    "showSelector": false,
+    "lastPrimarySyncDate": null
+  },
+  "heatAltitudeAcclimationDTO": null
+}

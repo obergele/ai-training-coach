@@ -57,12 +57,15 @@ src/
 │   └── utils.ts               # cn() helper via tailwind-merge/clsx
 ├── middleware.ts               # Supabase session refresh middleware
 └── utils/
+    ├── garmin/                # Garmin Connect sync: token store, client helpers, mappers
     └── supabase/
         ├── client.ts           # Browser Supabase client (createBrowserClient)
         ├── middleware.ts       # Session update helper for Next.js middleware
         └── server.ts           # Server-side Supabase client (createServerClient)
 supabase/
 ├── migrations/                # SQL migration files (timestamped)
+scripts/garmin-login.py        # one-time local Garmin login (owner's machine only)
+.github/workflows/             # morning-planner.yml, the Morning Coach's clock
 docs/ai/                       # AI agent prompts, templates, run logs
 ```
 
@@ -131,6 +134,8 @@ Next.js App Router (`src/app/`). File-system based routing.
 | `/stats` | Statistics and charts |
 | `/login` | Login |
 | `/signup` | Sign up |
+| `/api/garmin/tokens` | `POST`, bearer token, full tier: the local login script hands over Garmin DI tokens (Planner 2.0) |
+| `/api/planner/run` | `POST`, bearer token, full tier: the Morning Coach's entry point, called by the GitHub Actions clock (Planner 2.0) |
 
 ---
 
@@ -326,7 +331,10 @@ accident before there was a second account; they are now load-bearing.
    endpoints. The route is excluded from the middleware matcher and
    rejects any request without the shared secret. **A second route wanting
    this exception must argue for it separately; this one is not a
-   precedent.**
+   precedent.** Planner 2.0's scheduler-called routes (`/api/garmin/tokens`,
+   `/api/planner/run`) are **not** a second exception: they carry the
+   owner's own access token and run under RLS as that user — see
+   `src/utils/supabase/bearer.ts`.
 8. **Nothing is logged that contains an email, a token, or a session payload.**
 
 `src/utils/ownership-rls.test.ts` enforces 1 and 4 against a real database.
@@ -361,7 +369,7 @@ above.
 | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Supabase anon/public key |
 | `GOOGLE_CLIENT_ID` | OAuth client ID for the Weekly Planner's Google Calendar integration (server-only) |
 | `GOOGLE_CLIENT_SECRET` | OAuth client secret for the same integration (server-only, never expose to the client) |
-| `TOKEN_ENCRYPTION_KEY` | 32-byte AES-256-GCM key (base64), used to encrypt Google refresh/access tokens at rest. Generate with `openssl rand -base64 32`. Rotating it invalidates all stored Google Calendar connections — affected users must reconnect. |
+| `TOKEN_ENCRYPTION_KEY` | 32-byte AES-256-GCM key (base64), used to encrypt Google refresh/access tokens at rest. Generate with `openssl rand -base64 32`. Rotating it invalidates all stored Google Calendar connections **and the Garmin connection** — affected users must reconnect, and the owner re-runs `scripts/garmin-login.py`. |
 | `VAPID_PUBLIC_KEY` | Public VAPID key for Web Push (feature 12). Server-only as a variable; it reaches the browser as a prop from `/settings`, never as `NEXT_PUBLIC_`. Generate the pair with `npx web-push generate-vapid-keys`. |
 | `VAPID_PRIVATE_KEY` | VAPID signing key. Server-only, never `NEXT_PUBLIC_`. Rotating it invalidates every stored push subscription — both players must re-enable notifications. |
 | `VAPID_SUBJECT` | `mailto:` contact required by the Web Push spec. |

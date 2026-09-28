@@ -1,0 +1,197 @@
+import type { SupabaseClient } from '@supabase/supabase-js'
+import { addDays, format, parseISO } from 'date-fns'
+import { GarminAuthenticationError, GarminClient } from 'garmin-auth/client'
+import { DAILY_ENDPOINTS } from 'garmin-auth/endpoints'
+import { activitiesRangePath, fetchDisplayName, garminGet } from './client'
+import { mapActivities, mapDailyMetrics, withoutFailedEndpoints, type DailyPayloads } from './mapping'
+import { SupabaseTokenStore } from './token-store'
+
+/**
+ * One Garmin sync for one user (spec §4.3): validate and refresh the tokens,
+ * fetch yesterday's and today's daily metrics and 14 days of activities,
+ * upsert them, persist the (possibly rotated) tokens, stamp the credential.
+ *
+ * Runs under the user's own session; every write is RLS-scoped and every
+ * upsert names its conflict target so a re-run is a no-op, not a duplicate.
+ *
+ * Nothing here logs a payload. A failed endpoint becomes a warning of the
+ * form "<name> <date>: <status>", stored on the credential row as last_error.
+ */
+
+export type SyncResult =
+    | { status: 'synced'; daysUpserted: number; activitiesUpserted: number; warnings: string[] }
+    | { status: 'disconnected'; reason: 'no_tokens' | 'rejected' }
+    | { status: 'error'; message: string }
+
+const ACTIVITY_DAYS = 14
+
+type DailyEndpointName = 'sleep' | 'hrv' | 'readiness' | 'trainingStatus' | 'maxMetrics' | 'userSummary'
+
+const DAILY: Record<DailyEndpointName, { spec: (typeof DAILY_ENDPOINTS)[string]; label: string }> = {
+    sleep: { spec: DAILY_ENDPOINTS.sleep_data, label: 'sleep' },
+    hrv: { spec: DAILY_ENDPOINTS.hrv_data, label: 'hrv' },
+    readiness: { spec: DAILY_ENDPOINTS.training_readiness, label: 'readiness' },
+    trainingStatus: { spec: DAILY_ENDPOINTS.training_status, label: 'training_status' },
+    maxMetrics: { spec: DAILY_ENDPOINTS.max_metrics, label: 'max_metrics' },
+    userSummary: { spec: DAILY_ENDPOINTS.user_summary, label: 'user_summary' },
+}
+
+function statusOf(err: unknown): string {
+    // GarminClient throws GarminAuthenticationError("connectapi <path> → <status>") on any non-2xx.
+    const match = err instanceof Error ? /(\d{3})$/.exec(err.message.trim()) : null
+    return match ? match[1] : 'error'
+}
+
+/**
+ * GarminClient throws the same error class for a dead credential and for a
+ * bad minute at Garmin. A rejection is exactly: a `connectapi … → 401` (by
+ * construction it already survived the client's one refresh attempt, so
+ * nothing further can fix it), a refresh Garmin refused outright (`DI
+ * refresh failed: 400`, `401` or `403`), or no refresh token to try at all
+ * (`No DI refresh token …`). Everything else — a transient 5xx/429 from
+ * `diauth.garmin.com` mid-refresh, or a plain 403 on `socialProfile` (the
+ * client never refreshes on 403, so it proves nothing about the credential)
+ * — is a transient error, not proof the credential is dead.
+ */
+function isRejection(err: unknown): boolean {
+    if (!(err instanceof GarminAuthenticationError)) return false
+    const message = err.message
+    return /^connectapi .* → 401$/.test(message)
+        || /^DI refresh failed: (400|401|403)$/.test(message)
+        || message.startsWith('No DI refresh token')
+}
+
+/**
+ * The six daily endpoints for one date, one after another — deliberately not
+ * in parallel. GarminClient refreshes the DI token inside each request on a
+ * 401, with no lock, and the refresh token can rotate; six concurrent
+ * requests meeting an expired token would race six refreshes on one stale
+ * refresh token and most would lose. Sequential costs about two seconds a
+ * day and cannot race.
+ */
+async function fetchDay(
+    client: GarminClient,
+    display: string,
+    cdate: string,
+): Promise<{ payloads: DailyPayloads; warnings: string[]; failed: Set<DailyEndpointName> }> {
+    const payloads: DailyPayloads = {}
+    const warnings: string[] = []
+    const failed = new Set<DailyEndpointName>()
+    for (const name of Object.keys(DAILY) as DailyEndpointName[]) {
+        try {
+            payloads[name] = await garminGet<unknown>(client, DAILY[name].spec, { display, cdate })
+        } catch (err) {
+            warnings.push(`${DAILY[name].label} ${cdate}: ${statusOf(err)}`)
+            failed.add(name)
+        }
+    }
+    return { payloads, warnings, failed }
+}
+
+export async function syncGarmin(
+    supabase: SupabaseClient,
+    userId: string,
+    opts: { today: string; now?: Date },
+): Promise<SyncResult> {
+    const store = new SupabaseTokenStore(supabase, userId)
+    const fetchedAt = (opts.now ?? new Date()).toISOString()
+
+    let tokens: string | null
+    try {
+        tokens = await store.load()
+    } catch (err) {
+        return { status: 'error', message: err instanceof Error ? err.message : 'token load failed' }
+    }
+    if (!tokens) return { status: 'disconnected', reason: 'no_tokens' }
+
+    const client = new GarminClient()
+    client.loads(tokens)
+
+    /** Best effort, on every path out of the fetch phase: a rotated refresh token must reach the database even when the run fails. */
+    async function persistTokens(): Promise<string | null> {
+        try {
+            await store.save(client.dumps())
+            return null
+        } catch (err) {
+            return err instanceof Error ? err.message : 'token persist failed'
+        }
+    }
+
+    let display: string
+    try {
+        display = await fetchDisplayName(client)
+    } catch (err) {
+        if (isRejection(err)) {
+            try {
+                await store.delete()
+            } catch (deleteErr) {
+                return { status: 'error', message: deleteErr instanceof Error ? deleteErr.message : 'garmin_credentials invalidate failed' }
+            }
+            return { status: 'disconnected', reason: 'rejected' }
+        }
+        // A refresh can still have succeeded before this failure and rotated
+        // the refresh token; that must reach the database even though the
+        // sync itself is about to report an error.
+        await persistTokens()
+        const message = err instanceof Error ? err.message : ''
+        const label = message.startsWith('DI refresh failed') ? 'refresh' : 'socialProfile'
+        return { status: 'error', message: `${label}: ${statusOf(err)}` }
+    }
+
+    const today = parseISO(opts.today)
+    const dates = [format(addDays(today, -1), 'yyyy-MM-dd'), opts.today]
+    const warnings: string[] = []
+    let daysUpserted = 0
+
+    for (const cdate of dates) {
+        const day = await fetchDay(client, display, cdate)
+        warnings.push(...day.warnings)
+        const row = mapDailyMetrics(userId, cdate, day.payloads, fetchedAt)
+        // Omit the failed endpoints' own columns so the merge-duplicates
+        // upsert leaves whatever an earlier, successful slot stored for this
+        // date alone, instead of nulling it out (mapping.ts).
+        const payload = withoutFailedEndpoints(row, day.failed)
+        const { error } = await supabase
+            .from('garmin_daily_metrics')
+            .upsert(payload, { onConflict: 'user_id,date' })
+        if (error) {
+            await persistTokens()
+            return { status: 'error', message: `garmin_daily_metrics upsert: ${error.code}` }
+        }
+        daysUpserted += 1
+    }
+
+    let activitiesUpserted = 0
+    try {
+        const start = format(addDays(today, -ACTIVITY_DAYS), 'yyyy-MM-dd')
+        const list = await client.connectapi<unknown>(activitiesRangePath(start, opts.today))
+        const rows = mapActivities(userId, list, fetchedAt)
+        if (rows.length > 0) {
+            const { error } = await supabase
+                .from('garmin_activities')
+                .upsert(rows, { onConflict: 'user_id,garmin_activity_id' })
+            if (error) {
+                await persistTokens()
+                return { status: 'error', message: `garmin_activities upsert: ${error.code}` }
+            }
+        }
+        activitiesUpserted = rows.length
+    } catch (err) {
+        warnings.push(`activities: ${statusOf(err)}`)
+    }
+
+    // Tokens are persisted on every path out of the fetch phase, not only
+    // here: the two early returns above call persistTokens() too, because a
+    // refresh (and its rotated refresh token) can happen during the fetches
+    // and must reach the database even when a later write fails.
+    const persistError = await persistTokens()
+    if (persistError) return { status: 'error', message: persistError }
+
+    try {
+        await store.recordSync({ error: warnings.length > 0 ? warnings.join('; ') : null })
+    } catch (err) {
+        return { status: 'error', message: err instanceof Error ? err.message : 'sync stamp failed' }
+    }
+
+    return { status: 'synced', daysUpserted, activitiesUpserted, warnings }
+}

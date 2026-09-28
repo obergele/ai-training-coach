@@ -1,10 +1,15 @@
 import { redirect } from 'next/navigation'
+import { formatInTimeZone } from 'date-fns-tz'
 import { createClient } from '@/utils/supabase/server'
 import { getMyProfile } from '@/utils/profile/get-profile'
+import { getMyTier } from '@/utils/profile/get-tier'
+import { parseTrainingProfile } from '@/utils/planner/profile'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { DisplayNameForm } from './display-name-form'
 import { PushToggle } from './push-toggle'
-import { updateDisplayName } from './actions'
+import { TrainingProfileForm } from './training-profile-form'
+import { GarminCard, type GarminConnection } from './garmin-card'
+import { updateDisplayName, saveTrainingProfile, disconnectGarmin } from './actions'
 
 export const metadata = {
     title: 'Settings | Sports Tracker',
@@ -20,6 +25,38 @@ export default async function SettingsPage() {
     }
 
     const profile = await getMyProfile()
+    const tier = await getMyTier()
+
+    const { data: activityTypes } = tier === 'full'
+        ? await supabase.from('activity_types').select('id, name').eq('user_id', user.id).order('name')
+        : { data: [] }
+
+    const { data: settingsRow } = tier === 'full'
+        ? await supabase.from('planner_settings')
+            .select('timezone, coach_notes, weekly_targets, commitments')
+            .eq('user_id', user.id).maybeSingle()
+        : { data: null }
+    const { profile: trainingProfile } = parseTrainingProfile(settingsRow)
+
+    const { data: garminRow } = tier === 'full'
+        ? await supabase.from('garmin_credentials')
+            .select('status, connected_at, last_synced_at, last_error')
+            .eq('user_id', user.id).maybeSingle()
+        : { data: null }
+    // Formatted here, server-side, in the owner's own timezone: GarminCard is
+    // a Client Component, and toLocaleString() there would run once on the
+    // server (UTC) and again on the phone (the profile's timezone), which is
+    // a hydration mismatch. Passing ready strings avoids formatting twice.
+    const stamp = (iso: string | null) =>
+        iso ? formatInTimeZone(iso, trainingProfile.timezone, 'd MMM yyyy, HH:mm') : 'never'
+    const garmin: GarminConnection = garminRow
+        ? {
+            status: garminRow.status === 'connected' ? 'connected' : 'invalid',
+            connectedLabel: stamp(garminRow.connected_at),
+            lastSyncLabel: stamp(garminRow.last_synced_at),
+            lastError: garminRow.last_error,
+        }
+        : { status: 'not_connected', connectedLabel: 'never', lastSyncLabel: 'never', lastError: null }
 
     return (
         <div className="mx-auto w-full max-w-md px-4 pt-8 pb-24">
@@ -53,6 +90,34 @@ export default async function SettingsPage() {
                     <PushToggle vapidPublicKey={process.env.VAPID_PUBLIC_KEY ?? ''} />
                 </CardContent>
             </Card>
+
+            {tier === 'full' && (
+                <Card className="mt-6">
+                    <CardHeader>
+                        <CardTitle>Training profile</CardTitle>
+                        <CardDescription>What the Morning Coach plans toward.</CardDescription>
+                    </CardHeader>
+                    <CardContent>
+                        <TrainingProfileForm
+                            activityTypes={activityTypes ?? []}
+                            initial={trainingProfile}
+                            onSubmitAction={saveTrainingProfile}
+                        />
+                    </CardContent>
+                </Card>
+            )}
+
+            {tier === 'full' && (
+                <Card className="mt-6">
+                    <CardHeader>
+                        <CardTitle>Garmin</CardTitle>
+                        <CardDescription>Where the Morning Coach reads your readiness.</CardDescription>
+                    </CardHeader>
+                    <CardContent>
+                        <GarminCard connection={garmin} onDisconnectAction={disconnectGarmin} />
+                    </CardContent>
+                </Card>
+            )}
         </div>
     )
 }

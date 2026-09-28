@@ -1,0 +1,94 @@
+{
+  "dailySleepDTO": {
+    "id": 101,
+    "userProfilePK": 1000001,
+    "calendarDate": "2026-09-29",
+    "sleepTimeSeconds": 27000,
+    "napTimeSeconds": 0,
+    "sleepWindowConfirmed": true,
+    "sleepWindowConfirmationType": "enhanced_confirmed_final",
+    "sleepStartTimestampGMT": 1790632800000,
+    "sleepEndTimestampGMT": 1790659800000,
+    "sleepStartTimestampLocal": 1790643600000,
+    "sleepEndTimestampLocal": 1790670600000,
+    "autoSleepStartTimestampGMT": null,
+    "autoSleepEndTimestampGMT": null,
+    "sleepQualityTypePK": null,
+    "sleepResultTypePK": null,
+    "unmeasurableSleepSeconds": 0,
+    "deepSleepSeconds": 3500,
+    "lightSleepSeconds": 16500,
+    "remSleepSeconds": 3310,
+    "awakeSleepSeconds": 2110,
+    "deviceRemCapable": true,
+    "retro": false,
+    "sleepFromDevice": true,
+    "averageRespirationValue": 10,
+    "lowestRespirationValue": 10,
+    "highestRespirationValue": 15,
+    "awakeCount": 3,
+    "avgSleepStress": 20,
+    "ageGroup": "ADULT",
+    "sleepScoreFeedback": "POSITIVE_DEEP",
+    "sleepScoreInsight": "NONE",
+    "sleepScorePersonalizedInsight": "NOT_AVAILABLE",
+    "sleepScores": {
+      "totalDuration": {
+        "qualifierKey": "FAIR",
+        "optimalStart": 29000,
+        "optimalEnd": 29000
+      },
+      "stress": {
+        "qualifierKey": "FAIR",
+        "optimalStart": 0,
+        "optimalEnd": 16
+      },
+      "awakeCount": {
+        "qualifierKey": "FAIR",
+        "optimalStart": 0,
+        "optimalEnd": 2
+      },
+      "overall": {
+        "value": 82,
+        "qualifierKey": "FAIR"
+      },
+      "remPercentage": {
+        "value": 15,
+        "qualifierKey": "FAIR",
+        "optimalStart": 20,
+        "optimalEnd": 30,
+        "idealStartInSeconds": 4900,
+        "idealEndInSeconds": 7200
+      },
+      "restlessness": {
+        "qualifierKey": "FAIR",
+        "optimalStart": 0,
+        "optimalEnd": 6
+      },
+      "lightPercentage": {
+        "value": 71,
+        "qualifierKey": "FAIR",
+        "optimalStart": 31,
+        "optimalEnd": 65,
+        "idealStartInSeconds": 6900,
+        "idealEndInSeconds": 15000
+      },
+      "deepPercentage": {
+        "value": 16,
+        "qualifierKey": "FAIR",
+        "optimalStart": 15,
+        "optimalEnd": 35,
+        "idealStartInSeconds": 3700,
+        "idealEndInSeconds": 7600
+      }
+    },
+    "sleepVersion": 3
+  },
+  "restlessMomentsCount": 45,
+  "respirationVersion": 110,
+  "skinTempDataExists": false,
+  "avgOvernightHrv": 30,
+  "hrvStatus": "LOW",
+  "bodyBatteryChange": 46,
+  "restingHeartRate": 55
+}

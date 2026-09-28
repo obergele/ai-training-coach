@@ -8,6 +8,7 @@ A mobile-first sports tracking web application built with Next.js (App Router), 
 - **History Tracking:** View your past sessions grouped by ISO week with expandable/collapsible headers (state persisted in your browser!).
 - **Analytics Dashboard:** Review weekly and monthly totals, activity breakdown charts, and a rolling 7/28-day load line chart.
 - **Mobile-first UI:** Sleek, bottom-navigation design tailored for mobile browsers.
+- **Morning Coach (owner):** Garmin readiness and activities sync into the app every morning; the training profile in Settings tells the coach what to plan toward. (Planning itself arrives in Wave 2.)
 
 ## Requirements
 - Node.js 18+
@@ -60,3 +61,17 @@ Open [http://localhost:3000](http://localhost:3000) in your browser. Upon your f
    - `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`
 5. Click **Deploy**. Vercel will automatically detect Next.js and build it.
 6. Make sure to update your Supabase Auth settings to include your new Vercel production URL in the **Site URL** and **Redirect URLs** settings (so authentication redirects back to your live app).
+
+### 5. Garmin connection (owner only)
+
+Garmin has no personal API and blocks logins from cloud IP ranges, so the connection is made once from your own computer and the app keeps it alive from then on.
+
+1. Deploy the app (the route that stores the tokens must exist) and set `TOKEN_ENCRYPTION_KEY` in Vercel if it is not set already.
+2. On your computer, with Python 3.12 or newer:
+   ```bash
+   pip install --upgrade garminconnect curl_cffi
+   APP_URL=https://<your-deployment> python scripts/garmin-login.py
+   ```
+   It asks for your Garmin login and MFA code, then for your app login, and stores the tokens encrypted. The local token file is deleted afterwards.
+3. In the GitHub repository, add **secrets** `PLANNER_EMAIL` and `PLANNER_PASSWORD` (your app login) and **variables** `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` and `APP_URL`. The workflow in `.github/workflows/morning-planner.yml` then runs every 30 minutes from 05:00 to 10:30 UTC, which is 07:00–12:30 Europe/Helsinki in winter and 08:00–13:30 in summer (wide enough to cover the 08:00–12:00 window in both daylight-saving states). Until Wave 2 adds the route's local-time gate, every slot in that window syncs Garmin. Trigger it by hand from the Actions tab to test. Scheduled workflows fire only from the default branch, so the clock starts after this branch is merged.
+4. Settings → Garmin shows the connection, the last sync and the last error. If it says the connection expired, run step 2 again.

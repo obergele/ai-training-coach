@@ -250,3 +250,55 @@ FROM generate_series(2, 8) AS week_offset,
      generate_series(0, 3) AS day_offset
 WHERE week_offset <> 5
   AND day_offset < ((week_offset + 2) % 4) + 1;
+
+-- ---------------------------------------------------------------------------
+-- Planner 2.0: Ada's training profile and seven days of Garmin readiness, so
+-- /settings shows a filled-in card locally and Wave 2's brief has something
+-- to read. No garmin_credentials row: tokens are encrypted with a per-deploy
+-- key and cannot be seeded meaningfully, and "not connected" is a real state
+-- the card must render anyway.
+-- ---------------------------------------------------------------------------
+
+INSERT INTO public.planner_settings (user_id, timezone, coach_notes, weekly_targets, commitments)
+VALUES (
+    '11111111-1111-4111-8111-111111111111',
+    'Europe/Helsinki',
+    'Three runs a week: one short easy, one interval, one long easy. At least one gym. One tennis besides Tuesday practice.',
+    '[{"activity_type_id":"a0000000-0000-4000-8000-000000000001","per_week":3},
+      {"activity_type_id":"a0000000-0000-4000-8000-000000000002","per_week":1},
+      {"activity_type_id":"a0000000-0000-4000-8000-000000000003","per_week":1}]'::jsonb,
+    '[{"activity_type_id":"a0000000-0000-4000-8000-000000000003","weekday":2,"start_time":"18:00","duration_minutes":90,"label":"Tennis practice"}]'::jsonb
+)
+ON CONFLICT (user_id) DO UPDATE SET
+    timezone = EXCLUDED.timezone,
+    coach_notes = EXCLUDED.coach_notes,
+    weekly_targets = EXCLUDED.weekly_targets,
+    commitments = EXCLUDED.commitments;
+
+INSERT INTO public.garmin_daily_metrics
+    (user_id, date, resting_hr, hrv_last_night, hrv_weekly_avg, hrv_status, sleep_score, sleep_minutes,
+     sleep_start, sleep_end, body_battery_wake, body_battery_low, body_battery_high, stress_avg, steps,
+     vo2max, training_status, acute_load, load_ratio, training_readiness)
+SELECT
+    '11111111-1111-4111-8111-111111111111',
+    CURRENT_DATE - offset_days,
+    45 + (offset_days % 3),
+    50 + (offset_days * 2 % 9),
+    52,
+    CASE WHEN offset_days = 0 THEN 'LOW' ELSE 'BALANCED' END,
+    70 + (offset_days * 5 % 25),
+    400 + (offset_days * 17 % 90),
+    ((CURRENT_DATE - offset_days - 1)::timestamp + time '22:30') AT TIME ZONE 'Europe/Helsinki',
+    ((CURRENT_DATE - offset_days)::timestamp + time '06:15') AT TIME ZONE 'Europe/Helsinki',
+    60 + (offset_days * 7 % 35),
+    15 + (offset_days * 3 % 20),
+    85 + (offset_days % 10),
+    25 + (offset_days * 4 % 20),
+    6000 + (offset_days * 1234 % 7000),
+    51.2,
+    CASE WHEN offset_days < 3 THEN 'PRODUCTIVE_1' ELSE 'MAINTAINING_1' END,
+    280 + (offset_days * 11 % 80),
+    0.85 + (offset_days % 4) * 0.05,
+    55 + (offset_days * 6 % 35)
+FROM generate_series(0, 6) AS offset_days
+ON CONFLICT (user_id, date) DO NOTHING;

@@ -47,7 +47,12 @@ export const config = {
          *   updateSession() 307s it to /login and every notification is
          *   silently lost. The route is not left unguarded -- it requires the
          *   shared secret and is never reachable from a browser.)
+         * - api/garmin/tokens, api/planner/run (Planner 2.0: called with a
+         *   bearer token by the local login script and the GitHub Actions
+         *   clock, never by a browser. Each authenticates itself through
+         *   authenticateBearer() and checks the full tier, so excluding them
+         *   here removes the cookie redirect, not the guard.)
          */
-        '/((?!_next/static|_next/image|favicon.ico|manifest.json|sw.js|api/push/send|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)',
+        '/((?!_next/static|_next/image|favicon.ico|manifest.json|sw.js|api/push/send|api/garmin/tokens|api/planner/run|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)',
     ],
 }
