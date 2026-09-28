@@ -1616,11 +1616,12 @@ Edit each fixture so the paths the spike found carry exactly these values (add a
 | | `dailySleepDTO.sleepStartTimestampGMT` | `1790632800000` (2026-09-28T22:00:00Z) |
 | | `dailySleepDTO.sleepEndTimestampGMT` | `1790659800000` (2026-09-29T05:30:00Z) |
 | `hrv.json` | `hrvSummary.lastNightAvg` / `weeklyAvg` / `status` | `55` / `52` / `"BALANCED"` |
-| `readiness.json` | array of two: `{ "score": 40, "level": "LOW", "validSleep": false }`, `{ "score": 71, "level": "HIGH", "validSleep": true }` | |
-| `training-status.json` | `mostRecentTrainingStatus.latestTrainingStatusData.<one device key>.trainingStatusFeedbackPhrase` | `"PRODUCTIVE_1"` |
-| | `...<device>.acuteTrainingLoadDTO.dailyTrainingLoadAcute` | `320` |
-| | `...<device>.acuteTrainingLoadDTO.acwrPercent` | `95` |
-| `max-metrics.json` | `[0].generic.vo2MaxPreciseValue` | `51.4` |
+| `readiness.json` | the whole file | `[]` — this watch produces no Training Readiness (spike note §3); the selection logic is tested with an inline array instead |
+| `training-status.json` | `mostRecentTrainingStatus.latestTrainingStatusData["device-1"].trainingStatusFeedbackPhrase` | `"PRODUCTIVE_1"` |
+| | `...["device-1"].acuteTrainingLoadDTO.dailyTrainingLoadAcute` | `320` |
+| | `...["device-1"].acuteTrainingLoadDTO.acwrPercent` | `95` |
+| | `mostRecentVO2Max.generic.vo2MaxPreciseValue` | `51.4` — where this watch reports VO2max |
+| `max-metrics.json` | the whole file | `[]` — never filled for this watch; the mapper prefers it when present and falls back to training-status |
 | `user-summary.json` | `totalSteps` / `averageStressLevel` / `restingHeartRate` | `8421` / `27` / `46` |
 | | `bodyBatteryHighestValue` / `bodyBatteryLowestValue` / `bodyBatteryAtWakeTime` | `88` / `21` / `84` |
 | `activities.json` | `[0]`: `activityId` `1234567890`, `activityName` `"Morning Run"`, `startTimeGMT` `"2026-09-27 05:12:34"`, `activityType.typeKey` `"running"`, `duration` `2712.5`, `distance` `8012.3`, `averageHR` `148`, `maxHR` `171`, `aerobicTrainingEffect` `3.2`, `anaerobicTrainingEffect` `0.4`, `activityTrainingLoad` `92.7` | |
@@ -1659,11 +1660,28 @@ describe('mapDailyMetrics', () => {
         expect(row.hrv_last_night).toBe(55)
         expect(row.hrv_weekly_avg).toBe(52)
         expect(row.hrv_status).toBe('BALANCED')
-        expect(row.training_readiness).toBe(71) // the validSleep entry, not the first
+        expect(row.training_readiness).toBeNull() // this watch produces no Training Readiness; readiness.json is []
         expect(row.training_status).toBe('PRODUCTIVE_1')
         expect(row.acute_load).toBe(320)
         expect(row.load_ratio).toBe(0.95) // acwrPercent 95 → ratio
-        expect(row.vo2max).toBe(51.4)
+        expect(row.vo2max).toBe(51.4) // from training-status.mostRecentVO2Max; max-metrics.json is []
+    })
+
+    it('picks the post-sleep readiness snapshot when the endpoint does return one', () => {
+        const withReadiness = mapDailyMetrics('user-1', '2026-09-29', {
+            readiness: [
+                { score: 40, level: 'LOW', validSleep: false },
+                { score: 71, level: 'HIGH', validSleep: true },
+            ],
+        }, FETCHED)
+        expect(withReadiness.training_readiness).toBe(71)
+    })
+
+    it('prefers max-metrics for VO2max when Garmin fills it', () => {
+        const withMaxMetrics = mapDailyMetrics('user-1', '2026-09-29', {
+            trainingStatus, maxMetrics: [{ generic: { vo2MaxPreciseValue: 49.94 } }],
+        }, FETCHED)
+        expect(withMaxMetrics.vo2max).toBe(49.9)
     })
 
     it('reads the user summary', () => {
@@ -1856,7 +1874,13 @@ export function mapDailyMetrics(
         body_battery_high: num(get(payloads.userSummary, ['bodyBatteryHighestValue'])),
         stress_avg: num(get(payloads.userSummary, ['averageStressLevel'])),
         steps: num(get(payloads.userSummary, ['totalSteps'])),
-        vo2max: round(num(get(payloads.maxMetrics, [0, 'generic', 'vo2MaxPreciseValue'])), 1),
+        // max-metrics when Garmin fills it; this watch never does (spike note §3),
+        // so the aggregated training status carries the current VO2max instead.
+        vo2max: round(
+            num(get(payloads.maxMetrics, [0, 'generic', 'vo2MaxPreciseValue']))
+                ?? num(get(payloads.trainingStatus, ['mostRecentVO2Max', 'generic', 'vo2MaxPreciseValue'])),
+            1,
+        ),
         training_status: str(get(device, ['trainingStatusFeedbackPhrase'])),
         acute_load: num(get(device, ['acuteTrainingLoadDTO', 'dailyTrainingLoadAcute'])),
         load_ratio: loadRatio(device),
@@ -1951,7 +1975,7 @@ export async function fetchDisplayName(client: GarminClient): Promise<string> {
 ```bash
 npx vitest run src/utils/garmin/mapping.test.ts
 ```
-Expected: PASS (nine tests). If `resolveJsonModule` errors appear, add `"resolveJsonModule": true` under `compilerOptions` in `tsconfig.json`.
+Expected: PASS (eleven tests). If `resolveJsonModule` errors appear, add `"resolveJsonModule": true` under `compilerOptions` in `tsconfig.json`.
 
 ```bash
 git add src/utils/garmin/__fixtures__ src/utils/garmin/client.ts src/utils/garmin/mapping.ts src/utils/garmin/mapping.test.ts tsconfig.json
