@@ -1,0 +1,153 @@
+import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest'
+import type { SupabaseClient } from '@supabase/supabase-js'
+import { PASSWORD, checkStackIsUp, makeAdminClient, signIn } from '@/test/competition-fixtures'
+import sleep from './__fixtures__/sleep.json'
+import hrv from './__fixtures__/hrv.json'
+import readiness from './__fixtures__/readiness.json'
+import trainingStatus from './__fixtures__/training-status.json'
+import maxMetrics from './__fixtures__/max-metrics.json'
+import userSummary from './__fixtures__/user-summary.json'
+import activities from './__fixtures__/activities.json'
+import { SupabaseTokenStore } from './token-store'
+import { syncGarmin } from './sync'
+
+process.env.TOKEN_ENCRYPTION_KEY = Buffer.alloc(32, 9).toString('base64')
+
+const stackIsUp = await checkStackIsUp()
+const realFetch = globalThis.fetch
+
+type Route = (url: URL, init?: RequestInit) => Response | null
+
+/** Serve Garmin from `route`; everything else goes to the network as before. */
+function stubGarmin(route: Route) {
+    vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url)
+        if (url.hostname.endsWith('garmin.com')) {
+            const response = route(url, init)
+            return Promise.resolve(response ?? new Response('{"error":"unrouted"}', { status: 500 }))
+        }
+        return realFetch(input, init)
+    })
+}
+
+const json = (body: unknown, status = 200) =>
+    new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
+
+/** The happy path: every endpoint answers with its fixture. */
+const happy: Route = (url) => {
+    const p = url.pathname
+    if (p.endsWith('/socialProfile')) return json({ displayName: 'display-1' })
+    if (p.includes('/dailySleepData/')) return json(sleep)
+    if (p.includes('/hrv-service/hrv/')) return json(hrv)
+    if (p.includes('/trainingreadiness/')) return json(readiness)
+    if (p.includes('/trainingstatus/')) return json(trainingStatus)
+    if (p.includes('/maxmet/')) return json(maxMetrics)
+    if (p.includes('/usersummary/daily/')) return json(userSummary)
+    if (p.includes('/activities/search/')) return json(activities)
+    return null
+}
+
+describe.skipIf(!stackIsUp)('syncGarmin', () => {
+    const admin = makeAdminClient()
+    const stamp = Date.now()
+    const email = `garmin-sync-${stamp}@example.test`
+    let userId = ''
+    let user: SupabaseClient
+    const tokens = { di_token: 'access', di_refresh_token: 'refresh', di_client_id: 'client' }
+
+    beforeAll(async () => {
+        const created = await admin.auth.admin.createUser({ email, password: PASSWORD, email_confirm: true })
+        expect(created.error).toBeNull()
+        userId = created.data.user!.id
+        user = await signIn(email)
+    })
+
+    afterEach(() => vi.unstubAllGlobals())
+
+    afterAll(async () => {
+        if (userId) await admin.auth.admin.deleteUser(userId)
+    })
+
+    it('is disconnected (no_tokens) before any login', async () => {
+        stubGarmin(happy)
+        expect(await syncGarmin(user, userId, { today: '2026-09-29' })).toEqual({ status: 'disconnected', reason: 'no_tokens' })
+    })
+
+    it('syncs two days of metrics and the activity list, and stamps the credential', async () => {
+        await new SupabaseTokenStore(user, userId).connect(tokens)
+        stubGarmin(happy)
+
+        const result = await syncGarmin(user, userId, { today: '2026-09-29' })
+        expect(result).toMatchObject({ status: 'synced', daysUpserted: 2, activitiesUpserted: 2, warnings: [] })
+
+        const metrics = await admin.from('garmin_daily_metrics').select('date, sleep_score, steps')
+            .eq('user_id', userId).order('date')
+        expect(metrics.data).toEqual([
+            { date: '2026-09-28', sleep_score: 82, steps: 8421 },
+            { date: '2026-09-29', sleep_score: 82, steps: 8421 },
+        ])
+
+        const acts = await admin.from('garmin_activities').select('garmin_activity_id, sport').eq('user_id', userId)
+        expect(acts.data).toHaveLength(2)
+
+        const cred = await admin.from('garmin_credentials').select('last_synced_at, last_error').eq('user_id', userId).single()
+        expect(cred.data!.last_synced_at).not.toBeNull()
+        expect(cred.data!.last_error).toBeNull()
+    })
+
+    it('is idempotent: a second run upserts, it does not duplicate', async () => {
+        stubGarmin(happy)
+        await syncGarmin(user, userId, { today: '2026-09-29' })
+        const metrics = await admin.from('garmin_daily_metrics').select('id').eq('user_id', userId)
+        expect(metrics.data).toHaveLength(2)
+        const acts = await admin.from('garmin_activities').select('id').eq('user_id', userId)
+        expect(acts.data).toHaveLength(2)
+    })
+
+    it('keeps going when one endpoint fails: nulls for that field, a warning, last_error set', async () => {
+        stubGarmin((url, init) => (url.pathname.includes('/hrv-service/') ? json({ message: 'boom' }, 500) : happy(url, init)))
+        const result = await syncGarmin(user, userId, { today: '2026-09-29' })
+        expect(result.status).toBe('synced')
+        if (result.status !== 'synced') return
+        expect(result.warnings).toEqual(['hrv 2026-09-28: 500', 'hrv 2026-09-29: 500'])
+
+        const row = await admin.from('garmin_daily_metrics').select('hrv_last_night, sleep_score')
+            .eq('user_id', userId).eq('date', '2026-09-29').single()
+        expect(row.data).toEqual({ hrv_last_night: null, sleep_score: 82 })
+
+        const cred = await admin.from('garmin_credentials').select('last_error').eq('user_id', userId).single()
+        expect(cred.data!.last_error).toBe('hrv 2026-09-28: 500; hrv 2026-09-29: 500')
+    })
+
+    it('persists a refreshed token when Garmin rotates it', async () => {
+        let profileCalls = 0
+        stubGarmin((url, init) => {
+            if (url.hostname === 'diauth.garmin.com') return json({ access_token: 'access-2', refresh_token: 'refresh-2' })
+            if (url.pathname.endsWith('/socialProfile') && profileCalls++ === 0) return json({ message: 'expired' }, 401)
+            return happy(url, init)
+        })
+        const result = await syncGarmin(user, userId, { today: '2026-09-29' })
+        expect(result.status).toBe('synced')
+        expect(JSON.parse((await new SupabaseTokenStore(user, userId).load())!)).toEqual({
+            di_token: 'access-2', di_refresh_token: 'refresh-2', di_client_id: 'client',
+        })
+    })
+
+    it('treats a 500 on the profile call as transient, not as a dead credential', async () => {
+        stubGarmin((url) => (url.pathname.endsWith('/socialProfile') ? json({ message: 'boom' }, 500) : null))
+        expect(await syncGarmin(user, userId, { today: '2026-09-29' })).toEqual({ status: 'error', message: 'socialProfile: 500' })
+        const cred = await admin.from('garmin_credentials').select('status').eq('user_id', userId).single()
+        expect(cred.data!.status).toBe('connected')
+    })
+
+    it('marks the credential invalid when the refresh itself is refused', async () => {
+        stubGarmin((url) => {
+            if (url.hostname === 'diauth.garmin.com') return json({ error: 'invalid_grant' }, 400)
+            if (url.pathname.endsWith('/socialProfile')) return json({ message: 'expired' }, 401)
+            return null
+        })
+        expect(await syncGarmin(user, userId, { today: '2026-09-29' })).toEqual({ status: 'disconnected', reason: 'rejected' })
+        const cred = await admin.from('garmin_credentials').select('status, tokens_encrypted').eq('user_id', userId).single()
+        expect(cred.data).toEqual({ status: 'invalid', tokens_encrypted: null })
+    })
+})
