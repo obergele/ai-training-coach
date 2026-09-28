@@ -2,8 +2,13 @@ name: Morning planner
 
 # The Morning Coach's clock (spec §3.1). Every 30 minutes from 05:00 to 10:30
 # UTC, which covers 08:00–12:30 Europe/Helsinki in both daylight-saving
-# states; the route's local-time gate (Wave 2) discards the slots outside.
-# This job holds no logic: it signs in as the owner and calls one route.
+# states. Until Wave 2 adds the route's local-time gate, every slot in this
+# window syncs Garmin; the gate will then discard the slots outside the
+# owner's actual morning. This job holds no logic: it signs in as the owner
+# and calls one route.
+#
+# Scheduled workflows fire only from the default branch, so this clock
+# starts after this branch is merged.
 #
 # Secrets: PLANNER_EMAIL, PLANNER_PASSWORD (the owner's app login).
 # Variables: SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, APP_URL (none is secret;
