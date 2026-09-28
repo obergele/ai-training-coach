@@ -17,7 +17,7 @@ vi.mock('@/utils/garmin/token-store', () => ({
 
 import { POST } from './route'
 
-const goodBody = { di_token: 'a', di_refresh_token: 'r', di_client_id: 'c' }
+const goodBody = { di_token: 'tok-secret-7f3a', di_refresh_token: 'refresh-secret-9c1d', di_client_id: 'client-secret-42' }
 
 function post(body: unknown) {
     return POST(new Request('http://x/api/garmin/tokens', {
@@ -52,9 +52,9 @@ describe('POST /api/garmin/tokens', () => {
     })
 
     it('answers 400 for a body missing a DI field, without echoing it', async () => {
-        const res = await post({ di_token: 'a' })
+        const res = await post({ di_token: 'tok-secret-7f3a' })
         expect(res.status).toBe(400)
-        expect(JSON.stringify(await res.json())).not.toContain('"a"')
+        expect(JSON.stringify(await res.json())).not.toContain('tok-secret-7f3a')
     })
 
     it('stores the tokens and answers 200', async () => {
@@ -68,6 +68,8 @@ describe('POST /api/garmin/tokens', () => {
         connect.mockRejectedValue(new Error('garmin_credentials connect failed: 42501'))
         const res = await post(goodBody)
         expect(res.status).toBe(500)
-        expect(JSON.stringify(await res.json())).not.toContain('a')
+        const text = JSON.stringify(await res.json())
+        expect(text).not.toContain('tok-secret-7f3a')
+        expect(text).not.toContain('refresh-secret-9c1d')
     })
 })

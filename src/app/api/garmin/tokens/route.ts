@@ -44,7 +44,7 @@ export async function POST(request: Request) {
         await new SupabaseTokenStore(supabase, user.id).connect(parsed.data)
     } catch (err) {
         console.error('Failed to store Garmin tokens:', err instanceof Error ? err.message : 'unknown error')
-        return NextResponse.json({ error: 'Could not store the connection' }, { status: 500 })
+        return NextResponse.json({ error: 'Could not store the Garmin connection' }, { status: 500 })
     }
 
     return NextResponse.json({ ok: true })
