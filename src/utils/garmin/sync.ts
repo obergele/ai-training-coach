@@ -3,7 +3,7 @@ import { addDays, format, parseISO } from 'date-fns'
 import { GarminAuthenticationError, GarminClient } from 'garmin-auth/client'
 import { DAILY_ENDPOINTS } from 'garmin-auth/endpoints'
 import { activitiesRangePath, fetchDisplayName, garminGet } from './client'
-import { mapActivities, mapDailyMetrics, type DailyPayloads } from './mapping'
+import { mapActivities, mapDailyMetrics, withoutFailedEndpoints, type DailyPayloads } from './mapping'
 import { SupabaseTokenStore } from './token-store'
 
 /**
@@ -44,16 +44,21 @@ function statusOf(err: unknown): string {
 
 /**
  * GarminClient throws the same error class for a dead credential and for a
- * bad minute at Garmin. Only the first may invalidate the stored tokens: a
- * 401/403 that survived the client's one refresh attempt, or a refresh that
- * was refused outright. A 500 on the profile call is a transient error.
+ * bad minute at Garmin. A rejection is exactly: a `connectapi … → 401` (by
+ * construction it already survived the client's one refresh attempt, so
+ * nothing further can fix it), a refresh Garmin refused outright (`DI
+ * refresh failed: 400`, `401` or `403`), or no refresh token to try at all
+ * (`No DI refresh token …`). Everything else — a transient 5xx/429 from
+ * `diauth.garmin.com` mid-refresh, or a plain 403 on `socialProfile` (the
+ * client never refreshes on 403, so it proves nothing about the credential)
+ * — is a transient error, not proof the credential is dead.
  */
 function isRejection(err: unknown): boolean {
     if (!(err instanceof GarminAuthenticationError)) return false
-    const status = statusOf(err)
-    return status === '401' || status === '403'
-        || err.message.startsWith('DI refresh')
-        || err.message.startsWith('No DI refresh')
+    const message = err.message
+    return /^connectapi .* → 401$/.test(message)
+        || /^DI refresh failed: (400|401|403)$/.test(message)
+        || message.startsWith('No DI refresh token')
 }
 
 /**
@@ -68,17 +73,19 @@ async function fetchDay(
     client: GarminClient,
     display: string,
     cdate: string,
-): Promise<{ payloads: DailyPayloads; warnings: string[] }> {
+): Promise<{ payloads: DailyPayloads; warnings: string[]; failed: Set<DailyEndpointName> }> {
     const payloads: DailyPayloads = {}
     const warnings: string[] = []
+    const failed = new Set<DailyEndpointName>()
     for (const name of Object.keys(DAILY) as DailyEndpointName[]) {
         try {
             payloads[name] = await garminGet<unknown>(client, DAILY[name].spec, { display, cdate })
         } catch (err) {
             warnings.push(`${DAILY[name].label} ${cdate}: ${statusOf(err)}`)
+            failed.add(name)
         }
     }
-    return { payloads, warnings }
+    return { payloads, warnings, failed }
 }
 
 export async function syncGarmin(
@@ -115,10 +122,20 @@ export async function syncGarmin(
         display = await fetchDisplayName(client)
     } catch (err) {
         if (isRejection(err)) {
-            await store.delete()
+            try {
+                await store.delete()
+            } catch (deleteErr) {
+                return { status: 'error', message: deleteErr instanceof Error ? deleteErr.message : 'garmin_credentials invalidate failed' }
+            }
             return { status: 'disconnected', reason: 'rejected' }
         }
-        return { status: 'error', message: `socialProfile: ${statusOf(err)}` }
+        // A refresh can still have succeeded before this failure and rotated
+        // the refresh token; that must reach the database even though the
+        // sync itself is about to report an error.
+        await persistTokens()
+        const message = err instanceof Error ? err.message : ''
+        const label = message.startsWith('DI refresh failed') ? 'refresh' : 'socialProfile'
+        return { status: 'error', message: `${label}: ${statusOf(err)}` }
     }
 
     const today = parseISO(opts.today)
@@ -130,9 +147,13 @@ export async function syncGarmin(
         const day = await fetchDay(client, display, cdate)
         warnings.push(...day.warnings)
         const row = mapDailyMetrics(userId, cdate, day.payloads, fetchedAt)
+        // Omit the failed endpoints' own columns so the merge-duplicates
+        // upsert leaves whatever an earlier, successful slot stored for this
+        // date alone, instead of nulling it out (mapping.ts).
+        const payload = withoutFailedEndpoints(row, day.failed)
         const { error } = await supabase
             .from('garmin_daily_metrics')
-            .upsert(row, { onConflict: 'user_id,date' })
+            .upsert(payload, { onConflict: 'user_id,date' })
         if (error) {
             await persistTokens()
             return { status: 'error', message: `garmin_daily_metrics upsert: ${error.code}` }

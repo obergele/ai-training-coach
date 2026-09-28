@@ -6,7 +6,7 @@ import trainingStatus from './__fixtures__/training-status.json'
 import maxMetrics from './__fixtures__/max-metrics.json'
 import userSummary from './__fixtures__/user-summary.json'
 import activities from './__fixtures__/activities.json'
-import { mapActivities, mapDailyMetrics } from './mapping'
+import { mapActivities, mapDailyMetrics, withoutFailedEndpoints, type DailyPayloads } from './mapping'
 
 const FETCHED = '2026-09-29T06:00:00.000Z'
 
@@ -83,6 +83,38 @@ describe('mapDailyMetrics', () => {
         const partial = mapDailyMetrics('user-1', '2026-09-29', { sleep: { message: 'no data' } }, FETCHED)
         expect(partial.sleep_score).toBeNull()
         expect(partial.sleep_end).toBeNull()
+    })
+})
+
+describe('withoutFailedEndpoints', () => {
+    const row = mapDailyMetrics('user-1', '2026-09-29', {
+        sleep, hrv, readiness, trainingStatus, maxMetrics, userSummary,
+    }, FETCHED)
+
+    it('keeps every non-hrv column and drops raw when only hrv failed', () => {
+        const patch = withoutFailedEndpoints(row, new Set<keyof DailyPayloads>(['hrv']))
+        expect(patch).not.toHaveProperty('hrv_last_night')
+        expect(patch).not.toHaveProperty('hrv_weekly_avg')
+        expect(patch).not.toHaveProperty('hrv_status')
+        expect(patch).not.toHaveProperty('raw')
+        expect(patch).toMatchObject({
+            user_id: row.user_id,
+            date: row.date,
+            fetched_at: row.fetched_at,
+            sleep_score: row.sleep_score,
+            sleep_minutes: row.sleep_minutes,
+            training_status: row.training_status,
+            acute_load: row.acute_load,
+            load_ratio: row.load_ratio,
+            training_readiness: row.training_readiness,
+            vo2max: row.vo2max,
+            resting_hr: row.resting_hr,
+            steps: row.steps,
+        })
+    })
+
+    it('is unchanged when nothing failed', () => {
+        expect(withoutFailedEndpoints(row, new Set())).toEqual(row)
     })
 })
 

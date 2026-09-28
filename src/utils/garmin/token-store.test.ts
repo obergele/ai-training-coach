@@ -64,6 +64,22 @@ describe.skipIf(!stackIsUp)('SupabaseTokenStore', () => {
         expect(row.data!.last_error).toBe('sleep_data: 500')
     })
 
+    it('load() throws on a decrypt failure instead of looking like "never connected", and the row is not wiped', async () => {
+        const store = new SupabaseTokenStore(user, userId)
+        const before = await store.load()
+        expect(before).not.toBeNull()
+
+        const originalKey = process.env.TOKEN_ENCRYPTION_KEY
+        process.env.TOKEN_ENCRYPTION_KEY = Buffer.alloc(32, 3).toString('base64')
+        try {
+            await expect(store.load()).rejects.toThrow('garmin_credentials decrypt failed')
+        } finally {
+            process.env.TOKEN_ENCRYPTION_KEY = originalKey
+        }
+
+        expect(await store.load()).toEqual(before)
+    })
+
     it('delete() marks the row invalid, clears the tokens, and load() is null again', async () => {
         const store = new SupabaseTokenStore(user, userId)
         await store.delete()

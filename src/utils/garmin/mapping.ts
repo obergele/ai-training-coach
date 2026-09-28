@@ -30,6 +30,11 @@ function num(value: unknown): number | null {
     return typeof value === 'number' && Number.isFinite(value) ? value : null
 }
 
+/** Same as `num`, rounded — for the columns typed INTEGER in Postgres. */
+function int(value: unknown): number | null {
+    return typeof value === 'number' && Number.isFinite(value) ? Math.round(value) : null
+}
+
 function str(value: unknown): string | null {
     return typeof value === 'string' && value.length > 0 ? value : null
 }
@@ -57,7 +62,7 @@ function readinessScore(readiness: unknown): number | null {
     if (!Array.isArray(readiness) || readiness.length === 0) return null
     const valid = readiness.filter(entry => get(entry, ['validSleep']) === true)
     const chosen = valid.length > 0 ? valid[valid.length - 1] : readiness[0]
-    return num(get(chosen, ['score']))
+    return int(get(chosen, ['score']))
 }
 
 /** acwrPercent arrives as a percentage (95); the column stores a ratio (0.95). */
@@ -88,19 +93,19 @@ export function mapDailyMetrics(
     return {
         user_id: userId,
         date,
-        resting_hr: num(get(payloads.userSummary, ['restingHeartRate'])),
-        hrv_last_night: num(get(hrvSummary, ['lastNightAvg'])),
-        hrv_weekly_avg: num(get(hrvSummary, ['weeklyAvg'])),
+        resting_hr: int(get(payloads.userSummary, ['restingHeartRate'])),
+        hrv_last_night: int(get(hrvSummary, ['lastNightAvg'])),
+        hrv_weekly_avg: int(get(hrvSummary, ['weeklyAvg'])),
         hrv_status: str(get(hrvSummary, ['status'])),
-        sleep_score: num(get(dto, ['sleepScores', 'overall', 'value'])),
+        sleep_score: int(get(dto, ['sleepScores', 'overall', 'value'])),
         sleep_minutes: sleepSeconds === null ? null : Math.round(sleepSeconds / 60),
         sleep_start: msToIso(get(dto, ['sleepStartTimestampGMT'])),
         sleep_end: msToIso(get(dto, ['sleepEndTimestampGMT'])),
-        body_battery_wake: num(get(payloads.userSummary, ['bodyBatteryAtWakeTime'])),
-        body_battery_low: num(get(payloads.userSummary, ['bodyBatteryLowestValue'])),
-        body_battery_high: num(get(payloads.userSummary, ['bodyBatteryHighestValue'])),
-        stress_avg: num(get(payloads.userSummary, ['averageStressLevel'])),
-        steps: num(get(payloads.userSummary, ['totalSteps'])),
+        body_battery_wake: int(get(payloads.userSummary, ['bodyBatteryAtWakeTime'])),
+        body_battery_low: int(get(payloads.userSummary, ['bodyBatteryLowestValue'])),
+        body_battery_high: int(get(payloads.userSummary, ['bodyBatteryHighestValue'])),
+        stress_avg: int(get(payloads.userSummary, ['averageStressLevel'])),
+        steps: int(get(payloads.userSummary, ['totalSteps'])),
         // max-metrics when Garmin fills it; this watch never does (spike note §3),
         // so the aggregated training status carries the current VO2max instead.
         vo2max: round(
@@ -109,7 +114,7 @@ export function mapDailyMetrics(
             1,
         ),
         training_status: str(get(device, ['trainingStatusFeedbackPhrase'])),
-        acute_load: num(get(device, ['acuteTrainingLoadDTO', 'dailyTrainingLoadAcute'])),
+        acute_load: int(get(device, ['acuteTrainingLoadDTO', 'dailyTrainingLoadAcute'])),
         load_ratio: loadRatio(device),
         training_readiness: readinessScore(payloads.readiness),
         raw,
@@ -144,8 +149,8 @@ export function mapActivities(userId: string, list: unknown, fetchedAt: string):
             name: str(get(item, ['activityName'])),
             duration_minutes: seconds === null ? null : Math.round(seconds / 60),
             distance_km: meters === null ? null : round(meters / 1000, 2),
-            avg_hr: num(get(item, ['averageHR'])),
-            max_hr: num(get(item, ['maxHR'])),
+            avg_hr: int(get(item, ['averageHR'])),
+            max_hr: int(get(item, ['maxHR'])),
             aerobic_te: round(num(get(item, ['aerobicTrainingEffect'])), 1),
             anaerobic_te: round(num(get(item, ['anaerobicTrainingEffect'])), 1),
             training_load: load === null ? null : Math.round(load),
@@ -154,4 +159,47 @@ export function mapActivities(userId: string, list: unknown, fetchedAt: string):
         })
     }
     return rows
+}
+
+/** Which `garmin_daily_metrics` columns only a given endpoint's payload feeds. */
+const COLUMNS_BY_ENDPOINT: Record<keyof DailyPayloads, (keyof DailyMetricsRow)[]> = {
+    sleep: ['sleep_score', 'sleep_minutes', 'sleep_start', 'sleep_end'],
+    hrv: ['hrv_last_night', 'hrv_weekly_avg', 'hrv_status'],
+    readiness: ['training_readiness'],
+    trainingStatus: ['training_status', 'acute_load', 'load_ratio'],
+    maxMetrics: [],
+    userSummary: ['resting_hr', 'body_battery_wake', 'body_battery_low', 'body_battery_high', 'stress_avg', 'steps'],
+}
+
+/**
+ * A daily row is upserted with `onConflict: 'user_id,date'`, which is a
+ * PostgREST merge-duplicates upsert: whatever columns the payload carries
+ * replace the stored values, and whatever it omits are left alone. Sending
+ * every column with `null` for a failed endpoint therefore erases data an
+ * earlier, successful slot already stored for that same date. Dropping the
+ * failed endpoints' own columns instead means a transient failure loses
+ * nothing but what it failed to fetch — a brand-new row still gets nulls
+ * from the table's own column defaults.
+ *
+ * `vo2max` reads both `maxMetrics` and `trainingStatus` (mapDailyMetrics'
+ * fallback), so either failing taints it. `raw` mixes every endpoint's
+ * payload, so any failure at all taints it.
+ */
+export function withoutFailedEndpoints(
+    row: DailyMetricsRow,
+    failed: ReadonlySet<keyof DailyPayloads>,
+): Partial<DailyMetricsRow> {
+    const dropped = new Set<keyof DailyMetricsRow>()
+    for (const endpoint of failed) {
+        for (const column of COLUMNS_BY_ENDPOINT[endpoint]) dropped.add(column)
+    }
+    if (failed.has('maxMetrics') || failed.has('trainingStatus')) dropped.add('vo2max')
+    if (failed.size > 0) dropped.add('raw')
+
+    const result: Record<string, unknown> = {}
+    for (const [key, value] of Object.entries(row)) {
+        if (dropped.has(key as keyof DailyMetricsRow)) continue
+        result[key] = value
+    }
+    return result as Partial<DailyMetricsRow>
 }

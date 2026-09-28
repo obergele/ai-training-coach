@@ -104,16 +104,19 @@ describe.skipIf(!stackIsUp)('syncGarmin', () => {
         expect(acts.data).toHaveLength(2)
     })
 
-    it('keeps going when one endpoint fails: nulls for that field, a warning, last_error set', async () => {
+    it('keeps going when one endpoint fails: earlier data for that field survives, a warning, last_error set', async () => {
         stubGarmin((url, init) => (url.pathname.includes('/hrv-service/') ? json({ message: 'boom' }, 500) : happy(url, init)))
         const result = await syncGarmin(user, userId, { today: '2026-09-29' })
         expect(result.status).toBe('synced')
         if (result.status !== 'synced') return
         expect(result.warnings).toEqual(['hrv 2026-09-28: 500', 'hrv 2026-09-29: 500'])
 
+        // A previous (happy) slot already stored hrv_last_night: 55 for this
+        // date. The failed hrv column must be omitted from this upsert, not
+        // sent as null, or this transient failure erases that earlier value.
         const row = await admin.from('garmin_daily_metrics').select('hrv_last_night, sleep_score')
             .eq('user_id', userId).eq('date', '2026-09-29').single()
-        expect(row.data).toEqual({ hrv_last_night: null, sleep_score: 82 })
+        expect(row.data).toEqual({ hrv_last_night: 55, sleep_score: 82 })
 
         const cred = await admin.from('garmin_credentials').select('last_error').eq('user_id', userId).single()
         expect(cred.data!.last_error).toBe('hrv 2026-09-28: 500; hrv 2026-09-29: 500')
@@ -170,6 +173,26 @@ describe.skipIf(!stackIsUp)('syncGarmin', () => {
     it('treats a 500 on the profile call as transient, not as a dead credential', async () => {
         stubGarmin((url) => (url.pathname.endsWith('/socialProfile') ? json({ message: 'boom' }, 500) : null))
         expect(await syncGarmin(user, userId, { today: '2026-09-29' })).toEqual({ status: 'error', message: 'socialProfile: 500' })
+        const cred = await admin.from('garmin_credentials').select('status').eq('user_id', userId).single()
+        expect(cred.data!.status).toBe('connected')
+    })
+
+    it('treats a transient refresh failure (503) as an error, not a dead credential', async () => {
+        let profileCalls = 0
+        stubGarmin((url) => {
+            if (url.hostname === 'diauth.garmin.com') return json({ error: 'server_error' }, 503)
+            if (url.pathname.endsWith('/socialProfile') && profileCalls++ === 0) return json({ message: 'expired' }, 401)
+            return null
+        })
+        expect(await syncGarmin(user, userId, { today: '2026-09-29' })).toEqual({ status: 'error', message: 'refresh: 503' })
+        const cred = await admin.from('garmin_credentials').select('status, tokens_encrypted').eq('user_id', userId).single()
+        expect(cred.data!.status).toBe('connected')
+        expect(cred.data!.tokens_encrypted).not.toBeNull()
+    })
+
+    it('treats a 403 on the profile call as an error, not a dead credential (the client never refreshes on 403)', async () => {
+        stubGarmin((url) => (url.pathname.endsWith('/socialProfile') ? json({ message: 'forbidden' }, 403) : null))
+        expect(await syncGarmin(user, userId, { today: '2026-09-29' })).toEqual({ status: 'error', message: 'socialProfile: 403' })
         const cred = await admin.from('garmin_credentials').select('status').eq('user_id', userId).single()
         expect(cred.data!.status).toBe('connected')
     })

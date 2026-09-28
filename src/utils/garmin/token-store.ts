@@ -38,9 +38,13 @@ export class SupabaseTokenStore implements TokenStore {
         try {
             json = decryptToken(data.tokens_encrypted)
         } catch {
-            // Wrong or rotated key. No usable tokens; the caller treats it as
-            // disconnected and the owner re-runs the login script.
-            return null
+            // Wrong or rotated TOKEN_ENCRYPTION_KEY. This is not "never
+            // connected" — the row and its tokens are still there, just
+            // unreadable with the key this process has — so it must not
+            // return null and look like a normal disconnect. Throw and let
+            // the caller (syncGarmin -> the route) surface it as an error
+            // instead of silently doing nothing every morning.
+            throw new Error('garmin_credentials decrypt failed')
         }
 
         try {
