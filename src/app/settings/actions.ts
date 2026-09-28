@@ -4,6 +4,8 @@ import { revalidatePath } from 'next/cache'
 import { createClient } from '@/utils/supabase/server'
 import { displayNameSchema } from '@/utils/profile/profile'
 import type { UpdateDisplayNameState } from './display-name-form'
+import { trainingProfileSchema } from '@/utils/planner/profile'
+import type { TrainingProfileState } from './training-profile-form'
 
 export async function updateDisplayName(
     prevState: UpdateDisplayNameState,
@@ -36,6 +38,58 @@ export async function updateDisplayName(
     if (!data) {
         console.error('Failed to update display name: no matching profile row')
         return { error: 'Could not save your display name. Please try again.' }
+    }
+
+    revalidatePath('/settings')
+    return { success: true }
+}
+
+function jsonField(formData: FormData, name: string): unknown {
+    try {
+        return JSON.parse(String(formData.get(name) ?? '[]'))
+    } catch {
+        return null
+    }
+}
+
+export async function saveTrainingProfile(
+    prevState: TrainingProfileState,
+    formData: FormData,
+): Promise<TrainingProfileState> {
+    const supabase = await createClient()
+    const { data: { user } } = await supabase.auth.getUser()
+    if (!user) return { error: 'You are not signed in.' }
+
+    const parsed = trainingProfileSchema.safeParse({
+        timezone: formData.get('timezone'),
+        coach_notes: formData.get('coach_notes') ?? '',
+        weekly_targets: jsonField(formData, 'weekly_targets'),
+        commitments: jsonField(formData, 'commitments'),
+    })
+    if (!parsed.success) {
+        return { error: parsed.error.issues[0]?.message ?? 'Check the profile fields.' }
+    }
+
+    // Every referenced activity type must be this user's own (the FK only checks existence).
+    const referenced = [...new Set([
+        ...parsed.data.weekly_targets.map(t => t.activity_type_id),
+        ...parsed.data.commitments.map(c => c.activity_type_id),
+    ])]
+    if (referenced.length > 0) {
+        const { data: owned, error } = await supabase
+            .from('activity_types').select('id').eq('user_id', user.id).in('id', referenced)
+        if (error) return { error: 'Could not verify your activity types. Please try again.' }
+        const ownedIds = new Set((owned ?? []).map(t => t.id as string))
+        if (!referenced.every(id => ownedIds.has(id))) return { error: 'Invalid activity selection.' }
+    }
+
+    const { error } = await supabase.from('planner_settings').upsert(
+        { user_id: user.id, ...parsed.data },
+        { onConflict: 'user_id' },
+    )
+    if (error) {
+        console.error('Failed to save training profile:', error.code)
+        return { error: 'Could not save your training profile. Please try again.' }
     }
 
     revalidatePath('/settings')

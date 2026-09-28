@@ -1,10 +1,13 @@
 import { redirect } from 'next/navigation'
 import { createClient } from '@/utils/supabase/server'
 import { getMyProfile } from '@/utils/profile/get-profile'
+import { getMyTier } from '@/utils/profile/get-tier'
+import { parseTrainingProfile } from '@/utils/planner/profile'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { DisplayNameForm } from './display-name-form'
 import { PushToggle } from './push-toggle'
-import { updateDisplayName } from './actions'
+import { TrainingProfileForm } from './training-profile-form'
+import { updateDisplayName, saveTrainingProfile } from './actions'
 
 export const metadata = {
     title: 'Settings | Sports Tracker',
@@ -20,6 +23,18 @@ export default async function SettingsPage() {
     }
 
     const profile = await getMyProfile()
+    const tier = await getMyTier()
+
+    const { data: activityTypes } = tier === 'full'
+        ? await supabase.from('activity_types').select('id, name').eq('user_id', user.id).order('name')
+        : { data: [] }
+
+    const { data: settingsRow } = tier === 'full'
+        ? await supabase.from('planner_settings')
+            .select('timezone, coach_notes, weekly_targets, commitments')
+            .eq('user_id', user.id).maybeSingle()
+        : { data: null }
+    const { profile: trainingProfile } = parseTrainingProfile(settingsRow)
 
     return (
         <div className="mx-auto w-full max-w-md px-4 pt-8 pb-24">
@@ -53,6 +68,22 @@ export default async function SettingsPage() {
                     <PushToggle vapidPublicKey={process.env.VAPID_PUBLIC_KEY ?? ''} />
                 </CardContent>
             </Card>
+
+            {tier === 'full' && (
+                <Card className="mt-6">
+                    <CardHeader>
+                        <CardTitle>Training profile</CardTitle>
+                        <CardDescription>What the Morning Coach plans toward.</CardDescription>
+                    </CardHeader>
+                    <CardContent>
+                        <TrainingProfileForm
+                            activityTypes={activityTypes ?? []}
+                            initial={trainingProfile}
+                            onSubmitAction={saveTrainingProfile}
+                        />
+                    </CardContent>
+                </Card>
+            )}
         </div>
     )
 }
