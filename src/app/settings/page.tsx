@@ -7,7 +7,8 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { DisplayNameForm } from './display-name-form'
 import { PushToggle } from './push-toggle'
 import { TrainingProfileForm } from './training-profile-form'
-import { updateDisplayName, saveTrainingProfile } from './actions'
+import { GarminCard, type GarminConnection } from './garmin-card'
+import { updateDisplayName, saveTrainingProfile, disconnectGarmin } from './actions'
 
 export const metadata = {
     title: 'Settings | Sports Tracker',
@@ -35,6 +36,20 @@ export default async function SettingsPage() {
             .eq('user_id', user.id).maybeSingle()
         : { data: null }
     const { profile: trainingProfile } = parseTrainingProfile(settingsRow)
+
+    const { data: garminRow } = tier === 'full'
+        ? await supabase.from('garmin_credentials')
+            .select('status, connected_at, last_synced_at, last_error')
+            .eq('user_id', user.id).maybeSingle()
+        : { data: null }
+    const garmin: GarminConnection = garminRow
+        ? {
+            status: garminRow.status === 'connected' ? 'connected' : 'invalid',
+            connectedAt: garminRow.connected_at,
+            lastSyncedAt: garminRow.last_synced_at,
+            lastError: garminRow.last_error,
+        }
+        : { status: 'not_connected', connectedAt: null, lastSyncedAt: null, lastError: null }
 
     return (
         <div className="mx-auto w-full max-w-md px-4 pt-8 pb-24">
@@ -81,6 +96,18 @@ export default async function SettingsPage() {
                             initial={trainingProfile}
                             onSubmitAction={saveTrainingProfile}
                         />
+                    </CardContent>
+                </Card>
+            )}
+
+            {tier === 'full' && (
+                <Card className="mt-6">
+                    <CardHeader>
+                        <CardTitle>Garmin</CardTitle>
+                        <CardDescription>Where the Morning Coach reads your readiness.</CardDescription>
+                    </CardHeader>
+                    <CardContent>
+                        <GarminCard connection={garmin} onDisconnectAction={disconnectGarmin} />
                     </CardContent>
                 </Card>
             )}

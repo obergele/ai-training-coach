@@ -6,6 +6,7 @@ import { displayNameSchema } from '@/utils/profile/profile'
 import type { UpdateDisplayNameState } from './display-name-form'
 import { trainingProfileSchema } from '@/utils/planner/profile'
 import type { TrainingProfileState } from './training-profile-form'
+import { SupabaseTokenStore } from '@/utils/garmin/token-store'
 
 export async function updateDisplayName(
     prevState: UpdateDisplayNameState,
@@ -90,6 +91,22 @@ export async function saveTrainingProfile(
     if (error) {
         console.error('Failed to save training profile:', error.code)
         return { error: 'Could not save your training profile. Please try again.' }
+    }
+
+    revalidatePath('/settings')
+    return { success: true }
+}
+
+export async function disconnectGarmin(): Promise<{ success: true } | { error: string }> {
+    const supabase = await createClient()
+    const { data: { user } } = await supabase.auth.getUser()
+    if (!user) return { error: 'You are not signed in.' }
+
+    try {
+        await new SupabaseTokenStore(supabase, user.id).delete()
+    } catch (err) {
+        console.error('Failed to disconnect Garmin:', err instanceof Error ? err.message : 'unknown error')
+        return { error: 'Could not disconnect Garmin. Please try again.' }
     }
 
     revalidatePath('/settings')
