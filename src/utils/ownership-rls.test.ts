@@ -39,11 +39,11 @@ const stackIsUp = await checkStackIsUp()
 // `describe.skipIf(!stackIsUp)` lets this suite skip green when Docker is
 // down — fine on a laptop, not fine in CI. This is the broadest ownership
 // suite in the app: it is the only proof that a user cannot reach another
-// user's rows on any of the eleven owned tables. Letting it vanish silently
+// user's rows on any of the fifteen owned tables. Letting it vanish silently
 // would hide the security boundary going untested behind a passing build.
 guardCIStackDown(
     stackIsUp,
-    'ownership-rls.test.ts is the app-wide privacy boundary across all eleven user-owned ' +
+    'ownership-rls.test.ts is the app-wide privacy boundary across all fifteen user-owned ' +
         'tables and must not be allowed to skip silently — fix the stack instead of ignoring this.',
 )
 
@@ -54,15 +54,18 @@ guardCIStackDown(
 const PG_PERMISSION_DENIED = '42501'
 const PG_RAISE_EXCEPTION = 'P0001'
 
-// The eleven user-owned tables. push_subscriptions arrived with feature 12
-// (Wave 6). Its endpoint is UNIQUE across ALL users, not per user, which is
-// why every fixture below gives it a distinct one — two rows sharing an
-// endpoint would fail on the constraint rather than on a policy, and the
+// The fifteen user-owned tables. push_subscriptions arrived with feature 12
+// (Wave 6), and the four garmin/planner tables arrived with Planner 2.0
+// Wave 1 (docs/superpowers/specs/2026-09-28-planner-2-morning-coach-design.md
+// §5). push_subscriptions's endpoint is UNIQUE across ALL users, not per user,
+// which is why every fixture below gives it a distinct one — two rows sharing
+// an endpoint would fail on the constraint rather than on a policy, and the
 // matrix would then pass for the wrong reason.
 const OWNED_TABLES = [
     'sessions', 'activity_types', 'weekly_goals', 'weight_logs', 'gym_logs',
     'home_logs', 'planned_sessions', 'google_calendar_credentials',
     'planner_settings', 'profiles', 'push_subscriptions',
+    'garmin_credentials', 'garmin_daily_metrics', 'garmin_activities', 'planner_runs',
 ] as const
 type OwnedTable = (typeof OWNED_TABLES)[number]
 
@@ -99,6 +102,10 @@ const TOUCH: Record<OwnedTable, Record<string, unknown>> = {
     // Never the endpoint: it is UNIQUE, so a cross-user UPDATE of it would
     // fail on the constraint instead of on the policy.
     push_subscriptions: { p256dh: 'HACKED' },
+    garmin_credentials: { last_error: 'HACKED' },
+    garmin_daily_metrics: { steps: 999999 },
+    garmin_activities: { name: 'HACKED' },
+    planner_runs: { error: 'HACKED' },
 }
 
 describe.skipIf(!stackIsUp)('ownership boundary across every user-owned table', () => {
@@ -254,6 +261,28 @@ describe.skipIf(!stackIsUp)('ownership boundary across every user-owned table', 
             p256dh: `p256dh-a-${stamp}`,
             auth: `auth-a-${stamp}`,
         })
+        await insertOwnedRow('garmin_credentials', {
+            user_id: userAId,
+            tokens_encrypted: `enc-a-${stamp}`,
+            status: 'connected',
+        })
+        await insertOwnedRow('garmin_daily_metrics', {
+            user_id: userAId,
+            date: '2026-01-10',
+            steps: 1000,
+        })
+        await insertOwnedRow('garmin_activities', {
+            user_id: userAId,
+            garmin_activity_id: stamp,
+            started_at: '2026-01-10T07:00:00Z',
+            name: `Ownership Run ${stamp}`,
+        })
+        await insertOwnedRow('planner_runs', {
+            user_id: userAId,
+            run_date: '2026-01-10',
+            trigger: 'schedule',
+            status: 'done',
+        })
 
         // profiles: no manual insert. public.handle_new_user() already
         // created the row when the auth user above was created.
@@ -314,6 +343,13 @@ describe.skipIf(!stackIsUp)('ownership boundary across every user-owned table', 
             p256dh: `p256dh-b-${stamp}`,
             auth: `auth-b-${stamp}`,
         }
+        // garmin_credentials is a UNIQUE(user_id) singleton like the two above.
+        bWrite.garmin_credentials = { user_id: userBId, tokens_encrypted: `enc-b-${stamp}`, status: 'connected' }
+        bWrite.garmin_daily_metrics = { user_id: userBId, date: '2026-02-02', steps: 2000 }
+        bWrite.garmin_activities = {
+            user_id: userBId, garmin_activity_id: stamp + 1, started_at: '2026-02-02T07:00:00Z',
+        }
+        bWrite.planner_runs = { user_id: userBId, run_date: '2026-02-02', trigger: 'manual', status: 'done' }
 
         // Rows anon attempts. Fresh ids and fresh unique keys throughout: the
         // point of these payloads is that nothing but the missing privilege
@@ -340,6 +376,12 @@ describe.skipIf(!stackIsUp)('ownership boundary across every user-owned table', 
             p256dh: `p256dh-anon-${stamp}`,
             auth: `auth-anon-${stamp}`,
         }
+        anonWrite.garmin_credentials = { user_id: userBId, tokens_encrypted: `enc-anon-${stamp}`, status: 'connected' }
+        anonWrite.garmin_daily_metrics = { user_id: userAId, date: '2026-03-03', steps: 3000 }
+        anonWrite.garmin_activities = {
+            user_id: userAId, garmin_activity_id: stamp + 2, started_at: '2026-03-03T07:00:00Z',
+        }
+        anonWrite.planner_runs = { user_id: userAId, run_date: '2026-03-03', trigger: 'schedule', status: 'done' }
         // profiles is the one payload that could not succeed even with the
         // privilege: `id` must reference an auth.users row, and every such
         // row already has a profile (handle_new_user creates it), so any id
