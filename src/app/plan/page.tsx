@@ -37,6 +37,7 @@ export default async function PlanPage() {
         .from('planned_sessions')
         .select('activity_type_id, planned_date, planned_time')
         .eq('user_id', userId)
+        .eq('status', 'planned')
         .gte('planned_date', todayStr)
         .order('planned_date')
 

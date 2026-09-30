@@ -1,0 +1,92 @@
+import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest'
+import type { SupabaseClient } from '@supabase/supabase-js'
+import { PASSWORD, addActivityType, checkStackIsUp, makeAdminClient, signIn } from '@/test/competition-fixtures'
+import { persistPlanRows } from '@/app/plan/persist-plan'
+import { retirePlanRows } from './plan-rows'
+
+const stackIsUp = await checkStackIsUp()
+
+describe.skipIf(!stackIsUp)('plan rows: cancel instead of delete', () => {
+    const admin = makeAdminClient()
+    const email = `plan-rows-${Date.now()}@example.test`
+    let userId = ''
+    let user: SupabaseClient
+    let runId = ''
+
+    async function addRow(fields: Record<string, unknown>): Promise<string> {
+        const { data, error } = await user
+            .from('planned_sessions')
+            .insert({ user_id: userId, activity_type_id: runId, planned_time: '07:00', duration_minutes: 45, ...fields })
+            .select('id')
+            .single()
+        expect(error).toBeNull()
+        return data!.id
+    }
+
+    async function rows() {
+        const { data } = await user.from('planned_sessions').select('id, planned_date, source, status').eq('user_id', userId).order('planned_date')
+        return data ?? []
+    }
+
+    beforeAll(async () => {
+        const created = await admin.auth.admin.createUser({ email, password: PASSWORD, email_confirm: true })
+        expect(created.error).toBeNull()
+        userId = created.data.user!.id
+        user = await signIn(email)
+        runId = await addActivityType(admin, userId, 'Run', 'RUN')
+    })
+
+    beforeEach(async () => {
+        await user.from('planned_sessions').delete().eq('user_id', userId)
+    })
+
+    afterAll(async () => {
+        if (userId) await admin.auth.admin.deleteUser(userId)
+    })
+
+    it('marks a row with a calendar event cancelled and deletes one without', async () => {
+        const withEvent = await addRow({ planned_date: '2026-10-07', google_event_id: 'evt-1' })
+        const without = await addRow({ planned_date: '2026-10-08' })
+
+        expect(await retirePlanRows(user, userId, [
+            { id: withEvent, google_event_id: 'evt-1' },
+            { id: without, google_event_id: null },
+        ])).toEqual({})
+
+        expect(await rows()).toEqual([{ id: withEvent, planned_date: '2026-10-07', source: 'manual', status: 'cancelled' }])
+    })
+
+    it('is a no-op for an empty list', async () => {
+        expect(await retirePlanRows(user, userId, [])).toEqual({})
+    })
+
+    it('persistPlanRows keeps the past and commitments, retires the rest, inserts manual rows', async () => {
+        const past = await addRow({ planned_date: '2026-10-05', source: 'agent' })
+        const commitment = await addRow({ planned_date: '2026-10-06', planned_time: '18:00', source: 'commitment' })
+        const synced = await addRow({ planned_date: '2026-10-07', source: 'agent', google_event_id: 'evt-2' })
+        await addRow({ planned_date: '2026-10-08', source: 'manual' })
+
+        const result = await persistPlanRows(user, userId, [
+            { activityTypeId: runId, date: '2026-10-09', time: '08:00', durationMinutes: 50 },
+        ], '2026-10-06')
+
+        expect(result).toEqual({ success: true })
+        const after = await rows()
+        expect(after.map(r => [r.planned_date, r.source, r.status])).toEqual([
+            ['2026-10-05', 'agent', 'planned'],
+            ['2026-10-06', 'commitment', 'planned'],
+            ['2026-10-07', 'agent', 'cancelled'],
+            ['2026-10-09', 'manual', 'planned'],
+        ])
+        expect(after.find(r => r.id === past)).toBeDefined()
+        expect(after.find(r => r.id === commitment)?.status).toBe('planned')
+        expect(after.find(r => r.id === synced)?.status).toBe('cancelled')
+    })
+
+    it('persistPlanRows refuses an activity type the user does not own', async () => {
+        const result = await persistPlanRows(user, userId, [
+            { activityTypeId: '00000000-0000-4000-8000-00000000dead', date: '2026-10-09', time: '08:00' },
+        ], '2026-10-06')
+        expect(result).toEqual({ error: 'Invalid activity selection.' })
+    })
+})

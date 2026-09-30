@@ -3,38 +3,48 @@
 import { createClient } from '@/utils/supabase/server'
 import { revalidatePath } from 'next/cache'
 import { type PlannedSlot, type Timeframe } from '@/utils/planner/schedule'
+import { retirePlanRows } from '@/utils/planner/plan-rows'
 import { persistPlanRows } from './persist-plan'
+import { getRequestToday } from './request-timezone'
 
 const TIME_FORMAT = /^\d{2}:\d{2}$/
 
 /**
- * Replaces the user's saved plan with a freshly generated schedule.
- * Deletes the existing plan rows first so re-scheduling never duplicates.
+ * Replaces the user's saved plan (from today on) with a freshly generated
+ * schedule. Existing rows are retired, not deleted, so their calendar
+ * events can follow.
  */
 export async function savePlan(slots: PlannedSlot[]) {
     const supabase = await createClient()
     const { data: userData } = await supabase.auth.getUser()
     if (!userData?.user) return { error: 'Not authenticated' }
 
-    const result = await persistPlanRows(supabase, userData.user.id, slots)
+    const result = await persistPlanRows(supabase, userData.user.id, slots, await getRequestToday())
     if (result.error) return result
 
     revalidatePath('/plan')
     return result
 }
 
-/** Clears the user's saved plan. */
+/** Clears the user's plan from today on. Commitments stay; see retirePlanRows. */
 export async function clearPlan() {
     const supabase = await createClient()
     const { data: userData } = await supabase.auth.getUser()
     if (!userData?.user) return { error: 'Not authenticated' }
+    const userId = userData.user.id
 
-    const { error } = await supabase
+    const { data: current, error } = await supabase
         .from('planned_sessions')
-        .delete()
-        .eq('user_id', userData.user.id)
+        .select('id, google_event_id')
+        .eq('user_id', userId)
+        .eq('status', 'planned')
+        .neq('source', 'commitment')
+        .gte('planned_date', await getRequestToday())
 
     if (error) return { error: error.message }
+
+    const retired = await retirePlanRows(supabase, userId, current ?? [])
+    if (retired.error) return { error: 'Could not clear your plan. Try again.' }
 
     revalidatePath('/plan')
     return { success: true }

@@ -118,7 +118,7 @@ export async function scheduleWithGoogle(
         busyIntervals,
     })
 
-    const saveResult = await persistPlanRows(supabase, userId, slots)
+    const saveResult = await persistPlanRows(supabase, userId, slots, format(baseDay, 'yyyy-MM-dd'))
     if (saveResult.error) return saveResult
 
     revalidatePath('/plan')
