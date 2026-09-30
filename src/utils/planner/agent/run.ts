@@ -84,13 +84,15 @@ type RunUpdate = {
     error?: string | null
 }
 
-async function finalize(supabase: SupabaseClient, userId: string, runId: string, status: FinalStatus, fields: RunUpdate, finishedAt: Date) {
+/** False when the row could not be written: the run then alerts, since its lock is stuck at 'running'. */
+async function finalize(supabase: SupabaseClient, userId: string, runId: string, status: FinalStatus, fields: RunUpdate, finishedAt: Date): Promise<boolean> {
     const { error } = await supabase
         .from('planner_runs')
         .update({ status, finished_at: finishedAt.toISOString(), ...fields })
         .eq('id', runId)
         .eq('user_id', userId)
     if (error) console.error('planner_runs finalize failed:', error.code)
+    return !error
 }
 
 async function acquireLock(
@@ -184,8 +186,8 @@ export async function runMorningPlanner(
     const { runId } = lock
 
     const finish = async (status: FinalStatus, fields: RunUpdate = {}, extra: Pick<RunResult, 'message' | 'alert'> = {}): Promise<RunResult> => {
-        await finalize(supabase, userId, runId, status, fields, deps.now())
-        return { status, runId, ...extra }
+        const saved = await finalize(supabase, userId, runId, status, fields, deps.now())
+        return { status, runId, ...extra, ...(saved ? {} : { alert: true }) }
     }
     // Deviation D5: the person who tapped Re-plan is looking at the answer.
     const push = async (message: { title: string; body: string }): Promise<{ delivered: number; error: string | null }> => {

@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest'
+import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { PASSWORD, addActivityType, checkStackIsUp, makeAdminClient, signIn } from '@/test/competition-fixtures'
 import { loadPlannerContext } from './inputs'
@@ -271,5 +271,86 @@ describe.skipIf(!stackIsUp)('runMorningPlanner', () => {
         const d = deps('09:00', { syncGarmin: vi.fn<PlannerDeps['syncGarmin']>().mockResolvedValue({ status: 'synced', daysUpserted: 2, activitiesUpserted: 0, warnings: ['sleep 2026-10-06: 503'] }) })
         expect(await runMorningPlanner(user, userId, { trigger: 'schedule' }, d)).toMatchObject({ status: 'done' })
         expect((await runs())[0].sync_error).toBe('sleep 2026-10-06: 503')
+    })
+})
+
+/**
+ * Database failures the real stack cannot be made to produce on demand,
+ * against a stub client that answers every query from `respond`.
+ */
+describe('runMorningPlanner with a failing database', () => {
+    type Op = { table: string; action: 'select' | 'insert' | 'update'; payload?: unknown }
+    type Answer = { data: unknown; error: { code: string } | null }
+
+    function stubClient(respond: (op: Op) => Answer) {
+        const ops: Op[] = []
+        const client = {
+            from(table: string) {
+                const op: Op = { table, action: 'select' }
+                const settle = () => {
+                    ops.push(op)
+                    return Promise.resolve(respond(op))
+                }
+                const query = {
+                    select: () => query,
+                    insert: (payload: unknown) => Object.assign(op, { action: 'insert', payload }) && query,
+                    update: (payload: unknown) => Object.assign(op, { action: 'update', payload }) && query,
+                    eq: () => query,
+                    lt: () => query,
+                    maybeSingle: settle,
+                    single: settle,
+                    then: (resolve: (answer: Answer) => unknown, reject: (reason: unknown) => unknown) => settle().then(resolve, reject),
+                }
+                return query
+            },
+        } as unknown as SupabaseClient
+        return { client, ops }
+    }
+
+    const unusedDeps = (localTime: string): PlannerDeps => ({
+        now: () => at(localTime),
+        syncGarmin: vi.fn(),
+        loadContext: vi.fn(),
+        coach: vi.fn(),
+        syncCalendar: vi.fn(),
+        sendPush: vi.fn(),
+    })
+    const OK: Answer = { data: null, error: null }
+
+    let logged: ReturnType<typeof vi.spyOn>
+    beforeEach(() => {
+        logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+    })
+    afterEach(() => {
+        logged.mockRestore()
+    })
+
+    it('fails retryable with an alert, and takes no lock, when the timezone cannot be read', async () => {
+        const { client, ops } = stubClient(op => (op.table === 'planner_settings' ? { data: null, error: { code: 'XX000' } } : OK))
+        const result = await runMorningPlanner(client, 'user-1', { trigger: 'schedule' }, unusedDeps('09:00'))
+        expect(result).toEqual({ status: 'failed_retryable', alert: true, message: 'planner_settings read: XX000' })
+        expect(ops.map(op => op.table)).toEqual(['planner_settings'])
+        expect(logged).toHaveBeenCalledWith('planner timezone read failed:', 'planner_settings read: XX000')
+    })
+
+    it('alerts when the run row cannot be finalised, keeping the status it was finishing with', async () => {
+        const { client } = stubClient(op => {
+            if (op.table === 'planner_settings') return { data: { timezone: 'Europe/Helsinki' }, error: null }
+            if (op.action === 'insert') return { data: { id: 'run-1' }, error: null }
+            const finalizing = op.action === 'update' && (op.payload as { status?: string }).status === 'outside_window'
+            return finalizing ? { data: null, error: { code: 'XX000' } } : OK
+        })
+        const result = await runMorningPlanner(client, 'user-1', { trigger: 'schedule' }, unusedDeps('07:00'))
+        expect(result).toEqual({ status: 'outside_window', runId: 'run-1', alert: true })
+        expect(logged).toHaveBeenCalledWith('planner_runs finalize failed:', 'XX000')
+    })
+
+    it('does not alert when the same run finalises cleanly', async () => {
+        const { client } = stubClient(op => {
+            if (op.table === 'planner_settings') return { data: { timezone: 'Europe/Helsinki' }, error: null }
+            if (op.action === 'insert') return { data: { id: 'run-1' }, error: null }
+            return OK
+        })
+        expect(await runMorningPlanner(client, 'user-1', { trigger: 'schedule' }, unusedDeps('07:00'))).toEqual({ status: 'outside_window', runId: 'run-1' })
     })
 })
