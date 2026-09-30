@@ -73,5 +73,13 @@ Garmin has no personal API and blocks logins from cloud IP ranges, so the connec
    APP_URL=https://<your-deployment> python scripts/garmin-login.py
    ```
    It asks for your Garmin login and MFA code, then for your app login, and stores the tokens encrypted. The local token file is deleted afterwards.
-3. In the GitHub repository, add **secrets** `PLANNER_EMAIL` and `PLANNER_PASSWORD` (your app login) and **variables** `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` and `APP_URL`. The workflow in `.github/workflows/morning-planner.yml` then runs every 30 minutes from 05:00 to 10:30 UTC, which is 07:00–12:30 Europe/Helsinki in winter and 08:00–13:30 in summer (wide enough to cover the 08:00–12:00 window in both daylight-saving states). Until Wave 2 adds the route's local-time gate, every slot in that window syncs Garmin. Trigger it by hand from the Actions tab to test. Scheduled workflows fire only from the default branch, so the clock starts after this branch is merged.
-4. Settings → Garmin shows the connection, the last sync and the last error. If it says the connection expired, run step 2 again.
+3. In the GitHub repository, add **secrets** `PLANNER_EMAIL` and `PLANNER_PASSWORD` (your app login) and **variables** `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` and `APP_URL`. The workflow in `.github/workflows/morning-planner.yml` then runs every 30 minutes from 05:07 to 10:37 UTC, which is 07:07–12:37 Europe/Helsinki in winter and 08:07–13:37 in summer (the 08:00–12:00 window in both daylight-saving states, bar its first seven minutes in summer, which do not matter because the plan waits for the watch to sync after waking). Until Wave 2 adds the route's local-time gate, every slot in that window syncs Garmin. Trigger it by hand from the Actions tab to test. Scheduled workflows fire only from the default branch, so the clock starts after this branch is merged.
+4. GitHub's schedule drops runs, so an external timer is the dependable clock (spec §3.1). Create a fine-grained personal access token (GitHub → Settings → Developer settings → Fine-grained tokens) with **Repository access: only this repository** and **Permissions → Actions: Read and write**, nothing else. Then create a job at [cron-job.org](https://cron-job.org):
+   - URL: `https://api.github.com/repos/<owner>/<repo>/actions/workflows/morning-planner.yml/dispatches`, method `POST`
+   - Headers: `Authorization: Bearer <token>`, `Accept: application/vnd.github+json`, `X-GitHub-Api-Version: 2022-11-28`, `Content-Type: application/json`
+   - Body: `{"ref":"main"}`
+   - Schedule (custom, time zone **UTC**): minutes `22,52`, hours `5-10`, every day
+   - Notifications: on failure
+
+   A successful call returns `204 No Content` and a `workflow_dispatch` run appears in the Actions tab. The token expires on the date you set; renew it and paste the new one into the job before then.
+5. Settings → Garmin shows the connection, the last sync and the last error. If it says the connection expired, run step 2 again.
