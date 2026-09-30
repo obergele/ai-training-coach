@@ -84,8 +84,10 @@ GitHub Actions (cron :07/:37 + external dispatch     Plan page: "Re-plan now"
 `.github/workflows/morning-planner.yml`, `schedule: '7,37 5-10 * * *'` plus
 `workflow_dispatch`, and an external timer (cron-job.org) that calls the
 `workflow_dispatch` API at `22,52 5-10 * * *` UTC. *Revised 2026-09-30: the first
-version used `*/30` and GitHub's schedule alone; see "GitHub facts" below.* The hours
-05–10 UTC cover 08:00–12:00 Europe/Helsinki in both daylight-saving states; the route's
+version used `*/30` and GitHub's schedule alone; see "GitHub facts" below.* The slots
+run from 07:07 to 12:52 Europe/Helsinki in winter and 08:07 to 13:52 in summer, which
+spans the 08:00–12:00 window in both daylight-saving states bar its first seven minutes
+in summer (harmless: planning waits for the watch's post-wake sync); the route's
 local-time gate discards the slots that fall outside. A few no-op calls a day is the
 cost; it is free.
 

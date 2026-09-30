@@ -1,8 +1,10 @@
 name: Morning planner
 
 # The Morning Coach's clock (spec §3.1). Every 30 minutes from 05:07 to 10:37
-# UTC, which covers 08:00–12:30 Europe/Helsinki in both daylight-saving
-# states. Until Wave 2 adds the route's local-time gate, every slot in this
+# UTC: 07:07–12:37 Europe/Helsinki in winter, 08:07–13:37 in summer. That
+# spans the owner's 08:00–12:30 window in both daylight-saving states except,
+# in summer, its first seven minutes, which cost nothing: the plan waits for
+# the watch to sync after waking anyway. Until Wave 2 adds the route's local-time gate, every slot in this
 # window syncs Garmin; the gate will then discard the slots outside the
 # owner's actual morning. This job holds no logic: it signs in as the owner
 # and calls one route.
