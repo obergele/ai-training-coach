@@ -58,6 +58,7 @@ src/
 ├── middleware.ts               # Supabase session refresh middleware
 └── utils/
     ├── garmin/                # Garmin Connect sync: token store, client helpers, mappers
+    ├── planner/agent/          # Morning Coach: brief, prompt, Claude call, validator, diff, run
     └── supabase/
         ├── client.ts           # Browser Supabase client (createBrowserClient)
         ├── middleware.ts       # Session update helper for Next.js middleware
@@ -135,7 +136,7 @@ Next.js App Router (`src/app/`). File-system based routing.
 | `/login` | Login |
 | `/signup` | Sign up |
 | `/api/garmin/tokens` | `POST`, bearer token, full tier: the local login script hands over Garmin DI tokens (Planner 2.0) |
-| `/api/planner/run` | `POST`, bearer token, full tier: the Morning Coach's entry point, called by the GitHub Actions clock (Planner 2.0) |
+| `/api/planner/run` | `POST`, bearer token, full tier: runs the Morning Coach (`runMorningPlanner`) — called by the GitHub Actions clock; `maxDuration` 300 (Planner 2.0) |
 
 ---
 
@@ -375,6 +376,7 @@ above.
 | `VAPID_SUBJECT` | `mailto:` contact required by the Web Push spec. |
 | `PUSH_WEBHOOK_SECRET` | Shared secret `/api/push/send` compares the incoming `Authorization` header against. **Vault holds the authoritative copy** (`push_webhook_secret`, read by `notify_push_endpoint()`, which lives in the database and cannot read `process.env`); this variable is set from it, never the reverse. Rotation is two ordered steps — Vault first, then this — and a half-rotation silently stops every notification while every test still passes. |
 | `SUPABASE_SECRET_KEY` | Supabase service role key. Read by `src/app/api/push/send/route.ts` and nowhere else — see multi-user rule 7. Never `NEXT_PUBLIC_`, never in a component or a Server Action. |
+| `ANTHROPIC_API_KEY` | The Morning Coach's Claude calls (Planner 2.0 Wave 2, `src/utils/planner/agent/call.ts`, the only SDK caller). Server-only; read by `@anthropic-ai/sdk` from the environment. Never `NEXT_PUBLIC_`. Unset, every run records `failed_retryable` and the route answers 502. |
 
 Variables prefixed with `NEXT_PUBLIC_` are exposed to the browser. Never put secret keys in `NEXT_PUBLIC_`-prefixed variables.
 

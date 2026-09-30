@@ -302,3 +302,62 @@ SELECT
     55 + (offset_days * 6 % 35)
 FROM generate_series(0, 6) AS offset_days
 ON CONFLICT (user_id, date) DO NOTHING;
+
+-- ---------------------------------------------------------------------------
+-- Planner 2.0 Wave 2: a coach-written week and this morning's done run for
+-- Ada, so /plan renders the Coach card, intensity and source badges, notes
+-- behind a tap, and a locked commitment. Dates are relative, so the
+-- fixture never rots. Re-plan locally answers "Garmin connection expired"
+-- (no credentials are seeded), which exercises the card's outcome line
+-- without spending anything.
+-- ---------------------------------------------------------------------------
+
+INSERT INTO public.planned_sessions
+    (id, user_id, activity_type_id, planned_date, planned_time, duration_minutes, title, notes, intensity, source)
+VALUES
+    ('b0000000-0000-4000-8000-000000000001', '11111111-1111-4111-8111-111111111111', 'a0000000-0000-4000-8000-000000000001',
+     CURRENT_DATE + 1, '07:00', 45, 'Easy run', 'Zone 2, conversational. 10 min easy, 25 min steady, 10 min easy.', 'easy', 'agent'),
+    ('b0000000-0000-4000-8000-000000000002', '11111111-1111-4111-8111-111111111111', 'a0000000-0000-4000-8000-000000000002',
+     CURRENT_DATE + 2, '17:30', 60, 'Full body strength', 'Squat 4×6, bench 4×6, row 3×8, plank 3×45 s.', 'moderate', 'agent'),
+    ('b0000000-0000-4000-8000-000000000003', '11111111-1111-4111-8111-111111111111', 'a0000000-0000-4000-8000-000000000001',
+     CURRENT_DATE + 4, '07:00', 60, 'Intervals 6×3 min', '15 min warm-up, 6×3 min hard with 2 min easy, 10 min cool-down.', 'hard', 'agent'),
+    ('b0000000-0000-4000-8000-000000000004', '11111111-1111-4111-8111-111111111111', 'a0000000-0000-4000-8000-000000000003',
+     CURRENT_DATE + ((9 - EXTRACT(DOW FROM CURRENT_DATE)::int) % 7), '18:00', 90, 'Tennis practice', NULL, NULL, 'commitment')
+ON CONFLICT (id) DO NOTHING;
+
+INSERT INTO public.planner_runs
+    (id, user_id, run_date, trigger, status, local_time, output, changes, message_title, message_body,
+     calendar_synced, push_sent, model, input_tokens, output_tokens, started_at, finished_at)
+VALUES (
+    'c0000000-0000-4000-8000-000000000001',
+    '11111111-1111-4111-8111-111111111111',
+    (now() AT TIME ZONE 'Europe/Helsinki')::date,
+    'schedule', 'done', '08:37',
+    -- The output's plan is the same three sessions the planned_sessions insert
+    -- above creates (same relative dates, times and text), so the run row and
+    -- the plan agree, as they would after a real run.
+    jsonb_build_object(
+        'plan', jsonb_build_array(
+            jsonb_build_object('date', to_char(CURRENT_DATE + 1, 'YYYY-MM-DD'), 'activity_type_id', 'a0000000-0000-4000-8000-000000000001',
+                'start_time', '07:00', 'duration_minutes', 45, 'title', 'Easy run', 'intensity', 'easy',
+                'notes', 'Zone 2, conversational. 10 min easy, 25 min steady, 10 min easy.'),
+            jsonb_build_object('date', to_char(CURRENT_DATE + 2, 'YYYY-MM-DD'), 'activity_type_id', 'a0000000-0000-4000-8000-000000000002',
+                'start_time', '17:30', 'duration_minutes', 60, 'title', 'Full body strength', 'intensity', 'moderate',
+                'notes', 'Squat 4×6, bench 4×6, row 3×8, plank 3×45 s.'),
+            jsonb_build_object('date', to_char(CURRENT_DATE + 4, 'YYYY-MM-DD'), 'activity_type_id', 'a0000000-0000-4000-8000-000000000001',
+                'start_time', '07:00', 'duration_minutes', 60, 'title', 'Intervals 6×3 min', 'intensity', 'hard',
+                'notes', '15 min warm-up, 6×3 min hard with 2 min easy, 10 min cool-down.')
+        ),
+        'today', jsonb_build_object(
+            'headline', 'Easy start to the week',
+            'guidance', 'HRV is below your weekly average after a short night. Keep today to mobility; tennis practice tonight is enough load.'),
+        'push', jsonb_build_object('title', 'Easy start', 'body', 'Mobility today, tennis tonight, easy run tomorrow.'),
+        'changes', 'Moved intervals from tomorrow to later in the week.',
+        'rationale', 'Overnight HRV dropped to LOW and sleep was short, so the hard session moves back and the week opens with easy volume.'
+    ),
+    '{"kept":[],"updated":[],"cancelled":[],"inserted":["b0000000-0000-4000-8000-000000000001","b0000000-0000-4000-8000-000000000002","b0000000-0000-4000-8000-000000000003"]}'::jsonb,
+    'Easy start', 'Mobility today, tennis tonight, easy run tomorrow.',
+    NULL, 0, 'claude-opus-5-5', 5200, 1900,
+    now() - interval '61 minutes', now() - interval '60 minutes'
+)
+ON CONFLICT (id) DO NOTHING;

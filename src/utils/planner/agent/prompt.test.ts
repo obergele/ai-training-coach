@@ -1,0 +1,41 @@
+import { describe, it, expect } from 'vitest'
+import { SYSTEM_PROMPT, briefMessage, retryMessage } from './prompt'
+import { buildBrief } from './brief'
+import { agentPlan, baseInputs } from './__fixtures__/fixtures'
+import { FREEZE_MINUTES, MAX_HARD_PER_DAY, MAX_SESSIONS_PER_DAY, MAX_SESSIONS_PER_WINDOW, MAX_SESSION_MINUTES, MIN_SESSION_MINUTES } from './types'
+
+describe('SYSTEM_PROMPT', () => {
+    it('states every rule the validator enforces, with the validator’s own numbers', () => {
+        expect(SYSTEM_PROMPT).toContain(`${FREEZE_MINUTES} minutes after today.local_time`)
+        expect(SYSTEM_PROMPT).toContain(`${MIN_SESSION_MINUTES}–${MAX_SESSION_MINUTES} minutes`)
+        expect(SYSTEM_PROMPT).toContain(`At most ${MAX_SESSIONS_PER_DAY} sessions on a day`)
+        expect(SYSTEM_PROMPT).toContain(`at most ${MAX_HARD_PER_DAY} hard session`)
+        expect(SYSTEM_PROMPT).toContain(`At most ${MAX_SESSIONS_PER_WINDOW} sessions across the seven days`)
+    })
+
+    it('carries nothing that varies per run (it is the cacheable prefix)', () => {
+        expect(SYSTEM_PROMPT).not.toMatch(/\d{4}-\d{2}-\d{2}/)
+    })
+})
+
+describe('briefMessage', () => {
+    it('is the brief as compact JSON', () => {
+        const brief = buildBrief(baseInputs())
+        expect(JSON.parse(briefMessage(brief))).toEqual(brief)
+        expect(briefMessage(brief)).not.toContain('\n')
+    })
+})
+
+describe('retryMessage', () => {
+    it('lists each violation and quotes the rejected plan', () => {
+        const text = retryMessage(agentPlan(), ['plan[0] (2026-10-13 07:00): date must be between 2026-10-06 and 2026-10-12.'])
+        expect(text).toContain('- plan[0] (2026-10-13 07:00): date must be between')
+        expect(text).toContain('"title":"Easy run"')
+    })
+
+    it('says the response was unusable when there is no plan to quote', () => {
+        const text = retryMessage(null, ['The response was declined.'])
+        expect(text).toContain('could not be used')
+        expect(text).not.toContain('The rejected plan')
+    })
+})

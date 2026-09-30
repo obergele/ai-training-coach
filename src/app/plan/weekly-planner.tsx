@@ -26,6 +26,8 @@ import {
 import type { ActionResult } from './action-types'
 import { GoogleCalendarCard } from './google-calendar-card'
 import { PushToGoogleButton } from './push-to-google-button'
+import { PlanSlotRow } from './plan-slot-row'
+import type { CalendarSyncCounts } from '@/utils/planner/calendar-sync'
 
 type ActivityType = { id: string; name: string }
 
@@ -38,9 +40,7 @@ interface WeeklyPlannerProps {
     googleConnected: boolean
     timeframe: Timeframe
     onSaveTimeframeAction: (timeframe: Timeframe) => Promise<ActionResult>
-    onPushToGoogleAction: (
-        slots: PlannedSlot[],
-    ) => Promise<ActionResult & { pushedCount?: number; skippedCount?: number }>
+    onSyncCalendarAction: () => Promise<ActionResult & Partial<CalendarSyncCounts>>
     onScheduleWithGoogleAction?: (
         efforts: EffortRequest[],
         start: 'today' | 'tomorrow',
@@ -57,7 +57,7 @@ export function WeeklyPlanner({
     googleConnected,
     timeframe,
     onSaveTimeframeAction,
-    onPushToGoogleAction,
+    onSyncCalendarAction,
     onScheduleWithGoogleAction,
     onDisconnectGoogleAction,
 }: WeeklyPlannerProps) {
@@ -332,21 +332,11 @@ export function WeeklyPlanner({
                                 {daySlots.length > 0 ? (
                                     <ul className="mt-1 space-y-1">
                                         {daySlots.map((slot, i) => (
-                                            <li
-                                                key={`${slot.activityTypeId}-${i}`}
-                                                className="flex items-center justify-between text-sm"
-                                            >
-                                                <span>{nameById.get(slot.activityTypeId) ?? 'Unknown'}</span>
-                                                {slot.unplaceable ? (
-                                                    <span className="text-destructive">No free slot</span>
-                                                ) : (
-                                                    slot.time && (
-                                                        <span className="text-muted-foreground">
-                                                            {slot.time.slice(0, 5)}
-                                                        </span>
-                                                    )
-                                                )}
-                                            </li>
+                                            <PlanSlotRow
+                                                key={slot.details?.id ?? `${slot.activityTypeId}-${i}`}
+                                                slot={slot}
+                                                activityName={nameById.get(slot.activityTypeId) ?? 'Unknown'}
+                                            />
                                         ))}
                                     </ul>
                                 ) : (
@@ -364,7 +354,7 @@ export function WeeklyPlanner({
                 )}
 
                 {googleConnected && hasSchedule && (
-                    <PushToGoogleButton schedule={schedule} onPushToGoogleAction={onPushToGoogleAction} />
+                    <PushToGoogleButton onSyncCalendarAction={onSyncCalendarAction} />
                 )}
             </div>
         </div>

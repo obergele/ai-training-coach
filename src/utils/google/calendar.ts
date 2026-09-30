@@ -33,7 +33,7 @@ export function toBusyIntervals(events: GoogleCalendarEvent[]): BusyInterval[] {
         .filter(event => event.status !== 'cancelled')
         .filter(event => Boolean(event.start.dateTime) && Boolean(event.end.dateTime))
         .filter(event => event.start.dateTime!.slice(0, 10) === event.end.dateTime!.slice(0, 10))
-        .map(event => ({ start: event.start.dateTime!, end: event.end.dateTime! }))
+        .map(event => ({ start: event.start.dateTime!, end: event.end.dateTime!, eventId: event.id }))
 }
 
 /** Fetches events in the given range and maps them to busy intervals. */
@@ -63,10 +63,39 @@ export async function fetchBusyIntervals(
     return toBusyIntervals(data.items ?? [])
 }
 
+export type CalendarEventInput = {
+    summary: string
+    /** The workout notes. Omitted on insert when absent; cleared on update. */
+    description?: string
+    startISO: string
+    endISO: string
+    timeZone: string
+}
+
+export type CalendarWriteResult = { ok: true } | { ok: false; status: number; error: string }
+
+function eventBody(event: CalendarEventInput, mode: 'insert' | 'update'): Record<string, unknown> {
+    return {
+        summary: event.summary,
+        ...(event.description ? { description: event.description } : mode === 'update' ? { description: '' } : {}),
+        start: { dateTime: event.startISO, timeZone: event.timeZone },
+        end: { dateTime: event.endISO, timeZone: event.timeZone },
+    }
+}
+
+function eventUrl(eventId: string): string {
+    return `${EVENTS_URL}/${encodeURIComponent(eventId)}`
+}
+
+async function failure(response: Response): Promise<CalendarWriteResult> {
+    const data = await response.json().catch(() => null)
+    return { ok: false, status: response.status, error: data?.error?.message ?? `status ${response.status}` }
+}
+
 /** Creates a new event on the user's primary Google Calendar. */
 export async function insertCalendarEvent(
     accessToken: string,
-    event: { summary: string; startISO: string; endISO: string; timeZone: string },
+    event: CalendarEventInput,
 ): Promise<{ id: string } | { error: string }> {
     const response = await fetch(EVENTS_URL, {
         method: 'POST',
@@ -74,11 +103,7 @@ export async function insertCalendarEvent(
             Authorization: `Bearer ${accessToken}`,
             'Content-Type': 'application/json',
         },
-        body: JSON.stringify({
-            summary: event.summary,
-            start: { dateTime: event.startISO, timeZone: event.timeZone },
-            end: { dateTime: event.endISO, timeZone: event.timeZone },
-        }),
+        body: JSON.stringify(eventBody(event, 'insert')),
     })
 
     const data = await response.json()
@@ -88,4 +113,31 @@ export async function insertCalendarEvent(
     }
 
     return { id: data.id }
+}
+
+/** Rewrites an existing event's summary, description and times (PATCH: other fields are left alone). */
+export async function updateCalendarEvent(
+    accessToken: string,
+    eventId: string,
+    event: CalendarEventInput,
+): Promise<CalendarWriteResult> {
+    const response = await fetch(eventUrl(eventId), {
+        method: 'PATCH',
+        headers: {
+            Authorization: `Bearer ${accessToken}`,
+            'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(eventBody(event, 'update')),
+    })
+    return response.ok ? { ok: true } : failure(response)
+}
+
+/** Deletes an event. 404 and 410 mean it is already gone, which is the outcome asked for. */
+export async function deleteCalendarEvent(accessToken: string, eventId: string): Promise<CalendarWriteResult> {
+    const response = await fetch(eventUrl(eventId), {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${accessToken}` },
+    })
+    if (response.ok || response.status === 404 || response.status === 410) return { ok: true }
+    return failure(response)
 }

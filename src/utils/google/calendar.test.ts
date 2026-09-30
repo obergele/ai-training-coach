@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { toBusyIntervals, fetchBusyIntervals, insertCalendarEvent } from '@/utils/google/calendar'
+import { toBusyIntervals, fetchBusyIntervals, insertCalendarEvent, updateCalendarEvent, deleteCalendarEvent } from '@/utils/google/calendar'
 import type { GoogleCalendarEvent } from '@/utils/google/calendar'
 
 // Contract under test (not yet implemented):
@@ -31,7 +31,7 @@ describe('toBusyIntervals', () => {
     it('maps a single-day timed event to a busy interval', () => {
         const events = [timedEvent('1', '2026-07-13T09:00:00+02:00', '2026-07-13T10:00:00+02:00')]
         expect(toBusyIntervals(events)).toEqual([
-            { start: '2026-07-13T09:00:00+02:00', end: '2026-07-13T10:00:00+02:00' },
+            { start: '2026-07-13T09:00:00+02:00', end: '2026-07-13T10:00:00+02:00', eventId: '1' },
         ])
     })
 
@@ -56,8 +56,8 @@ describe('toBusyIntervals', () => {
             timedEvent('2', '2026-07-14T18:00:00+02:00', '2026-07-14T19:00:00+02:00'),
         ]
         expect(toBusyIntervals(events)).toEqual([
-            { start: '2026-07-13T09:00:00+02:00', end: '2026-07-13T10:00:00+02:00' },
-            { start: '2026-07-14T18:00:00+02:00', end: '2026-07-14T19:00:00+02:00' },
+            { start: '2026-07-13T09:00:00+02:00', end: '2026-07-13T10:00:00+02:00', eventId: '1' },
+            { start: '2026-07-14T18:00:00+02:00', end: '2026-07-14T19:00:00+02:00', eventId: '2' },
         ])
     })
 
@@ -90,7 +90,7 @@ describe('fetchBusyIntervals', () => {
         expect(String(url)).toContain('timeMax=')
         expect(init.headers.Authorization).toBe('Bearer token-123')
         expect(result).toEqual([
-            { start: '2026-07-13T09:00:00+02:00', end: '2026-07-13T10:00:00+02:00' },
+            { start: '2026-07-13T09:00:00+02:00', end: '2026-07-13T10:00:00+02:00', eventId: '1' },
         ])
     })
 
@@ -147,5 +147,75 @@ describe('insertCalendarEvent', () => {
         })
 
         expect('error' in result).toBe(true)
+    })
+})
+
+describe('insertCalendarEvent with a description', () => {
+    beforeEach(() => vi.stubGlobal('fetch', vi.fn()))
+    afterEach(() => vi.unstubAllGlobals())
+
+    it('sends the description when one is given, and omits it otherwise', async () => {
+        const mock = fetch as ReturnType<typeof vi.fn>
+        mock.mockResolvedValue({ ok: true, json: async () => ({ id: 'evt-1' }) })
+        const base = { summary: 'Run', startISO: '2026-10-07T04:00:00.000Z', endISO: '2026-10-07T04:45:00.000Z', timeZone: 'Europe/Helsinki' }
+
+        await insertCalendarEvent('t', { ...base, description: 'Zone 2.' })
+        await insertCalendarEvent('t', base)
+
+        expect(JSON.parse(mock.mock.calls[0][1].body).description).toBe('Zone 2.')
+        expect(JSON.parse(mock.mock.calls[1][1].body)).not.toHaveProperty('description')
+    })
+})
+
+describe('updateCalendarEvent', () => {
+    beforeEach(() => vi.stubGlobal('fetch', vi.fn()))
+    afterEach(() => vi.unstubAllGlobals())
+
+    const event = { summary: 'Intervals', description: '6×3 min', startISO: '2026-10-08T15:00:00.000Z', endISO: '2026-10-08T16:00:00.000Z', timeZone: 'Europe/Helsinki' }
+
+    it('PATCHes the event by id', async () => {
+        const mock = fetch as ReturnType<typeof vi.fn>
+        mock.mockResolvedValue({ ok: true, status: 200, json: async () => ({ id: 'evt/1' }) })
+
+        expect(await updateCalendarEvent('token-123', 'evt/1', event)).toEqual({ ok: true })
+        const [url, init] = mock.mock.calls[0]
+        expect(url).toBe('https://www.googleapis.com/calendar/v3/calendars/primary/events/evt%2F1')
+        expect(init.method).toBe('PATCH')
+        expect(init.headers.Authorization).toBe('Bearer token-123')
+        expect(JSON.parse(init.body)).toMatchObject({ summary: 'Intervals', description: '6×3 min', start: { dateTime: event.startISO } })
+    })
+
+    it('clears the description when the row no longer has notes', async () => {
+        const mock = fetch as ReturnType<typeof vi.fn>
+        mock.mockResolvedValue({ ok: true, status: 200, json: async () => ({}) })
+        await updateCalendarEvent('t', 'e', { ...event, description: undefined })
+        expect(JSON.parse(mock.mock.calls[0][1].body).description).toBe('')
+    })
+
+    it('reports the status of a failure', async () => {
+        ;(fetch as ReturnType<typeof vi.fn>).mockResolvedValue({ ok: false, status: 404, json: async () => ({ error: { message: 'Not Found' } }) })
+        expect(await updateCalendarEvent('t', 'gone', event)).toEqual({ ok: false, status: 404, error: 'Not Found' })
+    })
+})
+
+describe('deleteCalendarEvent', () => {
+    beforeEach(() => vi.stubGlobal('fetch', vi.fn()))
+    afterEach(() => vi.unstubAllGlobals())
+
+    it('DELETEs the event by id', async () => {
+        const mock = fetch as ReturnType<typeof vi.fn>
+        mock.mockResolvedValue({ ok: true, status: 204, json: async () => { throw new Error('no body') } })
+        expect(await deleteCalendarEvent('t', 'evt-1')).toEqual({ ok: true })
+        expect(mock.mock.calls[0][1].method).toBe('DELETE')
+    })
+
+    it.each([404, 410])('treats %i as already gone', async status => {
+        ;(fetch as ReturnType<typeof vi.fn>).mockResolvedValue({ ok: false, status, json: async () => ({}) })
+        expect(await deleteCalendarEvent('t', 'evt-1')).toEqual({ ok: true })
+    })
+
+    it('reports any other failure', async () => {
+        ;(fetch as ReturnType<typeof vi.fn>).mockResolvedValue({ ok: false, status: 500, json: async () => ({ error: { message: 'Backend Error' } }) })
+        expect(await deleteCalendarEvent('t', 'evt-1')).toEqual({ ok: false, status: 500, error: 'Backend Error' })
     })
 })

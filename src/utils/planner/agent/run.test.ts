@@ -1,0 +1,369 @@
+import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest'
+import type { SupabaseClient } from '@supabase/supabase-js'
+import { PASSWORD, addActivityType, checkStackIsUp, makeAdminClient, signIn } from '@/test/competition-fixtures'
+import { loadPlannerContext } from './inputs'
+import { runMorningPlanner, type PlannerDeps } from './run'
+import { CALENDAR_LINE, PUSH_COPY } from './copy'
+import type { AgentPlan, CoachResult } from './types'
+
+const stackIsUp = await checkStackIsUp()
+
+/** Tuesday 6 October 2026 in Helsinki (UTC+3): local = Z + 3 h. */
+const at = (localHHmm: string) => {
+    const [h, m] = localHHmm.split(':').map(Number)
+    return new Date(Date.UTC(2026, 9, 6, h - 3, m))
+}
+
+describe.skipIf(!stackIsUp)('runMorningPlanner', () => {
+    const admin = makeAdminClient()
+    const email = `morning-run-${Date.now()}@example.test`
+    let userId = ''
+    let user: SupabaseClient
+    let runId = ''
+    let tennisId = ''
+
+    const plan = (): AgentPlan => ({
+        plan: [{ date: '2026-10-07', activity_type_id: runId, start_time: '07:00', duration_minutes: 45, title: 'Easy run', intensity: 'easy', notes: 'Zone 2.' }],
+        today: { headline: 'Easy day', guidance: 'HRV is low; tennis tonight is enough.' },
+        push: { title: 'Easy day', body: 'Tennis tonight, easy run tomorrow.' },
+        changes: 'Moved intervals to Friday.',
+        rationale: 'HRV dipped overnight.',
+    })
+    const okCoach = (): CoachResult => ({ kind: 'ok', plan: plan(), firstViolations: [], model: 'claude-opus-5-5', inputTokens: 5000, outputTokens: 2000 })
+
+    function deps(localTime: string, overrides: Partial<PlannerDeps> = {}) {
+        const d = {
+            now: () => at(localTime),
+            syncGarmin: vi.fn<PlannerDeps['syncGarmin']>().mockResolvedValue({ status: 'synced', daysUpserted: 2, activitiesUpserted: 0, warnings: [] }),
+            loadContext: vi.fn<PlannerDeps['loadContext']>((s, u, c) =>
+                loadPlannerContext(s, u, c, { getGoogleAccess: async () => ({ status: 'not_connected' }), fetchNaiveBusyIntervals: vi.fn() })),
+            coach: vi.fn<PlannerDeps['coach']>().mockResolvedValue(okCoach()),
+            syncCalendar: vi.fn<PlannerDeps['syncCalendar']>().mockResolvedValue({ status: 'synced', inserted: 0, updated: 0, deleted: 0, skipped: 0 }),
+            sendPush: vi.fn<PlannerDeps['sendPush']>().mockResolvedValue({ delivered: 1 }),
+            ...overrides,
+        }
+        return d
+    }
+
+    async function runs() {
+        const { data } = await user.from('planner_runs').select('*').eq('user_id', userId).order('started_at')
+        return data ?? []
+    }
+    async function planned() {
+        const { data } = await user.from('planned_sessions').select('planned_date, planned_time, source, title').eq('user_id', userId).eq('status', 'planned').order('planned_date')
+        return data ?? []
+    }
+    async function makeFresh() {
+        const { error } = await user.from('garmin_daily_metrics').upsert(
+            { user_id: userId, date: '2026-10-06', sleep_end: '2026-10-06T03:15:00Z', raw: {}, fetched_at: new Date().toISOString() },
+            { onConflict: 'user_id,date' },
+        )
+        expect(error).toBeNull()
+    }
+
+    beforeAll(async () => {
+        const created = await admin.auth.admin.createUser({ email, password: PASSWORD, email_confirm: true })
+        expect(created.error).toBeNull()
+        userId = created.data.user!.id
+        user = await signIn(email)
+        runId = await addActivityType(admin, userId, 'Run', 'RUN')
+        tennisId = await addActivityType(admin, userId, 'Tennis', 'TENNIS')
+        const { error } = await user.from('planner_settings').upsert({
+            user_id: userId,
+            timezone: 'Europe/Helsinki',
+            commitments: [{ activity_type_id: tennisId, weekday: 2, start_time: '18:00', duration_minutes: 90, label: 'Tennis practice' }],
+            timeframe_start: '06:00',
+            timeframe_end: '21:00',
+        }, { onConflict: 'user_id' })
+        expect(error).toBeNull()
+    })
+
+    beforeEach(async () => {
+        await user.from('planner_runs').delete().eq('user_id', userId)
+        await user.from('planned_sessions').delete().eq('user_id', userId)
+        await user.from('garmin_daily_metrics').delete().eq('user_id', userId)
+    })
+
+    afterAll(async () => {
+        if (userId) await admin.auth.admin.deleteUser(userId)
+    })
+
+    it('plans, applies, pushes and records a done run', async () => {
+        await makeFresh()
+        const d = deps('09:00')
+
+        const result = await runMorningPlanner(user, userId, { trigger: 'schedule' }, d)
+
+        expect(result).toMatchObject({ status: 'done', message: 'Easy day' })
+        expect(await planned()).toEqual([
+            { planned_date: '2026-10-06', planned_time: '18:00:00', source: 'commitment', title: 'Tennis practice' },
+            { planned_date: '2026-10-07', planned_time: '07:00:00', source: 'agent', title: 'Easy run' },
+        ])
+        const [row] = await runs()
+        expect(row).toMatchObject({
+            id: result.runId, status: 'done', trigger: 'schedule', run_date: '2026-10-06', local_time: '09:00:00',
+            message_title: 'Easy day', message_body: 'Tennis tonight, easy run tomorrow.', push_sent: 1,
+            calendar_synced: null, model: 'claude-opus-5-5', input_tokens: 5000, output_tokens: 2000, violations: null,
+        })
+        expect(row.brief.today.date).toBe('2026-10-06')
+        expect(row.output.today.headline).toBe('Easy day')
+        expect(row.changes.inserted).toHaveLength(2)
+        expect(row.finished_at).not.toBeNull()
+        expect(d.sendPush).toHaveBeenCalledWith(user, userId, { title: 'Easy day', body: 'Tennis tonight, easy run tomorrow.' })
+        expect(d.syncCalendar).not.toHaveBeenCalled()
+    })
+
+    it('records outside_window for a scheduled slot before 08:00, touching nothing else', async () => {
+        const d = deps('07:30')
+        expect(await runMorningPlanner(user, userId, { trigger: 'schedule' }, d)).toMatchObject({ status: 'outside_window' })
+        expect(d.syncGarmin).not.toHaveBeenCalled()
+        expect((await runs()).map(r => r.status)).toEqual(['outside_window'])
+    })
+
+    it('lets a manual run ignore the window', async () => {
+        await makeFresh()
+        expect(await runMorningPlanner(user, userId, { trigger: 'manual' }, deps('07:30'))).toMatchObject({ status: 'done' })
+    })
+
+    it('answers busy, storing nothing, while another run holds the lock', async () => {
+        await user.from('planner_runs').insert({ user_id: userId, run_date: '2026-10-06', trigger: 'schedule', status: 'running', started_at: at('08:59').toISOString() })
+        expect(await runMorningPlanner(user, userId, { trigger: 'manual' }, deps('09:00'))).toEqual({ status: 'busy' })
+        expect(await runs()).toHaveLength(1)
+    })
+
+    it('clears a lock older than ten minutes and proceeds', async () => {
+        await makeFresh()
+        await user.from('planner_runs').insert({ user_id: userId, run_date: '2026-10-06', trigger: 'schedule', status: 'running', started_at: at('08:45').toISOString() })
+        expect(await runMorningPlanner(user, userId, { trigger: 'manual' }, deps('09:00'))).toMatchObject({ status: 'done' })
+        expect((await runs()).map(r => r.status)).toEqual(['failed_retryable', 'done'])
+    })
+
+    it('waits for the watch before 11:30, spending nothing', async () => {
+        const d = deps('09:00')
+        expect(await runMorningPlanner(user, userId, { trigger: 'schedule' }, d)).toMatchObject({ status: 'waiting_sync' })
+        expect(d.coach).not.toHaveBeenCalled()
+        expect(d.sendPush).not.toHaveBeenCalled()
+    })
+
+    it('gives up as no_data from 11:30 with one push, and later slots stay quiet (deviation D4)', async () => {
+        const d = deps('11:40')
+        expect(await runMorningPlanner(user, userId, { trigger: 'schedule' }, d)).toMatchObject({ status: 'no_data' })
+        expect(d.sendPush).toHaveBeenCalledWith(user, userId, PUSH_COPY.noData)
+
+        const later = deps('12:10')
+        expect(await runMorningPlanner(user, userId, { trigger: 'schedule' }, later)).toMatchObject({ status: 'already_planned' })
+        expect(later.sendPush).not.toHaveBeenCalled()
+        expect(later.syncGarmin).not.toHaveBeenCalled()
+    })
+
+    it('reports a dead Garmin credential, pushing only on a scheduled run (deviation D5)', async () => {
+        const disconnected = { syncGarmin: vi.fn<PlannerDeps['syncGarmin']>().mockResolvedValue({ status: 'disconnected', reason: 'rejected' }) }
+        const manual = deps('09:00', disconnected)
+        expect(await runMorningPlanner(user, userId, { trigger: 'manual' }, manual)).toMatchObject({ status: 'garmin_disconnected' })
+        expect(manual.sendPush).not.toHaveBeenCalled()
+
+        await user.from('planner_runs').delete().eq('user_id', userId)
+        const scheduled = deps('09:00', disconnected)
+        expect(await runMorningPlanner(user, userId, { trigger: 'schedule' }, scheduled)).toMatchObject({ status: 'garmin_disconnected' })
+        expect(scheduled.sendPush).toHaveBeenCalledWith(user, userId, PUSH_COPY.garminDisconnected)
+    })
+
+    it('records both the dead credential and a failed push on a scheduled run, in that order', async () => {
+        const d = deps('09:00', {
+            syncGarmin: vi.fn<PlannerDeps['syncGarmin']>().mockResolvedValue({ status: 'disconnected', reason: 'rejected' }),
+            sendPush: vi.fn<PlannerDeps['sendPush']>().mockResolvedValue({ delivered: 0, error: 'VAPID configuration is incomplete, missing: VAPID_SUBJECT' }),
+        })
+        expect(await runMorningPlanner(user, userId, { trigger: 'schedule' }, d)).toMatchObject({ status: 'garmin_disconnected' })
+        expect((await runs())[0]).toMatchObject({
+            status: 'garmin_disconnected',
+            error: 'garmin rejected; VAPID configuration is incomplete, missing: VAPID_SUBJECT',
+            push_sent: 0,
+        })
+    })
+
+    it('plans on fresh data even when this slot’s Garmin sync failed, and records the failure', async () => {
+        await makeFresh()
+        const d = deps('09:00', { syncGarmin: vi.fn<PlannerDeps['syncGarmin']>().mockResolvedValue({ status: 'error', message: 'sleep 2026-10-06: 503' }) })
+        expect(await runMorningPlanner(user, userId, { trigger: 'schedule' }, d)).toMatchObject({ status: 'done' })
+        expect((await runs())[0].sync_error).toBe('sleep 2026-10-06: 503')
+    })
+
+    it('stops scheduled slots after a done run, but a manual Re-plan runs again', async () => {
+        await makeFresh()
+        await runMorningPlanner(user, userId, { trigger: 'schedule' }, deps('09:00'))
+
+        const slot = deps('09:30')
+        expect(await runMorningPlanner(user, userId, { trigger: 'schedule' }, slot)).toMatchObject({ status: 'already_planned' })
+        expect(slot.coach).not.toHaveBeenCalled()
+
+        const tap = deps('09:40')
+        expect(await runMorningPlanner(user, userId, { trigger: 'manual' }, tap)).toMatchObject({ status: 'done' })
+        expect(tap.coach).toHaveBeenCalledTimes(1)
+        expect(tap.sendPush).not.toHaveBeenCalled()
+    })
+
+    it('retries only the calendar when the done run left it behind', async () => {
+        await user.from('planner_runs').insert({ user_id: userId, run_date: '2026-10-06', trigger: 'schedule', status: 'done', calendar_synced: false, started_at: at('08:30').toISOString() })
+        const d = deps('09:00')
+
+        expect(await runMorningPlanner(user, userId, { trigger: 'schedule' }, d)).toMatchObject({ status: 'calendar_retry' })
+        expect(d.syncCalendar).toHaveBeenCalledTimes(1)
+        expect(d.coach).not.toHaveBeenCalled()
+        expect((await runs()).map(r => [r.status, r.calendar_synced])).toEqual([['done', true], ['calendar_retry', true]])
+    })
+
+    it('fails final after an invalid plan: alert, push, plan untouched', async () => {
+        await makeFresh()
+        const d = deps('09:00', {
+            coach: vi.fn<PlannerDeps['coach']>().mockResolvedValue({ kind: 'invalid', violations: ['plan[0]: overlaps.'], model: 'claude-opus-5-5', inputTokens: 9000, outputTokens: 4000 }),
+        })
+        expect(await runMorningPlanner(user, userId, { trigger: 'schedule' }, d)).toMatchObject({ status: 'failed_final', alert: true })
+        expect(d.sendPush).toHaveBeenCalledWith(user, userId, PUSH_COPY.planningFailed)
+        expect(await planned()).toEqual([])
+        expect((await runs())[0]).toMatchObject({ violations: ['plan[0]: overlaps.'], input_tokens: 9000 })
+    })
+
+    it('treats a transient Claude failure as retryable at the next slot, silently', async () => {
+        await makeFresh()
+        const transient = { coach: vi.fn<PlannerDeps['coach']>().mockResolvedValue({ kind: 'transient', error: 'anthropic 529', model: 'claude-opus-5-5', inputTokens: 0, outputTokens: 0 }) }
+        const first = deps('09:00', transient)
+        const result = await runMorningPlanner(user, userId, { trigger: 'schedule' }, first)
+        expect(result).toMatchObject({ status: 'failed_retryable' })
+        expect(result.alert).toBeUndefined()
+        expect(first.sendPush).not.toHaveBeenCalled()
+
+        const next = deps('09:30')
+        expect(await runMorningPlanner(user, userId, { trigger: 'schedule' }, next)).toMatchObject({ status: 'done' })
+    })
+
+    it('alerts on a non-transient Claude error', async () => {
+        await makeFresh()
+        const d = deps('09:00', { coach: vi.fn<PlannerDeps['coach']>().mockResolvedValue({ kind: 'error', error: 'anthropic 401', model: 'claude-opus-5-5', inputTokens: 0, outputTokens: 0 }) })
+        expect(await runMorningPlanner(user, userId, { trigger: 'schedule' }, d)).toMatchObject({ status: 'failed_retryable', alert: true })
+    })
+
+    it('marks the calendar unsynced and says so in the push when Google fails', async () => {
+        await makeFresh()
+        const d = deps('09:00', {
+            loadContext: (s, u, c) => loadPlannerContext(s, u, c, { getGoogleAccess: async () => ({ status: 'ok', accessToken: 't' }), fetchNaiveBusyIntervals: async () => [] }),
+            syncCalendar: vi.fn<PlannerDeps['syncCalendar']>().mockResolvedValue({ status: 'error', message: 'calendar insert', inserted: 0, updated: 0, deleted: 0, skipped: 0 }),
+        })
+        expect(await runMorningPlanner(user, userId, { trigger: 'schedule' }, d)).toMatchObject({ status: 'done' })
+        const [row] = await runs()
+        expect(row.calendar_synced).toBe(false)
+        expect(row.message_body).toBe(`Tennis tonight, easy run tomorrow. ${CALENDAR_LINE.retry}`)
+        expect(row.error).toBe('calendar insert')
+    })
+
+    it('finalises the lock and alerts when something throws', async () => {
+        await makeFresh()
+        const d = deps('09:00', { coach: vi.fn<PlannerDeps['coach']>().mockRejectedValue(new RangeError('boom')) })
+        expect(await runMorningPlanner(user, userId, { trigger: 'schedule' }, d)).toMatchObject({ status: 'failed_retryable', alert: true })
+        expect((await runs())[0]).toMatchObject({ status: 'failed_retryable', error: 'unexpected: RangeError' })
+    })
+
+    const VAPID_ERROR = 'VAPID configuration is incomplete, missing: VAPID_SUBJECT'
+
+    it('records a push failure on a done run', async () => {
+        await makeFresh()
+        const d = deps('09:00', { sendPush: vi.fn<PlannerDeps['sendPush']>().mockResolvedValue({ delivered: 0, error: VAPID_ERROR }) })
+        expect(await runMorningPlanner(user, userId, { trigger: 'schedule' }, d)).toMatchObject({ status: 'done' })
+        const [row] = await runs()
+        expect(row.push_sent).toBe(0)
+        expect(row.error).toContain(VAPID_ERROR)
+    })
+
+    it('records a push failure on a no_data run', async () => {
+        const d = deps('11:40', { sendPush: vi.fn<PlannerDeps['sendPush']>().mockResolvedValue({ delivered: 0, error: VAPID_ERROR }) })
+        expect(await runMorningPlanner(user, userId, { trigger: 'schedule' }, d)).toMatchObject({ status: 'no_data' })
+        expect((await runs())[0].error).toBe(VAPID_ERROR)
+    })
+
+    it('records Garmin endpoint warnings as sync_error on a synced run', async () => {
+        await makeFresh()
+        const d = deps('09:00', { syncGarmin: vi.fn<PlannerDeps['syncGarmin']>().mockResolvedValue({ status: 'synced', daysUpserted: 2, activitiesUpserted: 0, warnings: ['sleep 2026-10-06: 503'] }) })
+        expect(await runMorningPlanner(user, userId, { trigger: 'schedule' }, d)).toMatchObject({ status: 'done' })
+        expect((await runs())[0].sync_error).toBe('sleep 2026-10-06: 503')
+    })
+})
+
+/**
+ * Database failures the real stack cannot be made to produce on demand,
+ * against a stub client that answers every query from `respond`.
+ */
+describe('runMorningPlanner with a failing database', () => {
+    type Op = { table: string; action: 'select' | 'insert' | 'update'; payload?: unknown }
+    type Answer = { data: unknown; error: { code: string } | null }
+
+    function stubClient(respond: (op: Op) => Answer) {
+        const ops: Op[] = []
+        const client = {
+            from(table: string) {
+                const op: Op = { table, action: 'select' }
+                const settle = () => {
+                    ops.push(op)
+                    return Promise.resolve(respond(op))
+                }
+                const query = {
+                    select: () => query,
+                    insert: (payload: unknown) => Object.assign(op, { action: 'insert', payload }) && query,
+                    update: (payload: unknown) => Object.assign(op, { action: 'update', payload }) && query,
+                    eq: () => query,
+                    lt: () => query,
+                    maybeSingle: settle,
+                    single: settle,
+                    then: (resolve: (answer: Answer) => unknown, reject: (reason: unknown) => unknown) => settle().then(resolve, reject),
+                }
+                return query
+            },
+        } as unknown as SupabaseClient
+        return { client, ops }
+    }
+
+    const unusedDeps = (localTime: string): PlannerDeps => ({
+        now: () => at(localTime),
+        syncGarmin: vi.fn(),
+        loadContext: vi.fn(),
+        coach: vi.fn(),
+        syncCalendar: vi.fn(),
+        sendPush: vi.fn(),
+    })
+    const OK: Answer = { data: null, error: null }
+
+    let logged: ReturnType<typeof vi.spyOn>
+    beforeEach(() => {
+        logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+    })
+    afterEach(() => {
+        logged.mockRestore()
+    })
+
+    it('fails retryable with an alert, and takes no lock, when the timezone cannot be read', async () => {
+        const { client, ops } = stubClient(op => (op.table === 'planner_settings' ? { data: null, error: { code: 'XX000' } } : OK))
+        const result = await runMorningPlanner(client, 'user-1', { trigger: 'schedule' }, unusedDeps('09:00'))
+        expect(result).toEqual({ status: 'failed_retryable', alert: true, message: 'planner_settings read: XX000' })
+        expect(ops.map(op => op.table)).toEqual(['planner_settings'])
+        expect(logged).toHaveBeenCalledWith('planner timezone read failed:', 'planner_settings read: XX000')
+    })
+
+    it('alerts when the run row cannot be finalised, keeping the status it was finishing with', async () => {
+        const { client } = stubClient(op => {
+            if (op.table === 'planner_settings') return { data: { timezone: 'Europe/Helsinki' }, error: null }
+            if (op.action === 'insert') return { data: { id: 'run-1' }, error: null }
+            const finalizing = op.action === 'update' && (op.payload as { status?: string }).status === 'outside_window'
+            return finalizing ? { data: null, error: { code: 'XX000' } } : OK
+        })
+        const result = await runMorningPlanner(client, 'user-1', { trigger: 'schedule' }, unusedDeps('07:00'))
+        expect(result).toEqual({ status: 'outside_window', runId: 'run-1', alert: true })
+        expect(logged).toHaveBeenCalledWith('planner_runs finalize failed:', 'XX000')
+    })
+
+    it('does not alert when the same run finalises cleanly', async () => {
+        const { client } = stubClient(op => {
+            if (op.table === 'planner_settings') return { data: { timezone: 'Europe/Helsinki' }, error: null }
+            if (op.action === 'insert') return { data: { id: 'run-1' }, error: null }
+            return OK
+        })
+        expect(await runMorningPlanner(client, 'user-1', { trigger: 'schedule' }, unusedDeps('07:00'))).toEqual({ status: 'outside_window', runId: 'run-1' })
+    })
+})

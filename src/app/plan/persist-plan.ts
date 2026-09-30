@@ -1,20 +1,25 @@
-import { createClient } from '@/utils/supabase/server'
+import type { SupabaseClient } from '@supabase/supabase-js'
 import { MAX_WEEKLY_EFFORTS, type PlannedSlot } from '@/utils/planner/schedule'
+import { retirePlanFrom } from '@/utils/planner/plan-rows'
 import type { ActionResult } from './action-types'
 
-type SupabaseClient = Awaited<ReturnType<typeof createClient>>
-
 /**
- * Replaces the user's saved plan with `slots`. Shared by `savePlan` and
- * `scheduleWithGoogle` so the latter doesn't have to re-authenticate just to
- * reuse this logic — callers already hold an authenticated `supabase` +
- * `userId`. Not a Server Action itself (no `'use server'`): it takes a
- * Supabase client instance, which isn't a valid Server Action argument.
+ * Replaces the user's plan from `today` on with `slots`. Shared by
+ * `savePlan` and `scheduleWithGoogle` so the latter doesn't have to
+ * re-authenticate just to reuse this logic — callers already hold an
+ * authenticated `supabase` + `userId`. Not a Server Action itself (no
+ * `'use server'`): it takes a Supabase client instance, which isn't a valid
+ * Server Action argument.
+ *
+ * Planner 2.0 (spec §5.3): rows are retired, not deleted, so their calendar
+ * events can be removed by the reconcile; commitments and past rows are
+ * left alone; new rows are marked source = 'manual'.
  */
 export async function persistPlanRows(
     supabase: SupabaseClient,
     userId: string,
     slots: PlannedSlot[],
+    today: string,
 ): Promise<ActionResult> {
     // Never trust the client payload: cap the count and confirm every referenced
     // activity type belongs to this user (the FK only checks existence).
@@ -38,12 +43,8 @@ export async function persistPlanRows(
         }
     }
 
-    const { error: deleteError } = await supabase
-        .from('planned_sessions')
-        .delete()
-        .eq('user_id', userId)
-
-    if (deleteError) return { error: deleteError.message }
+    const retired = await retirePlanFrom(supabase, userId, today)
+    if (retired.error) return { error: 'Could not replace your saved plan. Try again.' }
 
     if (slots.length === 0) {
         return { success: true }
@@ -55,6 +56,7 @@ export async function persistPlanRows(
         planned_date: slot.date,
         planned_time: slot.time,
         duration_minutes: slot.durationMinutes ?? null,
+        source: 'manual',
     }))
 
     const { error: insertError } = await supabase.from('planned_sessions').insert(rows)
