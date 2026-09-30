@@ -40,6 +40,8 @@ export type EffortRequest = {
 export type BusyInterval = {
     start: string
     end: string
+    /** The Google event behind this interval, when known. Lets the coach ignore its own events (Planner 2.0, deviation D7). */
+    eventId?: string
 }
 
 /** Daily window within which sessions may be scheduled. 24h `HH:mm`. */
@@ -59,6 +61,18 @@ export type HistorySession = {
     load?: number | null
 }
 
+/**
+ * Display-only detail for a saved plan row (Planner 2.0 §9.2). The page sets
+ * it from planned_sessions; the scheduler never does.
+ */
+export type PlanSlotDetails = {
+    id: string
+    title: string | null
+    notes: string | null
+    intensity: 'easy' | 'moderate' | 'hard' | null
+    source: 'manual' | 'agent' | 'commitment'
+}
+
 export type PlannedSlot = {
     activityTypeId: string
     /** yyyy-MM-dd within the planning window. */
@@ -69,6 +83,8 @@ export type PlannedSlot = {
     durationMinutes?: number
     /** True when calendar-aware scheduling could not find a conflict-free slot for this session. */
     unplaceable?: boolean
+    /** Present only for rows read back from planned_sessions. */
+    details?: PlanSlotDetails
 }
 
 export type ValidationResult = { ok: true } | { ok: false; error: string }
