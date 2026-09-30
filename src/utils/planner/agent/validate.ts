@@ -126,8 +126,14 @@ export function validateAgentPlan(plan: AgentPlan, brief: Brief): ValidationResu
     return violations.length === 0 ? { ok: true } : { ok: false, violations }
 }
 
+/**
+ * At most `limit` characters, counted by code point so an emoji is never
+ * split: a lone surrogate is invalid JSON to Postgres and would fail the
+ * write.
+ */
 function cut(text: string, limit: number): string {
-    return text.length <= limit ? text : `${text.slice(0, limit - 1).trimEnd()}…`
+    const chars = Array.from(text)
+    return chars.length <= limit ? text : `${chars.slice(0, limit - 1).join('').trimEnd()}…`
 }
 
 /** Deviation D9: text caps are enforced by cutting, never by failing the plan. */

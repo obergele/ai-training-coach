@@ -122,6 +122,19 @@ describe('clampAgentPlan', () => {
         expect(plan.changes).toHaveLength(300)
     })
 
+    it('never splits an emoji at the cut, counting characters by code point', () => {
+        const loneSurrogate = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/
+        // 58 characters put the emoji across the 59-character boundary; 59 put it just past.
+        for (const ascii of [58, 59]) {
+            const title = clampAgentPlan(agentPlan([proposed({ title: `${'a'.repeat(ascii)}\u{1F3C3} then more text` })])).plan[0].title
+            expect(title).not.toMatch(loneSurrogate)
+            expect(Array.from(title).length).toBeLessThanOrEqual(60)
+            expect(title.endsWith('\u2026')).toBe(true)
+        }
+        const sixtyWithEmoji = `${'a'.repeat(55)}${'\u{1F3C3}'.repeat(5)}`
+        expect(clampAgentPlan(agentPlan([proposed({ title: sixtyWithEmoji })])).plan[0].title).toBe(sixtyWithEmoji)
+    })
+
     it('leaves text within its limit untouched', () => {
         const plan = agentPlan([proposed({ title: 'Easy run' })])
         expect(clampAgentPlan(plan)).toEqual(plan)
