@@ -4,10 +4,10 @@ name: Morning planner
 # UTC: 07:07–12:37 Europe/Helsinki in winter, 08:07–13:37 in summer. That
 # spans the owner's 08:00–12:30 window in both daylight-saving states except,
 # in summer, its first seven minutes, which cost nothing: the plan waits for
-# the watch to sync after waking anyway. Until Wave 2 adds the route's local-time gate, every slot in this
-# window syncs Garmin; the gate will then discard the slots outside the
-# owner's actual morning. This job holds no logic: it signs in as the owner
-# and calls one route.
+# the watch to sync after waking anyway. The route's local-time gate discards
+# the slots outside the owner's 08:00-12:30 morning; the rest run the Morning
+# Coach, which plans once, on the first slot that sees last night's sleep.
+# This job holds no logic: it signs in as the owner and calls one route.
 #
 # GitHub's own schedule is not reliable enough to be the only clock. In the
 # first two mornings after merge it started 1 of 17 slots; the rest were
@@ -18,8 +18,9 @@ name: Morning planner
 #     workflow_dispatch API at minutes 22 and 52 of the same hours. Dispatch
 #     events do not go through the schedule queue. The two clocks are offset
 #     so that either one alone still gives a slot every 30 minutes.
-# A duplicate call is harmless: the sync upserts, and the concurrency group
-# below queues a second run behind the first.
+# A duplicate call is harmless: the concurrency group below queues it, the
+# route's run lock answers "busy" to an overlap, and once the day is planned
+# every later slot answers "already_planned".
 #
 # Scheduled workflows fire only from the default branch, so this clock
 # starts after this branch is merged.
@@ -40,7 +41,7 @@ concurrency:
 jobs:
   run:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 8
     steps:
       - name: Sign in as the owner and call the planner route
         env:
@@ -63,9 +64,12 @@ jobs:
           if [ -z "$token" ]; then echo "::error::sign-in returned no access token"; exit 1; fi
           echo "::add-mask::$token"
 
-          # --fail turns the route's 502 (sync_error) into a failed step, so
-          # GitHub's failure email is the alert. 200s are recorded and forgotten.
-          curl -sS --fail -X POST "$APP_URL/api/planner/run" \
+          # --fail turns the route's 502 (a run that asks for an alert:
+          # failed_final, a non-transient Claude error, an unexpected throw)
+          # into a failed step, so GitHub's failure email is the alarm.
+          # 200s are recorded and forgotten. --max-time covers the route's
+          # 300 s maxDuration plus network.
+          curl -sS --fail --max-time 330 -X POST "$APP_URL/api/planner/run" \
             -H "Authorization: Bearer $token" \
             -H "Content-Type: application/json" \
             --data '{"trigger":"schedule"}'

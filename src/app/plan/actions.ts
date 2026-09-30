@@ -6,6 +6,10 @@ import { type PlannedSlot, type Timeframe } from '@/utils/planner/schedule'
 import { retirePlanFrom } from '@/utils/planner/plan-rows'
 import { persistPlanRows } from './persist-plan'
 import { getRequestToday } from './request-timezone'
+import { getMyTier } from '@/utils/profile/get-tier'
+import { runMorningPlanner } from '@/utils/planner/agent/run'
+import { replanMessage } from '@/utils/planner/agent/copy'
+import type { ReplanResult } from './action-types'
 
 const TIME_FORMAT = /^\d{2}:\d{2}$/
 
@@ -65,4 +69,22 @@ export async function saveTimeframe(timeframe: Timeframe) {
 
     revalidatePath('/plan')
     return { success: true }
+}
+
+/**
+ * Re-plan now (spec §3.3): the Morning Coach on demand, including the
+ * Garmin fetch, for the mornings the watch syncs late. Skips the window and
+ * already-planned gates; still refuses stale readiness. Runs inside this
+ * page's function, whose maxDuration is set on page.tsx.
+ */
+export async function replanNow(): Promise<ReplanResult> {
+    const supabase = await createClient()
+    const { data: userData } = await supabase.auth.getUser()
+    if (!userData?.user) return { error: 'Not authenticated' }
+    // The middleware already keeps competitors off /plan; this keeps the action honest on its own.
+    if ((await getMyTier()) !== 'full') return { error: 'The coach is not available on this account.' }
+
+    const result = await runMorningPlanner(supabase, userData.user.id, { trigger: 'manual' })
+    revalidatePath('/plan')
+    return { status: result.status, message: replanMessage(result) }
 }
