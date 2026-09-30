@@ -2,7 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { formatInTimeZone } from 'date-fns-tz'
 import { syncGarmin } from '@/utils/garmin/sync'
 import { syncPlanToCalendar, type CalendarSyncResult } from '@/utils/planner/calendar-sync'
-import { getPlannerTimezone } from '@/utils/planner/settings'
+import { readPlannerTimezone } from '@/utils/planner/settings'
 import { applyPlanDiff } from './apply'
 import { buildBrief } from './brief'
 import { anthropicTransport, planWithCoach } from './call'
@@ -164,7 +164,14 @@ export async function runMorningPlanner(
 ): Promise<RunResult> {
     const startedAt = deps.now()
     const deadline = startedAt.getTime() + RUN_BUDGET_MS - APPLY_RESERVE_MS
-    const timezone = await getPlannerTimezone(supabase, userId)
+    // A failed read must not become 'UTC': the wrong timezone plans the wrong
+    // day. No lock yet, so no row: there is no clock to date one with.
+    const settings = await readPlannerTimezone(supabase, userId)
+    if (!settings.ok) {
+        console.error('planner timezone read failed:', settings.error)
+        return { status: 'failed_retryable', alert: true, message: settings.error }
+    }
+    const { timezone } = settings
     const clock: PlannerClock = {
         today: formatInTimeZone(startedAt, timezone, 'yyyy-MM-dd'),
         localTime: formatInTimeZone(startedAt, timezone, 'HH:mm'),
