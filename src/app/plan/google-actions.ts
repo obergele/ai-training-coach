@@ -2,7 +2,6 @@
 
 import { createClient } from '@/utils/supabase/server'
 import { revalidatePath } from 'next/cache'
-import { cookies } from 'next/headers'
 import { addDays, addMinutes, format, parseISO, startOfDay } from 'date-fns'
 import { fromZonedTime, toZonedTime } from 'date-fns-tz'
 import {
@@ -15,94 +14,11 @@ import {
     type PlannedSlot,
     type Timeframe,
 } from '@/utils/planner/schedule'
-import { fetchBusyIntervals, insertCalendarEvent } from '@/utils/google/calendar'
-import { refreshAccessToken } from '@/utils/google/oauth'
-import { decryptToken, encryptToken } from '@/utils/google/token-crypto'
+import { insertCalendarEvent } from '@/utils/google/calendar'
+import { getValidAccessToken } from '@/utils/google/access-token'
+import { fetchNaiveBusyIntervals } from '@/utils/google/naive-time'
+import { getRequestTimeZone } from './request-timezone'
 import { persistPlanRows } from './persist-plan'
-
-type SupabaseClient = Awaited<ReturnType<typeof createClient>>
-
-/**
- * Returns a valid Google access token for the user, refreshing it (and
- * caching the refreshed token) if the cached one is missing or expired.
- * Returns null when the refresh token itself has been revoked, or when the
- * stored credential can't be decrypted (corrupted row, rotated encryption
- * key) — callers should treat both as "disconnected" and ask the user to
- * reconnect. `refresh_token`/`access_token` are encrypted at rest; this is
- * the single place that decrypts them for use and re-encrypts before caching
- * a refreshed token.
- */
-async function getValidAccessToken(
-    supabase: SupabaseClient,
-    userId: string,
-    credentials: { refresh_token: string; access_token: string | null; access_token_expires_at: string | null },
-): Promise<string | null> {
-    let refreshToken: string
-    let cachedAccessToken: string | null = null
-    try {
-        refreshToken = decryptToken(credentials.refresh_token)
-        if (credentials.access_token) cachedAccessToken = decryptToken(credentials.access_token)
-    } catch (err) {
-        console.error(
-            'Failed to decrypt Google Calendar credentials:',
-            err instanceof Error ? err.message : 'unknown error',
-        )
-        return null
-    }
-
-    const stillValid =
-        cachedAccessToken &&
-        credentials.access_token_expires_at &&
-        parseISO(credentials.access_token_expires_at).getTime() > Date.now() + 60_000
-
-    if (stillValid) return cachedAccessToken
-
-    const refreshed = await refreshAccessToken(refreshToken)
-    if ('error' in refreshed) return null
-
-    await supabase
-        .from('google_calendar_credentials')
-        .update({
-            access_token: encryptToken(refreshed.accessToken),
-            access_token_expires_at: new Date(refreshed.expiresAt).toISOString(),
-        })
-        .eq('user_id', userId)
-
-    return refreshed.accessToken
-}
-
-/**
- * The user's IANA timezone, set client-side (the server has no timezone of
- * its own to assume). Falls back to UTC on the rare first request before the
- * client has had a chance to set the cookie.
- */
-async function getUserTimeZone(): Promise<string> {
-    const cookieStore = await cookies()
-    return cookieStore.get('tz')?.value || 'UTC'
-}
-
-/** Converts a real (absolute) Google Calendar interval into the naive local frame `schedule.ts` operates in. */
-function toNaiveLocal(interval: BusyInterval, timeZone: string): BusyInterval {
-    return {
-        start: format(toZonedTime(parseISO(interval.start), timeZone), "yyyy-MM-dd'T'HH:mm:ss"),
-        end: format(toZonedTime(parseISO(interval.end), timeZone), "yyyy-MM-dd'T'HH:mm:ss"),
-    }
-}
-
-/** Fetches Google Calendar busy intervals in `[rangeStart, rangeEnd)`, in the naive local frame. */
-async function fetchNaiveBusyIntervals(
-    accessToken: string,
-    rangeStart: Date,
-    rangeEnd: Date,
-    timeZone: string,
-): Promise<BusyInterval[]> {
-    const googleBusy = await fetchBusyIntervals(
-        accessToken,
-        fromZonedTime(rangeStart, timeZone).toISOString(),
-        fromZonedTime(rangeEnd, timeZone).toISOString(),
-    )
-    return googleBusy.map(interval => toNaiveLocal(interval, timeZone))
-}
 
 /** Disconnects Google Calendar: deletes the stored refresh token. */
 export async function disconnectGoogle() {
@@ -130,7 +46,7 @@ export async function scheduleWithGoogle(
     efforts: EffortRequest[],
     start: 'today' | 'tomorrow' = 'today',
 ) {
-    const timeZone = await getUserTimeZone()
+    const timeZone = await getRequestTimeZone()
     const supabase = await createClient()
     const { data: userData } = await supabase.auth.getUser()
     if (!userData?.user) return { error: 'Not authenticated' }
@@ -218,7 +134,7 @@ export async function scheduleWithGoogle(
  * can't silently collide with an event that exists now.
  */
 export async function pushPlanToGoogle(slots: PlannedSlot[]) {
-    const timeZone = await getUserTimeZone()
+    const timeZone = await getRequestTimeZone()
     const supabase = await createClient()
     const { data: userData } = await supabase.auth.getUser()
     if (!userData?.user) return { error: 'Not authenticated' }
