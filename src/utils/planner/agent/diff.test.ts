@@ -1,7 +1,8 @@
 import { describe, it, expect } from 'vitest'
+import { buildBrief } from './brief'
 import { diffPlan } from './diff'
 import { commitmentSlots } from './window'
-import { CLOCK, GYM, RUN, TENNIS, planRow, proposed } from './__fixtures__/fixtures'
+import { CLOCK, GYM, RUN, TENNIS, baseInputs, planRow, proposed } from './__fixtures__/fixtures'
 import type { PlanRow, ProposedSession } from './types'
 
 const TUESDAY_TENNIS = commitmentSlots(
@@ -111,5 +112,42 @@ describe('diffPlan', () => {
             cancel: ['b'],
             insert: [expect.objectContaining({ planned_date: '2026-10-11', source: 'agent' })],
         })
+    })
+
+    it('keeps every saved session when the model re-proposes the brief’s current plan verbatim', () => {
+        const inputs = baseInputs({
+            planRows: [
+                ...baseInputs().planRows,
+                planRow({
+                    id: 'row-2', activity_type_id: GYM, planned_date: '2026-10-09', planned_time: '17:00:00',
+                    duration_minutes: 60, title: 'Full body', notes: 'Squat, press, row.', intensity: 'moderate',
+                }),
+            ],
+        })
+        const brief = buildBrief(inputs)
+        const proposal: ProposedSession[] = brief.current_plan
+            .filter(entry => !entry.locked && !entry.started)
+            .map(entry => ({
+                date: entry.date,
+                activity_type_id: entry.activity_type_id,
+                start_time: entry.start_time ?? '',
+                duration_minutes: entry.duration_minutes ?? 0,
+                title: entry.title ?? '',
+                intensity: entry.intensity ?? 'easy',
+                notes: entry.notes ?? '',
+            }))
+        expect(proposal).toHaveLength(2)
+
+        const result = diffPlan({
+            saved: inputs.planRows,
+            proposal,
+            commitments: commitmentSlots(inputs.profile.commitments, CLOCK.today),
+            clock: CLOCK,
+        })
+
+        expect([...result.keep].sort()).toEqual(['row-1', 'row-2', 'row-c'])
+        expect(result.update).toEqual([])
+        expect(result.cancel).toEqual([])
+        expect(result.insert).toEqual([])
     })
 })

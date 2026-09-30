@@ -147,6 +147,7 @@ export function buildBrief(inputs: BriefInputs): Brief {
                 duration_minutes: r.duration_minutes,
                 activity_type_id: r.activity_type_id,
                 title: r.title,
+                notes: r.notes,
                 intensity: r.intensity,
                 source: r.source,
                 locked: r.source === 'commitment',

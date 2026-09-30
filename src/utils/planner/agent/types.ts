@@ -270,6 +270,7 @@ export type Brief = {
         duration_minutes: number | null
         activity_type_id: string
         title: string | null
+        notes: string | null
         intensity: Intensity | null
         source: PlanSource
         locked: boolean
