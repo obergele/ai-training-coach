@@ -120,6 +120,8 @@ check if the brief ever stops.
 Hobby plan with Fluid compute allows 300 s; a full run is 30–45 s (Garmin 3–8 s, Claude
 10–25 s, calendar 1–3 s).
 
+*Revised in Wave 2 (plan deviation D3): maxDuration = 300 on the route and on the Plan page, because two Claude attempts cannot fit in 120 s.*
+
 - **Excluded from the middleware matcher**, like `api/push/send`, because a cookie-less
   request would otherwise be redirected to `/login`. The route authenticates itself: it
   reads the bearer token, builds a Supabase client with that token as the `Authorization`
@@ -135,6 +137,8 @@ the page segment. It authenticates the normal way and calls `runMorningPlanner` 
 `trigger: 'manual'`. A manual run skips the time-window gate and the already-planned
 gate, but **still requires fresh data**: if Garmin has no sleep for last night, the action
 returns `waiting_sync` and the card says the watch has not synced.
+
+*Revised in Wave 2 (plan deviation D3): the Plan page segment sets maxDuration = 300, like the route, because Re-plan runs the same coach with the same two-attempt budget.*
 
 ### 3.4 `runMorningPlanner`
 
@@ -162,6 +166,8 @@ row.
    - no fresh readiness (§4.4) → `waiting_sync`; on a scheduled trigger at local time
      11:30 or later this becomes `no_data`, final for the day, and one push goes out:
      "No Garmin sync this morning. Yesterday's plan stands. Tap Re-plan after syncing."
+
+   *Revised in Wave 2 (plan deviation D4): the window and final-for-the-day gates run before the Garmin sync, and the latter fires on any final status, so a bad morning is pushed once.*
 4. **Plan** (§6): brief, Claude, validate, one retry.
 5. **Apply** (§7): database diff, calendar reconcile, push.
 6. **Finalise**: `done`, with `calendar_synced`, `push_sent`, tokens and timings.
@@ -360,6 +366,8 @@ the new ones with source `manual`. `pushPlanToGoogle` is replaced by `syncPlanTo
   `output_config: { effort: 'high', format: zodOutputFormat(AgentPlanSchema) }`.
   Adaptive thinking by default (the `thinking` parameter is omitted). `max_tokens` 8000,
   request timeout 90 s, the SDK's default two retries on 429/5xx.
+
+  *Revised in Wave 2 (plan deviations D1-D3): model claude-opus-5-5, fallbacks: "default", SDK retries off with deadline-bounded attempts, max_tokens 16000.*
 - The system prompt is a constant in `src/utils/planner/agent/prompt.ts`; the brief is the
   single user message, as JSON. The system prompt carries: the role (an endurance coach
   for one athlete); principles (polarised weeks, one quality session at a time, back off
