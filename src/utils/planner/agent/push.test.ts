@@ -61,4 +61,10 @@ describe.skipIf(!stackIsUp)('sendPlannerPush', () => {
         sendToSubscriptions.mockRejectedValue(new Error('VAPID configuration is incomplete, missing: VAPID_SUBJECT'))
         expect(await sendPlannerPush(user, userId, message)).toEqual({ delivered: 0, error: 'VAPID configuration is incomplete, missing: VAPID_SUBJECT' })
     })
+
+    it('hides any other thrown message, which could echo the VAPID subject', async () => {
+        await user.from('push_subscriptions').insert({ user_id: userId, endpoint: `https://push.example.test/${stamp}-d`, p256dh: 'k', auth: 'a' })
+        sendToSubscriptions.mockRejectedValue(new Error('Vapid subject is not a valid URL: mailto:someone@example.test'))
+        expect(await sendPlannerPush(user, userId, message)).toEqual({ delivered: 0, error: 'push failed' })
+    })
 })

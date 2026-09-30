@@ -30,8 +30,12 @@ export async function sendPlannerPush(
     try {
         outcomes = await sendToSubscriptions(data, { ...message, url: PLANNER_PUSH_URL, tag: PLANNER_PUSH_TAG })
     } catch (err) {
-        // configureVapid's message names missing variables, never values.
-        return { delivered: 0, error: err instanceof Error ? err.message : 'push failed' }
+        // Only configureVapid's message passes through: it names missing
+        // variables, never values. Anything else (a web-push validation
+        // error can echo the VAPID mailto subject, an email) is reduced to a
+        // fixed string so nothing sensitive reaches the run row.
+        const known = err instanceof Error && err.message.startsWith('VAPID configuration is incomplete')
+        return { delivered: 0, error: known ? (err as Error).message : 'push failed' }
     }
 
     const gone = outcomes.filter(outcome => outcome.gone).map(outcome => outcome.subscriptionId)

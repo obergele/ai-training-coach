@@ -181,8 +181,11 @@ export async function runMorningPlanner(
         return { status, runId, ...extra }
     }
     // Deviation D5: the person who tapped Re-plan is looking at the answer.
-    const push = async (message: { title: string; body: string }): Promise<number> =>
-        scheduled ? (await deps.sendPush(supabase, userId, message)).delivered : 0
+    const push = async (message: { title: string; body: string }): Promise<{ delivered: number; error: string | null }> => {
+        if (!scheduled) return { delivered: 0, error: null }
+        const sent = await deps.sendPush(supabase, userId, message)
+        return { delivered: sent.delivered, error: sent.error ?? null }
+    }
 
     try {
         // 2. Window (scheduled only).
@@ -215,13 +218,13 @@ export async function runMorningPlanner(
         if (sync.status === 'disconnected') {
             const sent = await push(PUSH_COPY.garminDisconnected)
             return await finish('garmin_disconnected', {
-                error: `garmin ${sync.reason}`,
+                error: [`garmin ${sync.reason}`, sent.error].filter(Boolean).join('; '),
                 message_title: PUSH_COPY.garminDisconnected.title,
                 message_body: PUSH_COPY.garminDisconnected.body,
-                push_sent: sent,
+                push_sent: sent.delivered,
             })
         }
-        const syncError = sync.status === 'error' ? sync.message : null
+        const syncError = sync.status === 'error' ? sync.message : sync.warnings.length > 0 ? sync.warnings.join('; ') : null
 
         // 5. Freshness.
         const fresh = await readFreshness(supabase, userId, clock)
@@ -233,7 +236,8 @@ export async function runMorningPlanner(
                     sync_error: syncError,
                     message_title: PUSH_COPY.noData.title,
                     message_body: PUSH_COPY.noData.body,
-                    push_sent: sent,
+                    push_sent: sent.delivered,
+                    error: sent.error,
                 })
             }
             return await finish('waiting_sync', { sync_error: syncError })
@@ -258,7 +262,8 @@ export async function runMorningPlanner(
                 violations: coach.violations,
                 message_title: PUSH_COPY.planningFailed.title,
                 message_body: PUSH_COPY.planningFailed.body,
-                push_sent: sent,
+                push_sent: sent.delivered,
+                error: sent.error,
                 ...usage,
             }, { alert: true })
         }
@@ -282,7 +287,7 @@ export async function runMorningPlanner(
         const sent = await push({ title: coach.plan.push.title, body })
         // On a done run, `error` carries the non-fatal notes: a calendar
         // failure and any loader warning (e.g. an unparseable profile, spec §5.2).
-        const notes = [calendar?.status === 'error' ? calendar.message : null, ...warnings].filter((note): note is string => note !== null)
+        const notes = [calendar?.status === 'error' ? calendar.message : null, sent.error, ...warnings].filter((note): note is string => note !== null)
 
         return await finish('done', {
             sync_error: syncError,
@@ -293,7 +298,7 @@ export async function runMorningPlanner(
             message_title: coach.plan.push.title,
             message_body: body,
             calendar_synced: calendar === null ? null : calendar.status === 'synced',
-            push_sent: sent,
+            push_sent: sent.delivered,
             error: notes.length > 0 ? notes.join('; ') : null,
             ...usage,
         }, { message: coach.plan.today.headline })

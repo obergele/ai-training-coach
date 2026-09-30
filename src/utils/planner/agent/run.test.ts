@@ -248,4 +248,28 @@ describe.skipIf(!stackIsUp)('runMorningPlanner', () => {
         expect(await runMorningPlanner(user, userId, { trigger: 'schedule' }, d)).toMatchObject({ status: 'failed_retryable', alert: true })
         expect((await runs())[0]).toMatchObject({ status: 'failed_retryable', error: 'unexpected: RangeError' })
     })
+
+    const VAPID_ERROR = 'VAPID configuration is incomplete, missing: VAPID_SUBJECT'
+
+    it('records a push failure on a done run', async () => {
+        await makeFresh()
+        const d = deps('09:00', { sendPush: vi.fn<PlannerDeps['sendPush']>().mockResolvedValue({ delivered: 0, error: VAPID_ERROR }) })
+        expect(await runMorningPlanner(user, userId, { trigger: 'schedule' }, d)).toMatchObject({ status: 'done' })
+        const [row] = await runs()
+        expect(row.push_sent).toBe(0)
+        expect(row.error).toContain(VAPID_ERROR)
+    })
+
+    it('records a push failure on a no_data run', async () => {
+        const d = deps('11:40', { sendPush: vi.fn<PlannerDeps['sendPush']>().mockResolvedValue({ delivered: 0, error: VAPID_ERROR }) })
+        expect(await runMorningPlanner(user, userId, { trigger: 'schedule' }, d)).toMatchObject({ status: 'no_data' })
+        expect((await runs())[0].error).toBe(VAPID_ERROR)
+    })
+
+    it('records Garmin endpoint warnings as sync_error on a synced run', async () => {
+        await makeFresh()
+        const d = deps('09:00', { syncGarmin: vi.fn<PlannerDeps['syncGarmin']>().mockResolvedValue({ status: 'synced', daysUpserted: 2, activitiesUpserted: 0, warnings: ['sleep 2026-10-06: 503'] }) })
+        expect(await runMorningPlanner(user, userId, { trigger: 'schedule' }, d)).toMatchObject({ status: 'done' })
+        expect((await runs())[0].sync_error).toBe('sleep 2026-10-06: 503')
+    })
 })
