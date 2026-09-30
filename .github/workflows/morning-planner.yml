@@ -1,11 +1,23 @@
 name: Morning planner
 
-# The Morning Coach's clock (spec §3.1). Every 30 minutes from 05:00 to 10:30
+# The Morning Coach's clock (spec §3.1). Every 30 minutes from 05:07 to 10:37
 # UTC, which covers 08:00–12:30 Europe/Helsinki in both daylight-saving
 # states. Until Wave 2 adds the route's local-time gate, every slot in this
 # window syncs Garmin; the gate will then discard the slots outside the
 # owner's actual morning. This job holds no logic: it signs in as the owner
 # and calls one route.
+#
+# GitHub's own schedule is not reliable enough to be the only clock. In the
+# first two mornings after merge it started 1 of 17 slots; the rest were
+# dropped without a trace. Two things compensate:
+#   - minutes 7 and 37, not */30: GitHub documents the start of the hour as
+#     its high-load time, when scheduled runs are delayed or dropped;
+#   - an external timer (cron-job.org, README §5 step 4) calls the
+#     workflow_dispatch API at minutes 22 and 52 of the same hours. Dispatch
+#     events do not go through the schedule queue. The two clocks are offset
+#     so that either one alone still gives a slot every 30 minutes.
+# A duplicate call is harmless: the sync upserts, and the concurrency group
+# below queues a second run behind the first.
 #
 # Scheduled workflows fire only from the default branch, so this clock
 # starts after this branch is merged.
@@ -16,7 +28,7 @@ name: Morning planner
 
 on:
   schedule:
-    - cron: '*/30 5-10 * * *'
+    - cron: '7,37 5-10 * * *'
   workflow_dispatch:
 
 concurrency:

@@ -63,7 +63,8 @@ later reader does not re-litigate it without new information.
 Three pieces:
 
 ```
-GitHub Actions (cron, */30 05:00-10:30 UTC)          Plan page: "Re-plan now"
+GitHub Actions (cron :07/:37 + external dispatch     Plan page: "Re-plan now"
+                :22/:52, 05:00-10:59 UTC)
   sign in as owner -> POST /api/planner/run               Server Action
                  \                                          /
                   v                                        v
@@ -80,10 +81,13 @@ GitHub Actions (cron, */30 05:00-10:30 UTC)          Plan page: "Re-plan now"
 
 ### 3.1 The clock
 
-`.github/workflows/morning-planner.yml`, `schedule: '*/30 5-10 * * *'` plus
-`workflow_dispatch`. 05:00–10:30 UTC covers 08:00–12:00 Europe/Helsinki in both
-daylight-saving states; the route's local-time gate discards the slots that fall outside.
-Two extra no-op calls a day is the cost; it is free.
+`.github/workflows/morning-planner.yml`, `schedule: '7,37 5-10 * * *'` plus
+`workflow_dispatch`, and an external timer (cron-job.org) that calls the
+`workflow_dispatch` API at `22,52 5-10 * * *` UTC. *Revised 2026-09-30: the first
+version used `*/30` and GitHub's schedule alone; see "GitHub facts" below.* The hours
+05–10 UTC cover 08:00–12:00 Europe/Helsinki in both daylight-saving states; the route's
+local-time gate discards the slots that fall outside. A few no-op calls a day is the
+cost; it is free.
 
 Steps: sign in to Supabase Auth with the owner's email and password (password grant against
 `/auth/v1/token`), then `POST $APP_URL/api/planner/run` with `Authorization: Bearer
@@ -93,10 +97,20 @@ group: morning-planner, cancel-in-progress: false }` so a delayed slot queues be
 running one instead of overlapping it.
 
 GitHub facts that matter: the repo is private on a free account, which includes 2,000
-runner minutes a month; this job uses about 90. Scheduled runs can start 5–30 minutes
-late at busy hours. GitHub disables schedules on a repository with no activity for 60
-days; this repository will not hit that, but it is the first thing to check if the brief
-ever stops.
+runner minutes a month; this job uses about 180 with both clocks firing. Scheduled runs
+are not only late at busy hours, they are dropped: in the first two mornings after merge
+(2026-09-29/30) the `*/30` schedule started 1 of 17 slots, and that one at least 45 minutes
+late. Hence two clocks. GitHub documents the start of the hour as its high-load time, so the
+schedule moved to minutes 7 and 37. `workflow_dispatch` events do not go through the
+schedule queue, so the external timer at minutes 22 and 52 is the dependable clock and
+GitHub's schedule the backup; the offset means either one alone still gives a slot every
+30 minutes. The external timer holds a fine-grained GitHub token limited to this
+repository's Actions (read and write) and nothing else; it never sees the owner's app
+login, which stays in GitHub secrets. Duplicate calls are harmless: the Garmin sync
+upserts, the concurrency group queues the second run, and Wave 2's run lock and
+`already_planned` gate stop a second plan. GitHub disables schedules on a repository with
+no activity for 60 days; this repository will not hit that, but it is the first thing to
+check if the brief ever stops.
 
 ### 3.2 The route
 
@@ -631,8 +645,8 @@ exception, and the README feature list.
 - The Tuesday practice is already on the owner's Google Calendar, so it appears as a busy
   block and needs no event from us. If it is not, the commitment is still enforced and
   the owner adds the calendar entry by hand once.
-- Supabase Auth's password-grant rate limit tolerates twelve sign-ins a day from one IP:
-  one per cron slot, 05:00 through 10:30 UTC every 30 minutes (§3.1).
+- Supabase Auth's password-grant rate limit tolerates up to twenty-four sign-ins a day:
+  one per slot of either clock, minutes 07/22/37/52 of 05–10 UTC (§3.1).
 - The watch produces `hrvSummary` and a sleep record with an end timestamp; if HRV is
   absent the brief carries nulls and the coach is told.
 - Vercel's project has Fluid compute on (the default), so `maxDuration = 120` is honoured
