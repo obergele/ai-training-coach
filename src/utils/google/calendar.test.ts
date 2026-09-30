@@ -171,7 +171,7 @@ describe('updateCalendarEvent', () => {
     beforeEach(() => vi.stubGlobal('fetch', vi.fn()))
     afterEach(() => vi.unstubAllGlobals())
 
-    const event = { summary: 'Intervals', description: '6×3 min', startISO: '2026-10-08T15:00:00.000Z', endISO: '2026-10-08T16:00:00.000Z', timeZone: 'Europe/Helsinki' }
+    const event = { summary: 'Intervals', description: '6Ã—3 min', startISO: '2026-10-08T15:00:00.000Z', endISO: '2026-10-08T16:00:00.000Z', timeZone: 'Europe/Helsinki' }
 
     it('PATCHes the event by id', async () => {
         const mock = fetch as ReturnType<typeof vi.fn>
@@ -182,7 +182,7 @@ describe('updateCalendarEvent', () => {
         expect(url).toBe('https://www.googleapis.com/calendar/v3/calendars/primary/events/evt%2F1')
         expect(init.method).toBe('PATCH')
         expect(init.headers.Authorization).toBe('Bearer token-123')
-        expect(JSON.parse(init.body)).toMatchObject({ summary: 'Intervals', description: '6×3 min', start: { dateTime: event.startISO } })
+        expect(JSON.parse(init.body)).toMatchObject({ summary: 'Intervals', description: '6Ã—3 min', start: { dateTime: event.startISO } })
     })
 
     it('clears the description when the row no longer has notes', async () => {
