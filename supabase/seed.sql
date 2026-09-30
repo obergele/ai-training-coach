@@ -333,11 +333,28 @@ VALUES (
     '11111111-1111-4111-8111-111111111111',
     (now() AT TIME ZONE 'Europe/Helsinki')::date,
     'schedule', 'done', '08:37',
-    '{"plan":[{"date":"2026-01-01","activity_type_id":"a0000000-0000-4000-8000-000000000001","start_time":"07:00","duration_minutes":45,"title":"Easy run","intensity":"easy","notes":"Zone 2."}],
-      "today":{"headline":"Easy start to the week","guidance":"HRV is below your weekly average after a short night. Keep today to mobility; tennis practice tonight is enough load."},
-      "push":{"title":"Easy start","body":"Mobility today, tennis tonight, easy run tomorrow."},
-      "changes":"Moved intervals from tomorrow to later in the week.",
-      "rationale":"Overnight HRV dropped to LOW and sleep was short, so the hard session moves back and the week opens with easy volume."}'::jsonb,
+    -- The output's plan is the same three sessions the planned_sessions insert
+    -- above creates (same relative dates, times and text), so the run row and
+    -- the plan agree, as they would after a real run.
+    jsonb_build_object(
+        'plan', jsonb_build_array(
+            jsonb_build_object('date', to_char(CURRENT_DATE + 1, 'YYYY-MM-DD'), 'activity_type_id', 'a0000000-0000-4000-8000-000000000001',
+                'start_time', '07:00', 'duration_minutes', 45, 'title', 'Easy run', 'intensity', 'easy',
+                'notes', 'Zone 2, conversational. 10 min easy, 25 min steady, 10 min easy.'),
+            jsonb_build_object('date', to_char(CURRENT_DATE + 2, 'YYYY-MM-DD'), 'activity_type_id', 'a0000000-0000-4000-8000-000000000002',
+                'start_time', '17:30', 'duration_minutes', 60, 'title', 'Full body strength', 'intensity', 'moderate',
+                'notes', 'Squat 4×6, bench 4×6, row 3×8, plank 3×45 s.'),
+            jsonb_build_object('date', to_char(CURRENT_DATE + 4, 'YYYY-MM-DD'), 'activity_type_id', 'a0000000-0000-4000-8000-000000000001',
+                'start_time', '07:00', 'duration_minutes', 60, 'title', 'Intervals 6×3 min', 'intensity', 'hard',
+                'notes', '15 min warm-up, 6×3 min hard with 2 min easy, 10 min cool-down.')
+        ),
+        'today', jsonb_build_object(
+            'headline', 'Easy start to the week',
+            'guidance', 'HRV is below your weekly average after a short night. Keep today to mobility; tennis practice tonight is enough load.'),
+        'push', jsonb_build_object('title', 'Easy start', 'body', 'Mobility today, tennis tonight, easy run tomorrow.'),
+        'changes', 'Moved intervals from tomorrow to later in the week.',
+        'rationale', 'Overnight HRV dropped to LOW and sleep was short, so the hard session moves back and the week opens with easy volume.'
+    ),
     '{"kept":[],"updated":[],"cancelled":[],"inserted":["b0000000-0000-4000-8000-000000000001","b0000000-0000-4000-8000-000000000002","b0000000-0000-4000-8000-000000000003"]}'::jsonb,
     'Easy start', 'Mobility today, tennis tonight, easy run tomorrow.',
     NULL, 0, 'claude-opus-5-5', 5200, 1900,

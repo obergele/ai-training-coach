@@ -168,6 +168,19 @@ describe.skipIf(!stackIsUp)('runMorningPlanner', () => {
         expect(scheduled.sendPush).toHaveBeenCalledWith(user, userId, PUSH_COPY.garminDisconnected)
     })
 
+    it('records both the dead credential and a failed push on a scheduled run, in that order', async () => {
+        const d = deps('09:00', {
+            syncGarmin: vi.fn<PlannerDeps['syncGarmin']>().mockResolvedValue({ status: 'disconnected', reason: 'rejected' }),
+            sendPush: vi.fn<PlannerDeps['sendPush']>().mockResolvedValue({ delivered: 0, error: 'VAPID configuration is incomplete, missing: VAPID_SUBJECT' }),
+        })
+        expect(await runMorningPlanner(user, userId, { trigger: 'schedule' }, d)).toMatchObject({ status: 'garmin_disconnected' })
+        expect((await runs())[0]).toMatchObject({
+            status: 'garmin_disconnected',
+            error: 'garmin rejected; VAPID configuration is incomplete, missing: VAPID_SUBJECT',
+            push_sent: 0,
+        })
+    })
+
     it('plans on fresh data even when this slot’s Garmin sync failed, and records the failure', async () => {
         await makeFresh()
         const d = deps('09:00', { syncGarmin: vi.fn<PlannerDeps['syncGarmin']>().mockResolvedValue({ status: 'error', message: 'sleep 2026-10-06: 503' }) })
