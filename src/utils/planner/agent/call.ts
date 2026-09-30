@@ -1,5 +1,5 @@
 import Anthropic from '@anthropic-ai/sdk'
-import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod'
+import { PLAN_JSON_SCHEMA } from './plan-schema'
 import { SYSTEM_PROMPT, briefMessage, retryMessage } from './prompt'
 import { clampAgentPlan } from './validate'
 import { agentPlanSchema, type AgentPlan, type Brief, type CoachResult, type CoachUsage, type ValidationResult } from './types'
@@ -36,14 +36,16 @@ export type CoachReply = {
 export type CoachTransport = (request: CoachRequest, options: { timeoutMs: number }) => Promise<CoachReply>
 
 /**
- * The structured-output format, as a plain request field. zodOutputFormat
- * also carries a parse function; that belongs to beta.messages.parse, which
- * THROWS when the reply is not valid JSON or fails the schema (a reply cut
- * off at max_tokens, say). The transport reads the reply itself instead, so
- * an unreadable reply comes back as parsed: null with its real stop reason
- * and gets the corrective retry, and only a genuine API failure throws.
+ * The structured-output format, as a plain request field, with the schema
+ * written out by hand in plan-schema.ts (the SDK's zod helper turned the
+ * intensity enum into description text). The transport uses messages.create
+ * and reads the reply itself, not beta.messages.parse, which THROWS when the
+ * reply is not valid JSON or fails the schema (a reply cut off at
+ * max_tokens, say): an unreadable reply comes back as parsed: null with its
+ * real stop reason and gets the corrective retry, and only a genuine API
+ * failure throws.
  */
-const PLAN_FORMAT = { type: 'json_schema' as const, schema: zodOutputFormat(agentPlanSchema).schema }
+const PLAN_FORMAT = { type: 'json_schema' as const, schema: PLAN_JSON_SCHEMA }
 
 /** The reply's last text block as a plan, or null when it is not one. */
 function readPlan(response: Anthropic.Beta.BetaMessage): AgentPlan | null {

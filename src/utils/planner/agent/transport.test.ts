@@ -2,6 +2,7 @@
 import { describe, it, expect } from 'vitest'
 import Anthropic from '@anthropic-ai/sdk'
 import { PLANNER_MODEL, anthropicTransport, type CoachRequest } from './call'
+import { PLAN_JSON_SCHEMA } from './plan-schema'
 import { agentPlan } from './__fixtures__/fixtures'
 
 /**
@@ -64,7 +65,8 @@ describe('anthropicTransport', () => {
         const outputConfig = body.output_config as { effort: string; format: Record<string, unknown> }
         expect(outputConfig.effort).toBe('high')
         expect(outputConfig.format.type).toBe('json_schema')
-        expect(outputConfig.format.schema).toMatchObject({ type: 'object' })
+        // Exactly the hand-written schema, serialised: the intensity enum reaches the wire.
+        expect(outputConfig.format.schema).toEqual(JSON.parse(JSON.stringify(PLAN_JSON_SCHEMA)))
         expect(Object.keys(outputConfig.format).sort()).toEqual(['schema', 'type'])
         expect(body.messages).toEqual([
             {
