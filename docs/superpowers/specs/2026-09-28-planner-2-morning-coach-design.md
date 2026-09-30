@@ -130,6 +130,8 @@ Hobby plan with Fluid compute allows 300 s; a full run is 30–45 s (Garmin 3–
   account gets 403. This is the same rule the middleware applies to `/plan`.
 - Calls `runMorningPlanner` and returns its result as JSON: `{ status, runId?, message? }`.
 
+*Revised in Wave 2 (final review): the route accepts only `trigger: 'schedule'`, the default when the body is empty. `'manual'` is 400: a manual run skips the window and once-a-day gates, and Re-plan already runs through `replanNow` (§3.3) as the signed-in user.*
+
 ### 3.3 Re-plan now
 
 `replanNow()` in `src/app/plan/actions.ts`, a Server Action with `maxDuration = 120` set on

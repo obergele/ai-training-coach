@@ -58,10 +58,17 @@ describe('POST /api/planner/run', () => {
     })
 
     it('runs the coach as the bearer user and returns its result', async () => {
-        const res = await post({ trigger: 'manual' })
+        const res = await post({ trigger: 'schedule' })
         expect(res.status).toBe(200)
         expect(await res.json()).toEqual({ status: 'done', runId: 'run-1', message: 'Easy day' })
-        expect(runMorningPlanner).toHaveBeenCalledWith({ tag: 'bearer-client' }, 'user-1', { trigger: 'manual' })
+        expect(runMorningPlanner).toHaveBeenCalledWith({ tag: 'bearer-client' }, 'user-1', { trigger: 'schedule' })
+    })
+
+    it('refuses a manual trigger, which would skip the window and once-a-day gates', async () => {
+        const res = await post({ trigger: 'manual' })
+        expect(res.status).toBe(400)
+        expect((await res.json()).error).toContain('Plan page')
+        expect(runMorningPlanner).not.toHaveBeenCalled()
     })
 
     it('defaults to the schedule trigger when the request has no body', async () => {

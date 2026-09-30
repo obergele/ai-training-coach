@@ -8,6 +8,10 @@ import { runMorningPlanner } from '@/utils/planner/agent/run'
  * clock with the owner's own access token; runs the whole coach as that
  * user, under RLS.
  *
+ * Scheduled runs only. A 'manual' trigger skips the planning window and the
+ * once-a-day gate, so it is refused here (400): Re-plan runs from the Plan
+ * page, through the replanNow Server Action, as the signed-in user.
+ *
  * 200 with a status for every outcome the clock should simply record; 502
  * when the run asks for an alert (failed_final, a non-transient Claude
  * error, a failed apply, an unexpected throw), so the workflow's curl
@@ -23,7 +27,7 @@ export const runtime = 'nodejs'
 export const maxDuration = 300
 
 const bodySchema = z.object({
-    trigger: z.enum(['schedule', 'manual']).default('schedule'),
+    trigger: z.literal('schedule').default('schedule'),
 })
 
 async function parseBody(request: Request): Promise<unknown> {
@@ -46,7 +50,7 @@ export async function POST(request: Request) {
 
     const parsed = bodySchema.safeParse(await parseBody(request))
     if (!parsed.success) {
-        return NextResponse.json({ error: 'trigger must be "schedule" or "manual"' }, { status: 400 })
+        return NextResponse.json({ error: 'trigger must be "schedule"; Re-plan runs from the Plan page' }, { status: 400 })
     }
 
     const result = await runMorningPlanner(supabase, user.id, { trigger: parsed.data.trigger })
