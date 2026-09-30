@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { MAX_WEEKLY_EFFORTS, type PlannedSlot } from '@/utils/planner/schedule'
-import { retirePlanRows } from '@/utils/planner/plan-rows'
+import { retirePlanFrom } from '@/utils/planner/plan-rows'
 import type { ActionResult } from './action-types'
 
 /**
@@ -43,17 +43,7 @@ export async function persistPlanRows(
         }
     }
 
-    const { data: current, error: readError } = await supabase
-        .from('planned_sessions')
-        .select('id, google_event_id')
-        .eq('user_id', userId)
-        .eq('status', 'planned')
-        .neq('source', 'commitment')
-        .gte('planned_date', today)
-
-    if (readError) return { error: readError.message }
-
-    const retired = await retirePlanRows(supabase, userId, current ?? [])
+    const retired = await retirePlanFrom(supabase, userId, today)
     if (retired.error) return { error: 'Could not replace your saved plan. Try again.' }
 
     if (slots.length === 0) {

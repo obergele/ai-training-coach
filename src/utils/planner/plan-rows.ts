@@ -40,3 +40,26 @@ export async function retirePlanRows(
 
     return {}
 }
+
+/**
+ * Retires the user's plan from `today` on: every planned row that is not a
+ * commitment. Past rows stay (they are history) and commitments stay (the
+ * profile owns them). The one definition of "the replaceable plan", shared
+ * by the manual planner's save and clear.
+ */
+export async function retirePlanFrom(
+    supabase: SupabaseClient,
+    userId: string,
+    today: string,
+): Promise<{ error?: string }> {
+    const { data, error } = await supabase
+        .from('planned_sessions')
+        .select('id, google_event_id')
+        .eq('user_id', userId)
+        .eq('status', 'planned')
+        .neq('source', 'commitment')
+        .gte('planned_date', today)
+    if (error) return { error: `planned_sessions read: ${error.code}` }
+
+    return retirePlanRows(supabase, userId, data ?? [])
+}

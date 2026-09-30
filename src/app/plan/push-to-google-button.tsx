@@ -43,7 +43,7 @@ export function PushToGoogleButton({ onSyncCalendarAction }: PushToGoogleButtonP
             ].filter(Boolean)
             let text = done.length > 0 ? `Google Calendar updated: ${done.join(', ')}.` : ''
             if (skipped > 0) {
-                text += `${text ? ' ' : ''}${plural(skipped, 'session')} skipped because ${skipped === 1 ? 'it conflicts' : 'they conflict'} with an existing event or has no time.`
+                text += `${text ? ' ' : ''}${plural(skipped, 'session')} skipped because ${skipped === 1 ? 'it conflicts with an existing event or has' : 'they conflict with an existing event or have'} no time.`
             }
             setMessage(text)
         })

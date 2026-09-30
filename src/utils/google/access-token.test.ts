@@ -57,4 +57,17 @@ describe.skipIf(!stackIsUp)('getGoogleAccess', () => {
         })
         expect(await getGoogleAccess(user, userId)).toEqual({ status: 'expired' })
     })
+
+    it('is error, naming only the step and the error class, when the refresh throws', async () => {
+        await user.from('google_calendar_credentials').insert({ user_id: userId, refresh_token: encryptToken('refresh-y') })
+        vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
+            const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+            if (url.startsWith('https://oauth2.googleapis.com/')) {
+                // An HTML error page from a proxy: refreshAccessToken's response.json() throws.
+                return Promise.resolve(new Response('<html>Bad Gateway</html>', { status: 502 }))
+            }
+            return realFetch(input, init)
+        })
+        expect(await getGoogleAccess(user, userId)).toEqual({ status: 'error', message: 'google token refresh: SyntaxError' })
+    })
 })

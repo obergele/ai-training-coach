@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { PASSWORD, addActivityType, checkStackIsUp, makeAdminClient, signIn } from '@/test/competition-fixtures'
 import { persistPlanRows } from '@/app/plan/persist-plan'
-import { retirePlanRows } from './plan-rows'
+import { retirePlanFrom, retirePlanRows } from './plan-rows'
 
 const stackIsUp = await checkStackIsUp()
 
@@ -81,6 +81,23 @@ describe.skipIf(!stackIsUp)('plan rows: cancel instead of delete', () => {
         expect(after.find(r => r.id === past)).toBeDefined()
         expect(after.find(r => r.id === commitment)?.status).toBe('planned')
         expect(after.find(r => r.id === synced)?.status).toBe('cancelled')
+    })
+
+    it('retirePlanFrom (what Clear does) retires only the replaceable plan from today on', async () => {
+        await addRow({ planned_date: '2026-10-05', source: 'agent' })
+        await addRow({ planned_date: '2026-10-06', planned_time: '18:00', source: 'commitment' })
+        await addRow({ planned_date: '2026-10-07', source: 'agent', google_event_id: 'evt-3' })
+        await addRow({ planned_date: '2026-10-08', source: 'manual' })
+        await addRow({ planned_date: '2026-10-09', source: 'agent', status: 'cancelled', google_event_id: 'evt-4' })
+
+        expect(await retirePlanFrom(user, userId, '2026-10-06')).toEqual({})
+
+        expect((await rows()).map(r => [r.planned_date, r.source, r.status])).toEqual([
+            ['2026-10-05', 'agent', 'planned'],
+            ['2026-10-06', 'commitment', 'planned'],
+            ['2026-10-07', 'agent', 'cancelled'],
+            ['2026-10-09', 'agent', 'cancelled'],
+        ])
     })
 
     it('persistPlanRows refuses an activity type the user does not own', async () => {

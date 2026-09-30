@@ -3,7 +3,7 @@
 import { createClient } from '@/utils/supabase/server'
 import { revalidatePath } from 'next/cache'
 import { type PlannedSlot, type Timeframe } from '@/utils/planner/schedule'
-import { retirePlanRows } from '@/utils/planner/plan-rows'
+import { retirePlanFrom } from '@/utils/planner/plan-rows'
 import { persistPlanRows } from './persist-plan'
 import { getRequestToday } from './request-timezone'
 
@@ -26,24 +26,13 @@ export async function savePlan(slots: PlannedSlot[]) {
     return result
 }
 
-/** Clears the user's plan from today on. Commitments stay; see retirePlanRows. */
+/** Clears the user's plan from today on. Commitments and past rows stay; see retirePlanFrom. */
 export async function clearPlan() {
     const supabase = await createClient()
     const { data: userData } = await supabase.auth.getUser()
     if (!userData?.user) return { error: 'Not authenticated' }
-    const userId = userData.user.id
 
-    const { data: current, error } = await supabase
-        .from('planned_sessions')
-        .select('id, google_event_id')
-        .eq('user_id', userId)
-        .eq('status', 'planned')
-        .neq('source', 'commitment')
-        .gte('planned_date', await getRequestToday())
-
-    if (error) return { error: error.message }
-
-    const retired = await retirePlanRows(supabase, userId, current ?? [])
+    const retired = await retirePlanFrom(supabase, userData.user.id, await getRequestToday())
     if (retired.error) return { error: 'Could not clear your plan. Try again.' }
 
     revalidatePath('/plan')

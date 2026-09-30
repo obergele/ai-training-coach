@@ -214,4 +214,15 @@ describe.skipIf(!stackIsUp)('syncPlanToCalendar', () => {
         await addRow({ planned_date: '2026-10-05', planned_time: '07:00', source: 'agent' })
         expect(await sync()).toMatchObject({ inserted: 0 })
     })
+
+    it('ends a row with no duration after the profile’s default session length', async () => {
+        const id = await addRow({ planned_date: '2026-10-07', planned_time: '07:00', source: 'manual', duration_minutes: null })
+
+        expect(await sync()).toMatchObject({ status: 'synced', inserted: 1 })
+        // planner_settings.session_duration_minutes is 60: 07:00-08:00 Helsinki = 04:00-05:00Z.
+        expect(google.events.get((await row(id))!.google_event_id)).toMatchObject({
+            start: { dateTime: '2026-10-07T04:00:00.000Z' },
+            end: { dateTime: '2026-10-07T05:00:00.000Z' },
+        })
+    })
 })
