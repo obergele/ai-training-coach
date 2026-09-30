@@ -2,7 +2,7 @@ import { createClient } from '@/utils/supabase/server'
 import { redirect } from 'next/navigation'
 import { formatInTimeZone } from 'date-fns-tz'
 import { getPlannerTimezone } from '@/utils/planner/settings'
-import { summarizeToday, type CardRun } from '@/utils/planner/agent/summary'
+import { summarizeToday, coachPlanKey, type CardRun } from '@/utils/planner/agent/summary'
 import type { PlannedSlot } from '@/utils/planner/schedule'
 import { WeeklyPlanner } from './weekly-planner'
 import { CoachCard } from './coach-card'
@@ -44,7 +44,7 @@ export default async function PlanPage() {
 
     const { data: existingPlan } = await supabase
         .from('planned_sessions')
-        .select('id, activity_type_id, planned_date, planned_time, duration_minutes, title, notes, intensity, source, updated_at')
+        .select('id, activity_type_id, planned_date, planned_time, duration_minutes, title, notes, intensity, source')
         .eq('user_id', userId)
         .eq('status', 'planned')
         .gte('planned_date', todayStr)
@@ -86,8 +86,9 @@ export default async function PlanPage() {
         durationMinutes: p.duration_minutes ?? undefined,
         details: { id: p.id, title: p.title, notes: p.notes, intensity: p.intensity, source: p.source },
     }))
-    // WeeklyPlanner copies its prop into state once; a new key remounts it after a re-plan.
-    const planKey = (existingPlan ?? []).map(p => `${p.id}:${p.updated_at}`).join(',')
+    // WeeklyPlanner copies its prop into state once. The key changes only when the coach
+    // re-plans, so a manual save keeps the planner's local state (efforts, start choice).
+    const planKey = coachPlanKey((runs ?? []) as CardRun[])
 
     return (
         <div className="p-4 max-w-lg mx-auto pb-24 space-y-6">

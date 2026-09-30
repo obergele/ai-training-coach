@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { summarizeToday, type CardRun } from './summary'
+import { summarizeToday, coachPlanKey, type CardRun } from './summary'
 import { agentPlan } from './__fixtures__/fixtures'
 
 const ZONE = 'Europe/Helsinki'
@@ -53,5 +53,26 @@ describe('summarizeToday', () => {
 
     it('ignores a done run whose output does not parse', () => {
         expect(summarizeToday([run({ output: { nope: true } })], ZONE)).toMatchObject({ headline: null, statusLine: "Planned 08:31 from this morning's data" })
+    })
+})
+
+describe('coachPlanKey', () => {
+    it('is "none" with no runs or no done run', () => {
+        expect(coachPlanKey([])).toBe('none')
+        expect(coachPlanKey([run({ id: 'x', status: 'failed_retryable' })])).toBe('none')
+    })
+
+    it('is the newest done run id', () => {
+        expect(coachPlanKey([
+            run({ id: 'old' }),
+            run({ id: 'new', started_at: '2026-10-06T07:00:00Z' }),
+        ])).toBe('new')
+    })
+
+    it('ignores later non-done runs', () => {
+        const base = [run({ id: 'morning' })]
+        const key = coachPlanKey(base)
+        expect(coachPlanKey([...base, run({ id: 'f', status: 'failed_retryable', started_at: '2026-10-06T08:00:00Z' })])).toBe(key)
+        expect(coachPlanKey([...base, run({ id: 'a', status: 'already_planned', started_at: '2026-10-06T09:00:00Z' })])).toBe(key)
     })
 })

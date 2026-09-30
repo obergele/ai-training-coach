@@ -28,8 +28,16 @@ export type CoachSummary = {
 
 const BOOKKEEPING: readonly StoredRunStatus[] = ['outside_window', 'already_planned', 'calendar_retry']
 
+const newestFirstOf = (runs: CardRun[]) =>
+    [...runs].sort((a, b) => (a.started_at < b.started_at ? 1 : a.started_at > b.started_at ? -1 : 0))
+
+/** Remount key for WeeklyPlanner: changes only when the coach produces a new plan, never on a manual save. */
+export function coachPlanKey(runs: CardRun[]): string {
+    return newestFirstOf(runs).find(run => run.status === 'done')?.id ?? 'none'
+}
+
 export function summarizeToday(runs: CardRun[], timezone: string): CoachSummary | null {
-    const newestFirst = [...runs].sort((a, b) => (a.started_at < b.started_at ? 1 : a.started_at > b.started_at ? -1 : 0))
+    const newestFirst = newestFirstOf(runs)
     const statusRun = newestFirst.find(run => !BOOKKEEPING.includes(run.status))
     if (!statusRun) return null
 
