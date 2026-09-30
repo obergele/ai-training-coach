@@ -27,6 +27,8 @@ export type CoachSummary = {
 }
 
 const BOOKKEEPING: readonly StoredRunStatus[] = ['outside_window', 'already_planned', 'calendar_retry']
+/** A failure after this morning's plan was made leaves that plan in force. */
+const REPLAN_FAILED = "The latest re-plan failed — this morning's plan stands"
 
 const newestFirstOf = (runs: CardRun[]) =>
     [...runs].sort((a, b) => (a.started_at < b.started_at ? 1 : a.started_at > b.started_at ? -1 : 0))
@@ -62,15 +64,15 @@ export function summarizeToday(runs: CardRun[], timezone: string): CoachSummary 
             tone = 'waiting'
             break
         case 'no_data':
-            statusLine = "No Garmin data today — yesterday's plan stands"
+            statusLine = latestDone ? REPLAN_FAILED : "No Garmin data today — yesterday's plan stands"
             tone = 'problem'
             break
         case 'failed_final':
-            statusLine = "Planning failed — yesterday's plan stands"
+            statusLine = latestDone ? REPLAN_FAILED : "Planning failed — yesterday's plan stands"
             tone = 'problem'
             break
         case 'failed_retryable':
-            statusLine = latestDone ? "The latest re-plan failed — this morning's plan stands" : 'Planning failed — will retry'
+            statusLine = latestDone ? REPLAN_FAILED : 'Planning failed — will retry'
             tone = 'problem'
             break
         case 'garmin_disconnected':

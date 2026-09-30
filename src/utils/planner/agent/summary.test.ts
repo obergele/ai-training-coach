@@ -51,6 +51,14 @@ describe('summarizeToday', () => {
         expect(summary).toMatchObject({ headline: 'Easy day', statusLine: "The latest re-plan failed — this morning's plan stands" })
     })
 
+    it.each(['failed_final', 'no_data'] as const)('keeps the morning plan when a later %s run follows it', status => {
+        const summary = summarizeToday([
+            run({ output: agentPlan() }),
+            run({ id: 'late', status, started_at: '2026-10-06T07:00:00Z' }),
+        ], ZONE)
+        expect(summary).toMatchObject({ headline: 'Easy day', statusLine: "The latest re-plan failed — this morning's plan stands", tone: 'problem' })
+    })
+
     it('ignores a done run whose output does not parse', () => {
         expect(summarizeToday([run({ output: { nope: true } })], ZONE)).toMatchObject({ headline: null, statusLine: "Planned 08:31 from this morning's data" })
     })
