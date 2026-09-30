@@ -1169,7 +1169,7 @@ export function buildBrief(inputs: BriefInputs): Brief {
     const last = dates[dates.length - 1]
     const today = parseISO(clock.today)
     const readinessFrom = format(addDays(today, -(READINESS_DAYS - 1)), 'yyyy-MM-dd')
-    const historyFrom = format(addDays(today, -HISTORY_DAYS), 'yyyy-MM-dd')
+    const historyFrom = format(addDays(today, -(HISTORY_DAYS - 1)), 'yyyy-MM-dd')
     const localDate = (iso: string) => formatInTimeZone(new Date(iso), clock.timezone, 'yyyy-MM-dd')
     const nameById = new Map(inputs.activityTypes.map(type => [type.id, type.name]))
     const ownEvents = new Set(inputs.ownEventIds)
@@ -4055,7 +4055,7 @@ export async function loadPlannerContext(
     const first = dates[0]
     const last = dates[dates.length - 1]
     const today = parseISO(clock.today)
-    const historyFrom = format(addDays(today, -HISTORY_DAYS), 'yyyy-MM-dd')
+    const historyFrom = format(addDays(today, -(HISTORY_DAYS - 1)), 'yyyy-MM-dd')
     const readinessFrom = format(addDays(today, -(READINESS_DAYS - 1)), 'yyyy-MM-dd')
     const historyFromInstant = fromZonedTime(`${historyFrom}T00:00:00`, clock.timezone).toISOString()
     const yesterday = format(addDays(today, -1), 'yyyy-MM-dd')
@@ -5234,7 +5234,15 @@ function post(body: unknown = { trigger: 'schedule' }) {
     return POST(new Request('http://x/api/planner/run', {
         method: 'POST',
         headers: { 'content-type': 'application/json', authorization: 'Bearer t' },
-        body: body === undefined ? undefined : JSON.stringify(body),
+        body: JSON.stringify(body),
+    }))
+}
+
+/** A request with no body at all: the clock's curl always sends one, but the route must not depend on it. */
+function postWithoutBody() {
+    return POST(new Request('http://x/api/planner/run', {
+        method: 'POST',
+        headers: { authorization: 'Bearer t' },
     }))
 }
 
@@ -5273,8 +5281,13 @@ describe('POST /api/planner/run', () => {
         expect(runMorningPlanner).toHaveBeenCalledWith({ tag: 'bearer-client' }, 'user-1', { trigger: 'manual' })
     })
 
-    it('defaults to the schedule trigger with an empty body', async () => {
-        await post(undefined)
+    it('defaults to the schedule trigger when the request has no body', async () => {
+        expect((await postWithoutBody()).status).toBe(200)
+        expect(runMorningPlanner).toHaveBeenCalledWith(expect.anything(), 'user-1', { trigger: 'schedule' })
+    })
+
+    it('defaults to the schedule trigger for an empty JSON object', async () => {
+        await post({})
         expect(runMorningPlanner).toHaveBeenCalledWith(expect.anything(), 'user-1', { trigger: 'schedule' })
     })
 
@@ -6184,6 +6197,7 @@ In the feature list, add: "**Morning Coach** — every morning after the watch s
 In the spec, append one line at the end of each section named, in the style of the existing "Revised 2026-09-30" note in §3.1:
 
 - §3.2, after the first paragraph: `*Revised in Wave 2 (plan deviation D3): maxDuration = 300 on the route and on the Plan page, because two Claude attempts cannot fit in 120 s.*`
+- §3.3, after its first paragraph (which gives the page segment `maxDuration = 120`): `*Revised in Wave 2 (plan deviation D3): the Plan page segment sets maxDuration = 300, like the route, because Re-plan runs the same coach with the same two-attempt budget.*`
 - §3.4, after the gates list: `*Revised in Wave 2 (plan deviation D4): the window and final-for-the-day gates run before the Garmin sync, and the latter fires on any final status, so a bad morning is pushed once.*`
 - §6.1, after the first bullet: `*Revised in Wave 2 (plan deviations D1-D3): model claude-opus-5-5, fallbacks: "default", SDK retries off with deadline-bounded attempts, max_tokens 16000.*`
 
@@ -6276,9 +6290,9 @@ Push `planner-2-wave-2` and open a PR against `main` linking the spec and this p
 
 1. **No database deploy.** Wave 2 adds no migration; confirm with `npx supabase migration list --linked` (read-only) that local and remote match.
 2. **Vercel.** Add `ANTHROPIC_API_KEY` (Production, server-only). Merge the PR; Vercel deploys `main`.
-3. **First run by hand.** On `/plan`, tap **Re-plan now** after the watch has synced. Read the Coach card, then the `planner_runs` row (status `done`, tokens, `calendar_synced`). Check the calendar: the coach's sessions appear with their notes, and the Tuesday practice is not duplicated. Existing manual rows from today on are matched or cancelled by the first plan; that is intended (spec §5.3).
+3. **First run by hand.** On `/plan`, tap **Re-plan now** after the watch has synced. Read the Coach card, then the `planner_runs` row (status `done`, tokens, `calendar_synced`). Check the calendar: the coach's sessions appear with their notes, and the Tuesday practice is not duplicated. Existing manual rows from today on are matched or cancelled by the first plan; that is intended (spec §7.1).
 4. **Next morning.** The first scheduled slot after the watch syncs sends the push and writes a `done` row; later slots write `already_planned`. A GitHub failure email means a 502: read that run's `planner_runs.error`.
-5. **Cost.** After a week, the Anthropic console should show roughly one to three planning calls a day at a few cents each (spec §6.1).
+5. **Cost.** After a week, the Anthropic console should show one or two planning calls a day (two only when the corrective retry fires), on the order of USD 1–3 a month (spec §6.1).
 
 ---
 
