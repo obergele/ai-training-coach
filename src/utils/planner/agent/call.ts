@@ -35,19 +35,43 @@ export type CoachReply = {
 }
 export type CoachTransport = (request: CoachRequest, options: { timeoutMs: number }) => Promise<CoachReply>
 
+/**
+ * The structured-output format, as a plain request field. zodOutputFormat
+ * also carries a parse function; that belongs to beta.messages.parse, which
+ * THROWS when the reply is not valid JSON or fails the schema (a reply cut
+ * off at max_tokens, say). The transport reads the reply itself instead, so
+ * an unreadable reply comes back as parsed: null with its real stop reason
+ * and gets the corrective retry, and only a genuine API failure throws.
+ */
+const PLAN_FORMAT = { type: 'json_schema' as const, schema: zodOutputFormat(agentPlanSchema).schema }
+
+/** The reply's last text block as a plan, or null when it is not one. */
+function readPlan(response: Anthropic.Beta.BetaMessage): AgentPlan | null {
+    if (response.stop_reason === 'refusal') return null
+    const text = response.content.findLast(block => block.type === 'text')?.text
+    if (text === undefined) return null
+    try {
+        const result = agentPlanSchema.safeParse(JSON.parse(text))
+        return result.success ? result.data : null
+    } catch {
+        return null
+    }
+}
+
 export function anthropicTransport(client?: Anthropic): CoachTransport {
     let anthropic = client
     return async (request, { timeoutMs }) => {
         // Lazy: a missing ANTHROPIC_API_KEY fails this run with kind 'error',
         // not the route's module import.
         anthropic ??= new Anthropic({ maxRetries: 0 })
-        const response = await anthropic.beta.messages.parse(
+        const response = await anthropic.beta.messages.create(
             {
                 model: PLANNER_MODEL,
                 max_tokens: PLANNER_MAX_TOKENS,
                 // Deviation D2: a classifier false positive re-runs server-side
                 // on the recommended fallback model instead of costing the day.
-                betas: ['server-side-fallback-2026-07-01'],
+                // structured-outputs is the beta beta.messages.parse used to add.
+                betas: ['server-side-fallback-2026-07-01', 'structured-outputs-2025-12-15'],
                 fallbacks: 'default',
                 system: SYSTEM_PROMPT,
                 messages: [
@@ -61,13 +85,13 @@ export function anthropicTransport(client?: Anthropic): CoachTransport {
                     },
                 ],
                 // Opus 5.5 defaults to medium; the spec asks for high.
-                output_config: { effort: 'high', format: zodOutputFormat(agentPlanSchema) },
+                output_config: { effort: 'high', format: PLAN_FORMAT },
             },
             { timeout: timeoutMs },
         )
         const usage = response.usage
         return {
-            parsed: response.parsed_output ?? null,
+            parsed: readPlan(response),
             stopReason: response.stop_reason,
             model: response.model,
             inputTokens: usage.input_tokens + (usage.cache_read_input_tokens ?? 0) + (usage.cache_creation_input_tokens ?? 0),
