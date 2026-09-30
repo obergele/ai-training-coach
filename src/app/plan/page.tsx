@@ -2,7 +2,7 @@ import { createClient } from '@/utils/supabase/server'
 import { redirect } from 'next/navigation'
 import { WeeklyPlanner } from './weekly-planner'
 import { savePlan, clearPlan, saveTimeframe } from './actions'
-import { scheduleWithGoogle, pushPlanToGoogle, disconnectGoogle } from './google-actions'
+import { scheduleWithGoogle, syncPlanWithGoogle, disconnectGoogle } from './google-actions'
 
 export default async function PlanPage() {
     const supabase = await createClient()
@@ -72,7 +72,7 @@ export default async function PlanPage() {
                     endTime: (settings?.timeframe_end ?? '22:00:00').slice(0, 5),
                 }}
                 onSaveTimeframeAction={saveTimeframe}
-                onPushToGoogleAction={pushPlanToGoogle}
+                onSyncCalendarAction={syncPlanWithGoogle}
                 onScheduleWithGoogleAction={scheduleWithGoogle}
                 onDisconnectGoogleAction={disconnectGoogle}
             />

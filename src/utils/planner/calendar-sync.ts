@@ -1,0 +1,177 @@
+import type { SupabaseClient } from '@supabase/supabase-js'
+import { addDays, addMinutes, format, parseISO } from 'date-fns'
+import { fromZonedTime } from 'date-fns-tz'
+import { getGoogleAccess } from '@/utils/google/access-token'
+import { deleteCalendarEvent, insertCalendarEvent, updateCalendarEvent, type CalendarEventInput } from '@/utils/google/calendar'
+import { fetchNaiveBusyIntervals } from '@/utils/google/naive-time'
+import { DEFAULT_SESSION_DURATION_MINUTES } from './schedule'
+import { PLAN_ROW_COLUMNS, type PlanRow } from './agent/types'
+
+/**
+ * Makes Google Calendar match planned_sessions (spec §7.2). It has no memory
+ * of the diff that changed the rows: every decision comes from row state,
+ * which is what makes it safe to run again after any failure, and what lets
+ * the Plan page's "Add to Google Calendar" button be this same function.
+ *
+ *   A. every cancelled row: delete its event (404/410 = already gone), then
+ *      the row;
+ *   B. every planned manual/agent row from today with an event and
+ *      updated_at > google_synced_at: PATCH the event (an event deleted by
+ *      hand is re-inserted instead, deviation D15);
+ *   C. every planned manual/agent row from today with no event: insert one,
+ *      unless it collides with someone else's event on the live calendar.
+ *
+ * Deletes run first so a moved session never collides with the event it is
+ * leaving. Commitments get no event: they are on the calendar already.
+ *
+ * google_synced_at is stamped with the row's own updated_at, the version
+ * the event now matches, never the wall clock (deviation D11): the
+ * comparison in B is then exact, and a row edited mid-run is caught next time.
+ *
+ * Failure stops the run and reports the counts so far. A crash between an
+ * insert and its stamp can leave one duplicate event; that needs a
+ * transaction spanning Google and Postgres, which no one offers.
+ */
+
+export type CalendarSyncCounts = { inserted: number; updated: number; deleted: number; skipped: number }
+
+export type CalendarSyncResult =
+    | ({ status: 'synced' } & CalendarSyncCounts)
+    | { status: 'not_connected' }
+    | { status: 'expired' }
+    | ({ status: 'error'; message: string } & CalendarSyncCounts)
+
+export async function syncPlanToCalendar(
+    supabase: SupabaseClient,
+    userId: string,
+    opts: { today: string; timeZone: string },
+): Promise<CalendarSyncResult> {
+    const access = await getGoogleAccess(supabase, userId)
+    if (access.status === 'not_connected' || access.status === 'expired') return { status: access.status }
+
+    const counts: CalendarSyncCounts = { inserted: 0, updated: 0, deleted: 0, skipped: 0 }
+    const fail = (message: string): CalendarSyncResult => ({ status: 'error', message, ...counts })
+    if (access.status === 'error') return fail(access.message)
+    const token = access.accessToken
+
+    try {
+        // A. Cancelled rows.
+        const { data: cancelled, error: cancelledError } = await supabase
+            .from('planned_sessions')
+            .select('id, google_event_id')
+            .eq('user_id', userId)
+            .eq('status', 'cancelled')
+        if (cancelledError) return fail(`planned_sessions read: ${cancelledError.code}`)
+
+        for (const row of cancelled ?? []) {
+            if (row.google_event_id) {
+                const removed = await deleteCalendarEvent(token, row.google_event_id)
+                if (!removed.ok) return fail(`calendar delete: ${removed.status}`)
+                counts.deleted += 1
+            }
+            const { error } = await supabase.from('planned_sessions').delete().eq('id', row.id).eq('user_id', userId)
+            if (error) return fail(`planned_sessions delete: ${error.code}`)
+        }
+
+        // The live plan, and what it takes to describe it.
+        const [rowsResult, typesResult, settingsResult] = await Promise.all([
+            supabase
+                .from('planned_sessions')
+                .select(PLAN_ROW_COLUMNS)
+                .eq('user_id', userId)
+                .eq('status', 'planned')
+                .in('source', ['manual', 'agent'])
+                .gte('planned_date', opts.today)
+                .order('planned_date')
+                .order('planned_time'),
+            supabase.from('activity_types').select('id, name').eq('user_id', userId),
+            supabase.from('planner_settings').select('session_duration_minutes').eq('user_id', userId).maybeSingle(),
+        ])
+        if (rowsResult.error) return fail(`planned_sessions read: ${rowsResult.error.code}`)
+        if (typesResult.error) return fail(`activity_types read: ${typesResult.error.code}`)
+        if (settingsResult.error) return fail(`planner_settings read: ${settingsResult.error.code}`)
+
+        const rows = (rowsResult.data ?? []) as PlanRow[]
+        const nameById = new Map((typesResult.data ?? []).map(t => [t.id as string, t.name as string]))
+        const defaultDuration = (settingsResult.data?.session_duration_minutes as number | undefined) ?? DEFAULT_SESSION_DURATION_MINUTES
+
+        const describeRow = (row: PlanRow & { planned_time: string }) => {
+            const naiveStart = `${row.planned_date}T${row.planned_time}`
+            const naiveEnd = format(addMinutes(parseISO(naiveStart), row.duration_minutes ?? defaultDuration), "yyyy-MM-dd'T'HH:mm:ss")
+            const event: CalendarEventInput = {
+                summary: row.title ?? nameById.get(row.activity_type_id) ?? 'Training session',
+                description: row.notes ?? undefined,
+                startISO: fromZonedTime(naiveStart, opts.timeZone).toISOString(),
+                endISO: fromZonedTime(naiveEnd, opts.timeZone).toISOString(),
+                timeZone: opts.timeZone,
+            }
+            return { naiveStart, naiveEnd, event }
+        }
+
+        const stamp = async (id: string, fields: { google_event_id?: string | null; google_synced_at: string | null }) => {
+            const { error } = await supabase.from('planned_sessions').update(fields).eq('id', id).eq('user_id', userId)
+            return error ? `planned_sessions stamp: ${error.code}` : null
+        }
+
+        // B. Updates. Rows with no event queue for C.
+        const pending: (PlanRow & { planned_time: string })[] = []
+        for (const row of rows) {
+            if (row.planned_time === null) {
+                counts.skipped += 1 // an unplaced manual slot has no time to put on a calendar
+                continue
+            }
+            const timed = { ...row, planned_time: row.planned_time }
+            if (row.google_event_id === null) {
+                pending.push(timed)
+                continue
+            }
+            const stale = row.google_synced_at === null || Date.parse(row.updated_at) > Date.parse(row.google_synced_at)
+            if (!stale) continue
+
+            const result = await updateCalendarEvent(token, row.google_event_id, describeRow(timed).event)
+            if (result.ok) {
+                const stampError = await stamp(row.id, { google_synced_at: row.updated_at })
+                if (stampError) return fail(stampError)
+                counts.updated += 1
+            } else if (result.status === 404 || result.status === 410) {
+                const stampError = await stamp(row.id, { google_event_id: null, google_synced_at: null })
+                if (stampError) return fail(stampError)
+                pending.push({ ...timed, google_event_id: null })
+            } else {
+                return fail(`calendar update: ${result.status}`)
+            }
+        }
+
+        // C. Inserts, checked against the live calendar minus the athlete's own events.
+        if (pending.length > 0) {
+            const own = new Set(rows.map(r => r.google_event_id).filter((id): id is string => id !== null))
+            const dates = pending.map(r => r.planned_date).sort()
+            const busy = (
+                await fetchNaiveBusyIntervals(token, parseISO(dates[0]), addDays(parseISO(dates[dates.length - 1]), 1), opts.timeZone)
+            ).filter(b => !(b.eventId !== undefined && own.has(b.eventId)))
+
+            for (const row of pending) {
+                if (!nameById.has(row.activity_type_id)) {
+                    counts.skipped += 1
+                    continue
+                }
+                const { naiveStart, naiveEnd, event } = describeRow(row)
+                const start = parseISO(naiveStart)
+                const end = parseISO(naiveEnd)
+                if (busy.some(b => start < parseISO(b.end) && end > parseISO(b.start))) {
+                    counts.skipped += 1
+                    continue
+                }
+                const created = await insertCalendarEvent(token, event)
+                if ('error' in created) return fail('calendar insert')
+                const stampError = await stamp(row.id, { google_event_id: created.id, google_synced_at: row.updated_at })
+                if (stampError) return fail(stampError)
+                counts.inserted += 1
+            }
+        }
+
+        return { status: 'synced', ...counts }
+    } catch (err) {
+        return fail(`calendar: ${err instanceof Error ? err.name : 'unknown error'}`)
+    }
+}

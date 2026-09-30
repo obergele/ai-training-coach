@@ -1,0 +1,217 @@
+import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest'
+import type { SupabaseClient } from '@supabase/supabase-js'
+import { PASSWORD, addActivityType, checkStackIsUp, makeAdminClient, signIn } from '@/test/competition-fixtures'
+import { encryptToken } from '@/utils/google/token-crypto'
+import { syncPlanToCalendar } from './calendar-sync'
+
+process.env.TOKEN_ENCRYPTION_KEY = Buffer.alloc(32, 5).toString('base64')
+
+const stackIsUp = await checkStackIsUp()
+const realFetch = globalThis.fetch
+const TODAY = '2026-10-06'
+const ZONE = 'Europe/Helsinki'
+
+type FakeEvent = { id: string; summary?: string; description?: string; start: { dateTime: string }; end: { dateTime: string } }
+
+const json = (body: unknown, status = 200) =>
+    new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
+
+/** An in-memory primary calendar behind googleapis.com. */
+function fakeGoogle() {
+    const events = new Map<string, FakeEvent>()
+    const calls: { method: string; id: string | null; body?: Record<string, unknown> }[] = []
+    let nextId = 1
+    let postsAllowed = Infinity
+
+    async function handle(url: URL, init?: RequestInit): Promise<Response> {
+        const method = init?.method ?? 'GET'
+        const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : undefined
+        const match = /\/events\/([^/]+)$/.exec(url.pathname)
+        const id = match ? decodeURIComponent(match[1]) : null
+        calls.push({ method, id, body })
+        if (method === 'GET') return json({ items: [...events.values()] })
+        if (method === 'POST') {
+            if (postsAllowed-- <= 0) return json({ error: { message: 'Backend Error' } }, 500)
+            const created = { id: `evt-${nextId++}`, ...(body as Omit<FakeEvent, 'id'>) }
+            events.set(created.id, created)
+            return json(created)
+        }
+        if (method === 'PATCH' && id) {
+            const existing = events.get(id)
+            if (!existing) return json({ error: { message: 'Not Found' } }, 404)
+            events.set(id, { ...existing, ...(body as Partial<FakeEvent>) })
+            return json(events.get(id))
+        }
+        if (method === 'DELETE' && id) {
+            return events.delete(id) ? new Response(null, { status: 204 }) : json({ error: { message: 'Gone' } }, 410)
+        }
+        return json({ error: { message: 'unrouted' } }, 500)
+    }
+
+    return {
+        events,
+        calls,
+        writes: () => calls.filter(c => c.method !== 'GET'),
+        failPostsAfter(n: number) { postsAllowed = n },
+        install() {
+            vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
+                const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url)
+                if (url.hostname === 'www.googleapis.com') return handle(url, init)
+                return realFetch(input, init)
+            })
+        },
+    }
+}
+
+describe.skipIf(!stackIsUp)('syncPlanToCalendar', () => {
+    const admin = makeAdminClient()
+    const email = `calendar-sync-${Date.now()}@example.test`
+    let userId = ''
+    let user: SupabaseClient
+    let runId = ''
+    let google: ReturnType<typeof fakeGoogle>
+
+    async function connectGoogle() {
+        const { error } = await user.from('google_calendar_credentials').upsert({
+            user_id: userId,
+            refresh_token: encryptToken('refresh'),
+            access_token: encryptToken('access'),
+            access_token_expires_at: new Date(Date.now() + 3_600_000).toISOString(),
+        }, { onConflict: 'user_id' })
+        expect(error).toBeNull()
+    }
+
+    async function addRow(fields: Record<string, unknown>): Promise<string> {
+        const { data, error } = await user
+            .from('planned_sessions')
+            .insert({ user_id: userId, activity_type_id: runId, duration_minutes: 45, ...fields })
+            .select('id')
+            .single()
+        expect(error).toBeNull()
+        return data!.id
+    }
+
+    async function row(id: string) {
+        const { data } = await user.from('planned_sessions').select('*').eq('id', id).maybeSingle()
+        return data
+    }
+
+    const sync = () => syncPlanToCalendar(user, userId, { today: TODAY, timeZone: ZONE })
+
+    beforeAll(async () => {
+        const created = await admin.auth.admin.createUser({ email, password: PASSWORD, email_confirm: true })
+        expect(created.error).toBeNull()
+        userId = created.data.user!.id
+        user = await signIn(email)
+        runId = await addActivityType(admin, userId, 'Run', 'RUN')
+        await user.from('planner_settings').upsert({ user_id: userId, session_duration_minutes: 60 }, { onConflict: 'user_id' })
+    })
+
+    beforeEach(async () => {
+        await user.from('planned_sessions').delete().eq('user_id', userId)
+        await connectGoogle()
+        google = fakeGoogle()
+        google.install()
+    })
+
+    afterEach(() => vi.unstubAllGlobals())
+
+    afterAll(async () => {
+        if (userId) await admin.auth.admin.deleteUser(userId)
+    })
+
+    it('inserts manual and agent rows, stamps them with their own updated_at, and skips commitments', async () => {
+        const agent = await addRow({ planned_date: '2026-10-07', planned_time: '07:00', source: 'agent', title: 'Easy run', notes: 'Zone 2.' })
+        const manual = await addRow({ planned_date: '2026-10-08', planned_time: '18:00', source: 'manual' })
+        await addRow({ planned_date: TODAY, planned_time: '18:00', source: 'commitment', title: 'Tennis practice' })
+
+        expect(await sync()).toEqual({ status: 'synced', inserted: 2, updated: 0, deleted: 0, skipped: 0 })
+
+        const agentRow = await row(agent)
+        expect(agentRow!.google_event_id).toMatch(/^evt-/)
+        expect(agentRow!.google_synced_at).toBe(agentRow!.updated_at)
+        const agentEvent = google.events.get(agentRow!.google_event_id)!
+        expect(agentEvent).toMatchObject({ summary: 'Easy run', description: 'Zone 2.', start: { dateTime: '2026-10-07T04:00:00.000Z' } })
+        expect(google.events.get((await row(manual))!.google_event_id)!.summary).toBe('Run')
+        expect(google.events.size).toBe(2)
+    })
+
+    it('is idempotent: a second run writes nothing', async () => {
+        await addRow({ planned_date: '2026-10-07', planned_time: '07:00', source: 'agent', title: 'Easy run' })
+        await sync()
+        const before = google.writes().length
+
+        expect(await sync()).toEqual({ status: 'synced', inserted: 0, updated: 0, deleted: 0, skipped: 0 })
+        expect(google.writes()).toHaveLength(before)
+    })
+
+    it('pushes an edited row as an update, exactly once', async () => {
+        const id = await addRow({ planned_date: '2026-10-07', planned_time: '07:00', source: 'agent', title: 'Easy run' })
+        await sync()
+        await user.from('planned_sessions').update({ title: 'Easy run + strides', planned_time: '07:30' }).eq('id', id)
+
+        expect(await sync()).toMatchObject({ status: 'synced', updated: 1, inserted: 0 })
+        const synced = await row(id)
+        expect(google.events.get(synced!.google_event_id)).toMatchObject({ summary: 'Easy run + strides', start: { dateTime: '2026-10-07T04:30:00.000Z' } })
+        expect(synced!.google_synced_at).toBe(synced!.updated_at)
+
+        expect(await sync()).toMatchObject({ updated: 0 })
+    })
+
+    it('re-inserts a row whose event was deleted by hand', async () => {
+        const id = await addRow({ planned_date: '2026-10-07', planned_time: '07:00', source: 'agent', title: 'Easy run' })
+        await sync()
+        google.events.clear()
+        await user.from('planned_sessions').update({ notes: 'Changed.' }).eq('id', id)
+
+        expect(await sync()).toMatchObject({ status: 'synced', inserted: 1, updated: 0 })
+        expect(google.events.size).toBe(1)
+        expect((await row(id))!.google_event_id).toBe([...google.events.keys()][0])
+    })
+
+    it('deletes cancelled rows and their events; a vanished event counts as deleted', async () => {
+        const synced = await addRow({ planned_date: '2026-10-07', planned_time: '07:00', source: 'agent' })
+        await sync()
+        const eventId = (await row(synced))!.google_event_id
+        await user.from('planned_sessions').update({ status: 'cancelled' }).eq('id', synced)
+        const bare = await addRow({ planned_date: '2026-10-08', planned_time: '07:00', source: 'agent', status: 'cancelled' })
+        const vanished = await addRow({ planned_date: '2026-10-09', planned_time: '07:00', source: 'agent', status: 'cancelled', google_event_id: 'evt-never-existed' })
+
+        expect(await sync()).toMatchObject({ status: 'synced', deleted: 2 })
+        expect(google.events.has(eventId)).toBe(false)
+        expect(await row(synced)).toBeNull()
+        expect(await row(bare)).toBeNull()
+        expect(await row(vanished)).toBeNull()
+        expect(google.calls.filter(c => c.method === 'DELETE').map(c => c.id).sort()).toEqual([eventId, 'evt-never-existed'].sort())
+    })
+
+    it('skips a row that collides with someone else’s event, but not with the athlete’s own (deviation D7)', async () => {
+        google.events.set('meeting', { id: 'meeting', summary: 'Dentist', start: { dateTime: '2026-10-09T05:00:00.000Z' }, end: { dateTime: '2026-10-09T06:00:00.000Z' } })
+        const blocked = await addRow({ planned_date: '2026-10-09', planned_time: '08:30', source: 'agent' }) // 08:30-09:15 Helsinki = 05:30-06:15Z
+        const first = await addRow({ planned_date: '2026-10-10', planned_time: '07:00', source: 'agent' })
+        await sync()
+        expect((await row(blocked))!.google_event_id).toBeNull()
+        expect((await row(first))!.google_event_id).not.toBeNull()
+
+        await addRow({ planned_date: '2026-10-10', planned_time: '07:15', source: 'manual' })
+        expect(await sync()).toMatchObject({ inserted: 1, skipped: 1 })
+    })
+
+    it('reports not_connected when Google was never connected', async () => {
+        await user.from('google_calendar_credentials').delete().eq('user_id', userId)
+        expect(await sync()).toEqual({ status: 'not_connected' })
+    })
+
+    it('stops at the first Google failure and reports what it had done', async () => {
+        await addRow({ planned_date: '2026-10-07', planned_time: '07:00', source: 'agent' })
+        await addRow({ planned_date: '2026-10-08', planned_time: '07:00', source: 'agent' })
+        google.failPostsAfter(1)
+
+        expect(await sync()).toEqual({ status: 'error', message: 'calendar insert', inserted: 1, updated: 0, deleted: 0, skipped: 0 })
+    })
+
+    it('never touches rows before today', async () => {
+        await addRow({ planned_date: '2026-10-05', planned_time: '07:00', source: 'agent' })
+        expect(await sync()).toMatchObject({ inserted: 0 })
+    })
+})

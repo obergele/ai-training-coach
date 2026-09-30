@@ -8,14 +8,14 @@ import { WeeklyPlanner } from './weekly-planner'
 //   - `googleConnected: boolean`
 //   - `timeframe: { startTime: string; endTime: string }`
 //   - `onSaveTimeframeAction: (timeframe) => Promise<{ error?: string; success?: boolean }>`
-//   - `onPushToGoogleAction: (slots) => Promise<{ error?: string; success?: boolean; pushedCount?: number }>`
+//   - `onSyncCalendarAction: () => Promise<{ error?: string; success?: boolean; inserted?: number; ... }>`
 // When disconnected: a "Connect Google Calendar" link to `/api/google/connect`
 // is shown; timeframe inputs and the "Add to Google Calendar" action are not.
 // When connected: timeframe start/end `type="time"` inputs are pre-filled
 // from `timeframe` and committed via an explicit "Save timeframe" button,
 // which is disabled and shows an inline error when end <= start. An
 // "Add to Google Calendar" button appears once a schedule exists
-// (`existingPlan`/built schedule non-empty), calls `onPushToGoogleAction`
+// (`existingPlan`/built schedule non-empty), calls `onSyncCalendarAction`
 // with the current slots, and reports success/error afterward.
 
 const activityTypes = [{ id: 'run', name: 'Run' }]
@@ -29,7 +29,7 @@ const baseProps = {
     googleConnected: false,
     timeframe: { startTime: '09:00', endTime: '22:00' },
     onSaveTimeframeAction: vi.fn().mockResolvedValue({ success: true }),
-    onPushToGoogleAction: vi.fn().mockResolvedValue({ success: true, pushedCount: 1 }),
+    onSyncCalendarAction: vi.fn().mockResolvedValue({ success: true, inserted: 1 }),
 }
 
 describe('WeeklyPlanner - Google Calendar connection state', () => {
@@ -106,33 +106,33 @@ describe('WeeklyPlanner - pushing the plan to Google Calendar', () => {
 
     it('pushes the current schedule to Google Calendar and reports success', async () => {
         const user = userEvent.setup()
-        const onPushToGoogleAction = vi.fn().mockResolvedValue({ success: true, pushedCount: 1 })
+        const onSyncCalendarAction = vi.fn().mockResolvedValue({ success: true, inserted: 1 })
         render(
             <WeeklyPlanner
                 {...baseProps}
                 googleConnected={true}
                 existingPlan={existingPlan}
-                onPushToGoogleAction={onPushToGoogleAction}
+                onSyncCalendarAction={onSyncCalendarAction}
             />,
         )
 
         await user.click(screen.getByRole('button', { name: /add to google calendar/i }))
 
         await waitFor(() => {
-            expect(onPushToGoogleAction).toHaveBeenCalledWith(existingPlan)
+            expect(onSyncCalendarAction).toHaveBeenCalledWith()
         })
-        expect(await screen.findByText(/added 1 event/i)).toBeInTheDocument()
+        expect(await screen.findByText(/1 event added/i)).toBeInTheDocument()
     })
 
     it('shows an error message when the push fails', async () => {
         const user = userEvent.setup()
-        const onPushToGoogleAction = vi.fn().mockResolvedValue({ error: 'Google Calendar sync failed' })
+        const onSyncCalendarAction = vi.fn().mockResolvedValue({ error: 'Google Calendar sync failed' })
         render(
             <WeeklyPlanner
                 {...baseProps}
                 googleConnected={true}
                 existingPlan={existingPlan}
-                onPushToGoogleAction={onPushToGoogleAction}
+                onSyncCalendarAction={onSyncCalendarAction}
             />,
         )
 

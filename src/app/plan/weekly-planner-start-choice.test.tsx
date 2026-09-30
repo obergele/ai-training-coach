@@ -35,7 +35,7 @@ const baseProps = {
     googleConnected: false,
     timeframe: { startTime: '09:00', endTime: '22:00' },
     onSaveTimeframeAction: vi.fn().mockResolvedValue({ success: true }),
-    onPushToGoogleAction: vi.fn().mockResolvedValue({ success: true, pushedCount: 1 }),
+    onSyncCalendarAction: vi.fn().mockResolvedValue({ success: true, inserted: 1 }),
     onScheduleWithGoogleAction: vi.fn().mockResolvedValue({ success: true, slots: [] }),
     onDisconnectGoogleAction: vi.fn().mockResolvedValue({ success: true }),
 }
