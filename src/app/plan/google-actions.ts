@@ -33,6 +33,7 @@ export async function disconnectGoogle() {
     if (error) return { error: error.message }
 
     revalidatePath('/plan')
+    revalidatePath('/settings')
     return { success: true }
 }
 

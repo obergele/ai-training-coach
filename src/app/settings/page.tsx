@@ -9,7 +9,10 @@ import { DisplayNameForm } from './display-name-form'
 import { PushToggle } from './push-toggle'
 import { TrainingProfileForm } from './training-profile-form'
 import { GarminCard, type GarminConnection } from './garmin-card'
+import { GoogleCalendarCard } from './google-calendar-card'
 import { updateDisplayName, saveTrainingProfile, disconnectGarmin } from './actions'
+import { saveTimeframe } from '@/app/plan/actions'
+import { disconnectGoogle } from '@/app/plan/google-actions'
 
 export const metadata = {
     title: 'Settings | Sports Tracker',
@@ -33,10 +36,15 @@ export default async function SettingsPage() {
 
     const { data: settingsRow } = tier === 'full'
         ? await supabase.from('planner_settings')
-            .select('timezone, coach_notes, weekly_targets, commitments')
+            .select('timezone, coach_notes, weekly_targets, commitments, timeframe_start, timeframe_end')
             .eq('user_id', user.id).maybeSingle()
         : { data: null }
     const { profile: trainingProfile } = parseTrainingProfile(settingsRow)
+
+    const { data: googleCredentials } = tier === 'full'
+        ? await supabase.from('google_calendar_credentials')
+            .select('user_id').eq('user_id', user.id).maybeSingle()
+        : { data: null }
 
     const { data: garminRow } = tier === 'full'
         ? await supabase.from('garmin_credentials')
@@ -115,6 +123,26 @@ export default async function SettingsPage() {
                     </CardHeader>
                     <CardContent>
                         <GarminCard connection={garmin} onDisconnectAction={disconnectGarmin} />
+                    </CardContent>
+                </Card>
+            )}
+
+            {tier === 'full' && (
+                <Card className="mt-6">
+                    <CardHeader>
+                        <CardTitle>Google Calendar</CardTitle>
+                        <CardDescription>The Morning Coach plans around your events, inside these hours.</CardDescription>
+                    </CardHeader>
+                    <CardContent>
+                        <GoogleCalendarCard
+                            googleConnected={Boolean(googleCredentials)}
+                            timeframe={{
+                                startTime: String(settingsRow?.timeframe_start ?? '09:00:00').slice(0, 5),
+                                endTime: String(settingsRow?.timeframe_end ?? '22:00:00').slice(0, 5),
+                            }}
+                            onSaveTimeframeAction={saveTimeframe}
+                            onDisconnectGoogleAction={disconnectGoogle}
+                        />
                     </CardContent>
                 </Card>
             )}
