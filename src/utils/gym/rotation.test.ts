@@ -18,6 +18,9 @@ function seededRng(seed: number): () => number {
     }
 }
 
+// Within 14 days of every date used by the group-ordering tests below.
+const JULY_NOW = '2026-07-14T20:00:00.000Z'
+
 describe('orderGymExercises - group ordering', () => {
     it('puts never-done exercises first, in sort_order', () => {
         const exercises = [
@@ -26,7 +29,7 @@ describe('orderGymExercises - group ordering', () => {
             makeExercise('new-a', 1, null),
         ]
 
-        const ordered = orderGymExercises(exercises, seededRng(1))
+        const ordered = orderGymExercises(exercises, seededRng(1), JULY_NOW)
 
         expect(ordered.map((e) => e.id)).toEqual(['new-a', 'new-b', 'done'])
     })
@@ -38,7 +41,7 @@ describe('orderGymExercises - group ordering', () => {
             makeExercise('middle', 2, '2026-07-07T08:00:00.000Z'),
         ]
 
-        const ordered = orderGymExercises(exercises, seededRng(1))
+        const ordered = orderGymExercises(exercises, seededRng(1), JULY_NOW)
 
         expect(ordered.map((e) => e.id)).toEqual(['oldest', 'middle', 'newest'])
     })
@@ -50,7 +53,7 @@ describe('orderGymExercises - group ordering', () => {
             makeExercise('morning', 2, '2026-07-10T06:15:00.000Z'),
         ]
 
-        const ordered = orderGymExercises(exercises, seededRng(1))
+        const ordered = orderGymExercises(exercises, seededRng(1), JULY_NOW)
 
         // Both 2026-07-10 exercises come before the 2026-07-11 one, regardless
         // of their timestamps within the day.
@@ -68,7 +71,7 @@ describe('orderGymExercises - group ordering', () => {
 
         // At least one seed must produce a non-timestamp order.
         const orders = [1, 2, 3, 4, 5].map((seed) =>
-            orderGymExercises(exercises, seededRng(seed)).map((e) => e.id),
+            orderGymExercises(exercises, seededRng(seed), JULY_NOW).map((e) => e.id),
         )
 
         expect(orders.some((order) => order.join() !== timestampOrder.join())).toBe(true)
@@ -86,11 +89,83 @@ describe('orderGymExercises - group ordering', () => {
         ]
         const snapshot = exercises.map((e) => e.id)
 
-        const first = orderGymExercises(exercises, seededRng(42))
-        const second = orderGymExercises(exercises, seededRng(42))
+        const first = orderGymExercises(exercises, seededRng(42), JULY_NOW)
+        const second = orderGymExercises(exercises, seededRng(42), JULY_NOW)
 
         expect(first.map((e) => e.id)).toEqual(second.map((e) => e.id))
         expect(exercises.map((e) => e.id)).toEqual(snapshot)
+    })
+})
+
+describe('orderGymExercises - two-week stale group', () => {
+    const NOW = '2026-10-01T09:00:00.000Z'
+    // Spread out on purpose: seededRng's first draw is ~0.237 for every seed
+    // from 1 to 10, so small consecutive seeds all make the same first swap.
+    const SEEDS = [1, 1234, 98765, 424242, 7, 31337, 2026, 55555, 8675309, 100]
+
+    function ordersFor(exercises: RotatableExercise[]): string[][] {
+        return SEEDS.map((seed) =>
+            orderGymExercises(exercises, seededRng(seed), NOW).map((e) => e.id),
+        )
+    }
+
+    it('shuffles exercises last done 14+ days ago as one group, ignoring their dates', () => {
+        const exercises = [
+            makeExercise('60-days', 0, '2026-08-02T10:00:00.000Z'),
+            makeExercise('30-days', 1, '2026-09-01T10:00:00.000Z'),
+            makeExercise('20-days', 2, '2026-09-11T10:00:00.000Z'),
+            makeExercise('15-days', 3, '2026-09-16T10:00:00.000Z'),
+        ]
+        const dateOrder = ['60-days', '30-days', '20-days', '15-days']
+
+        const orders = ordersFor(exercises)
+
+        expect(orders.some((order) => order.join() !== dateOrder.join())).toBe(true)
+        for (const order of orders) {
+            expect([...order].sort()).toEqual([...dateOrder].sort())
+        }
+    })
+
+    it('counts an exercise done exactly 14 calendar days ago as stale, even under 14x24h', () => {
+        const exercises = [
+            makeExercise('30-days', 0, '2026-09-01T10:00:00.000Z'),
+            // 2026-09-17 is 14 calendar days before 2026-10-01, but only ~13.4 days in hours.
+            makeExercise('14-days', 1, '2026-09-17T23:30:00.000Z'),
+        ]
+
+        const orders = ordersFor(exercises)
+
+        expect(orders.some((order) => order[0] === '14-days')).toBe(true)
+    })
+
+    it('keeps an exercise done 13 days ago out of the stale group', () => {
+        const exercises = [
+            makeExercise('13-days', 0, '2026-09-18T00:30:00.000Z'),
+            makeExercise('30-days', 1, '2026-09-01T10:00:00.000Z'),
+            makeExercise('20-days', 2, '2026-09-11T10:00:00.000Z'),
+        ]
+
+        for (const order of ordersFor(exercises)) {
+            expect(order[2]).toBe('13-days')
+        }
+    })
+
+    it('orders never-done first, then the stale group, then recent dates oldest first', () => {
+        const exercises = [
+            makeExercise('recent-2d', 0, '2026-09-29T10:00:00.000Z'),
+            makeExercise('stale-a', 1, '2026-09-01T10:00:00.000Z'),
+            makeExercise('new-b', 6, null),
+            makeExercise('recent-9d', 2, '2026-09-22T10:00:00.000Z'),
+            makeExercise('stale-b', 3, '2026-08-15T10:00:00.000Z'),
+            makeExercise('new-a', 5, null),
+            makeExercise('stale-c', 4, '2026-09-10T10:00:00.000Z'),
+        ]
+
+        for (const order of ordersFor(exercises)) {
+            expect(order.slice(0, 2)).toEqual(['new-a', 'new-b'])
+            expect(order.slice(2, 5).sort()).toEqual(['stale-a', 'stale-b', 'stale-c'])
+            expect(order.slice(5)).toEqual(['recent-9d', 'recent-2d'])
+        }
     })
 })
 

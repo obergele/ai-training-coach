@@ -79,7 +79,8 @@ export default async function GymPage() {
         }
     })
 
-    // Rotation order: never-done first, then oldest completion date first,
+    // Rotation order: never-done first, then everything untouched for two
+    // weeks or more as one shuffled group, then oldest completion date first,
     // with same-date exercises shuffled on every load.
     const orderedExercises = orderGymExercises(exercisesWithLastLog)
 
