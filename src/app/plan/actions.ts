@@ -67,7 +67,7 @@ export async function saveTimeframe(timeframe: Timeframe) {
 
     if (error) return { error: error.message }
 
-    revalidatePath('/plan')
+    revalidatePath('/settings')
     return { success: true }
 }
 

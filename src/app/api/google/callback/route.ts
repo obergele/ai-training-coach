@@ -14,7 +14,7 @@ export async function GET(request: NextRequest) {
         return NextResponse.redirect(new URL('/login', request.url))
     }
 
-    const planUrl = new URL('/plan', request.url)
+    const settingsUrl = new URL('/settings', request.url)
     const params = request.nextUrl.searchParams
     const oauthError = params.get('error')
     const code = params.get('code')
@@ -22,21 +22,21 @@ export async function GET(request: NextRequest) {
     const expectedState = request.cookies.get(STATE_COOKIE)?.value
 
     if (oauthError) {
-        planUrl.searchParams.set('google_error', 'denied')
-        return NextResponse.redirect(planUrl)
+        settingsUrl.searchParams.set('google_error', 'denied')
+        return NextResponse.redirect(settingsUrl)
     }
 
     if (!code || !returnedState || returnedState !== expectedState) {
-        planUrl.searchParams.set('google_error', 'invalid_state')
-        return NextResponse.redirect(planUrl)
+        settingsUrl.searchParams.set('google_error', 'invalid_state')
+        return NextResponse.redirect(settingsUrl)
     }
 
     const redirectUri = new URL('/api/google/callback', request.url).toString()
     const result = await exchangeCodeForTokens(code, redirectUri)
 
     if ('error' in result) {
-        planUrl.searchParams.set('google_error', 'exchange_failed')
-        const response = NextResponse.redirect(planUrl)
+        settingsUrl.searchParams.set('google_error', 'exchange_failed')
+        const response = NextResponse.redirect(settingsUrl)
         response.cookies.delete(STATE_COOKIE)
         return response
     }
@@ -53,13 +53,13 @@ export async function GET(request: NextRequest) {
 
     if (error) {
         console.error('Failed to store Google Calendar credentials:', error.message)
-        planUrl.searchParams.set('google_error', 'save_failed')
-        const response = NextResponse.redirect(planUrl)
+        settingsUrl.searchParams.set('google_error', 'save_failed')
+        const response = NextResponse.redirect(settingsUrl)
         response.cookies.delete(STATE_COOKIE)
         return response
     }
 
-    const response = NextResponse.redirect(planUrl)
+    const response = NextResponse.redirect(settingsUrl)
     response.cookies.delete(STATE_COOKIE)
     return response
 }
