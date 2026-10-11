@@ -8,9 +8,9 @@
 
 Three changes to the `/gym` exercise cards, plus one small schema change to support them:
 
-1. **Weighted exercises** (`sets_reps_kg`) show the previous session under the fields, a
-   suggestion for how to beat its estimated one-rep max (1RM), and a live tag that says
-   whether the reps and kg currently typed beat it.
+1. **Weighted exercises** (`sets_reps_kg`) show one line under the fields: a suggestion
+   for how to beat the previous session's estimated one-rep max (1RM), and a live tag
+   saying whether the reps and kg currently typed beat it.
 2. **Time exercises** (`sets_time`) prefill the Seconds field with the previous duration
    plus 5%.
 3. **Plyometric exercises** become their own `exercise_type`, with no weight field and no
@@ -36,6 +36,7 @@ All made by the owner during brainstorming on 2026-10-11.
 | Time exercises | Prefill round(last × 1.05), but never less than last + 1 s |
 | Suggestion interaction | Read-only text, not tappable |
 | 1RM on the card | **Not shown.** The weighted tag shows the change as a percentage instead |
+| Previous session on the card | **Not shown as text.** The fields prefill with it; the tag sits on the hint line |
 
 ## 3. Rules
 
@@ -58,8 +59,8 @@ The baseline is the exercise's most recent `gym_logs` row. The page already comp
 
 - A baseline exists only if `last_reps` is an integer ≥ 1.
 - `last_weight_kg = null` is treated as 0 kg.
-- With no baseline, the card shows no baseline line, no tag and no hint, and looks the way
-  it does today.
+- With no baseline, the card shows no hint line (so no tag either), and looks the way it
+  does today.
 
 ### 3.3 Rep range
 
@@ -152,7 +153,7 @@ The fields prefill with the last session's values, so a card normally opens on `
 
 - The card shows Sets and Reps, with no kg field.
 - Sets and reps prefill exactly as today (last log, else defaults).
-- No baseline line, no tag and no hint.
+- No hint line and no tag.
 - Logs are saved with `weight_kg = NULL`, as `home_logs` does for `sets_reps`. Old logs of
   these exercises keep their stored 0, which is harmless.
 
@@ -249,16 +250,17 @@ The card layout at 360 px:
 │   SETS       REPS       KG             │
 │  [  3  ]   [  6  ]   [  80 ]           │
 │                                        │
-│  Last 6 × 80 kg              [ = last ]│  ← baseline line + live tag
-│  ↗ 4 × 86 kg  …  8 × 76 kg             │  ← hint
+│  ↗ 4 × 86 kg  …  8 × 76 kg   [ = last ]│  ← hint + live tag
 │                                        │
 │ [          ✓ Mark Complete           ] │
 └────────────────────────────────────────┘
 ```
 
-- **Baseline line:** `Last {reps} × {kg} kg`. kg is shown without trailing zeros (`80`,
-  `82.5`).
-- **Tag:** right-aligned on the baseline line, a small pill with `aria-live="polite"`.
+The card has one new line. The previous session's reps and kg are not shown as text; the
+fields already prefill with them, and the tag compares against them.
+
+- **Hint line:** lucide `TrendingUp` icon followed by the §3.4 or §3.5 text. Read-only.
+- **Tag:** right-aligned on the hint line, a small pill with `aria-live="polite"`.
 
   | State | Colour |
   |---|---|
@@ -266,17 +268,17 @@ The card layout at 360 px:
   | Same | Neutral grey |
   | Down | Muted grey, **never red**, because the feature is motivational |
 
-- **Hint line:** lucide `TrendingUp` icon followed by the §3.4 or §3.5 text. Read-only.
-- **0 kg variants:** `Last 10 × 0 kg` with `Next: 11 reps`; and `Last 12 × 0 kg` with
-  `Next: 8 × 1 kg`.
+- **0 kg variants:** `↗ Next: 11 reps [= last]` after 10 × 0 kg, and
+  `↗ Next: 8 × 1 kg [= last]` after 12 × 0 kg.
 - **Plyometric card:** a badge reading `Plyo` with lucide `Zap`, then the Sets and Reps
-  fields. No baseline line or hint.
+  fields. No hint line.
 - **Time card:** looks the same as today, with the prefilled value.
-- **Mobile:** both lines wrap rather than overflow. Text is about 0.75 rem, matching
-  `.gym-card-last`.
+- **Mobile:** the hint line wraps rather than overflowing; when it wraps, the tag drops to
+  its own row, still right-aligned. Text is about 0.75 rem, matching `.gym-card-last`. The
+  longest realistic line, `8 × 138 kg … 12 × 124 kg` plus the icon and a `▼ −12.5%` tag,
+  is about 260 px against roughly 300 px of card content width at a 360 px viewport.
 - **Styling:** new classes in `src/app/globals.css` next to the existing `.gym-*` block
-  (`.gym-progress`, `.gym-progress-hint`, `.gym-tag`, `.gym-tag-up`, `.gym-tag-same`,
-  `.gym-tag-down`). `globals.css` is CRLF and must stay that way.
+  (`.gym-progress`, `.gym-tag`, `.gym-tag-up`, `.gym-tag-same`, `.gym-tag-down`).
 
 ## 6. Code structure
 
@@ -285,7 +287,7 @@ The card layout at 360 px:
 | `src/utils/gym/progression.ts` | new | `wathen1RM`, `repRangeFor`, `suggestProgression`, `compareToLast`, `nextDurationSeconds`. Pure: no React, no Supabase. |
 | `src/utils/gym/progression.test.ts` | new | Unit tests (§7) |
 | `src/app/gym/exercise-card.tsx` | new | `ExerciseCard`, `CardFields`, `makeDefaultFields` and `CARD_ACCENT_COLORS`, moved out of `GymWorkout.tsx`. Gains the plyometric layout and the §3.8 prefill. |
-| `src/app/gym/progression-hint.tsx` | new | Display only. Takes the exercise and the current fields, renders the baseline line, tag and hint. |
+| `src/app/gym/progression-hint.tsx` | new | Display only. Takes the exercise and the current fields, renders the hint line with its tag. |
 | `src/app/gym/exercise-card.test.tsx` | new | Component tests (§7) |
 | `src/app/gym/GymWorkout.tsx` | changed | Imports the card. In `handleComplete`, reps are sent for both `sets_reps_kg` and `plyometric`, and `weight_kg` only for `sets_reps_kg`. |
 | `src/app/gym/page.tsx` | changed | Type union (§4.2) |
@@ -332,12 +334,12 @@ type Comparison =
 - §3.8: 8 → 9, 10 → 11, 20 → 21, 300 → 315, and null → the default.
 
 **Component tests, `exercise-card.test.tsx`**, following the `src/app/arena/*.test.tsx` pattern:
-- A weighted card renders the baseline line and hint. Typing reps and kg flips the tag
-  through up, same and down.
+- A weighted card renders the hint line, and no `Last … kg` text. Typing reps and kg
+  flips the tag through up, same and down.
 - A 0 kg card renders `Next: … reps` and the 1 kg variant.
-- A plyometric card has no kg input, no baseline line and no hint.
+- A plyometric card has no kg input and no hint line.
 - A time card's Seconds input is prefilled at +5%.
-- A never-done card renders no baseline line, tag or hint.
+- A never-done card renders no hint line or tag.
 
 **Integration test against the local stack**, self-skipping when it is unreachable, like
 `src/utils/ownership-rls.test.ts`. After a reset:
