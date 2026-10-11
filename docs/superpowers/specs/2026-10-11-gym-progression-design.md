@@ -142,7 +142,7 @@ The tag recalculates from the current Reps and kg fields on every change.
 
 | Condition | Tag |
 |---|---|
-| `kg > 0` | **up**: `▲ +2 kg` (literal kg added, one decimal only if needed, e.g. `▲ +2.5 kg`) |
+| `kg > 0` | **up**: `▲ +2 kg`. The literal kg added, to the column's two decimals with trailing zeros dropped (`▲ +2.5 kg`, `▲ +0.03 kg`). Floored at `0.01` so an up never reads `+0 kg`; the `0.1` floor above is for percentages only. |
 | `kg = 0`, `reps > last_reps` | **up**: `▲ +1 rep` / `▲ +3 reps` |
 | `kg = 0`, `reps = last_reps` | **same**: `= last` |
 | `kg = 0`, `reps < last_reps` | **down**: `▼ −1 rep` / `▼ −2 reps` |

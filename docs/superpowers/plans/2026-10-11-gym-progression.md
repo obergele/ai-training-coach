@@ -306,6 +306,11 @@ describe('formatComparison', () => {
         [{ status: 'same', unit: 'reps', delta: 0 }, '= last'],
         [{ status: 'up', unit: 'kg', delta: 2 }, '▲ +2 kg'],
         [{ status: 'up', unit: 'kg', delta: 2.5 }, '▲ +2.5 kg'],
+        [{ status: 'up', unit: 'kg', delta: 2.25 }, '▲ +2.25 kg'],
+        // Literal, not floored to a tenth (roborev job 203): +0.1 kg would
+        // overstate a 0.03 kg entry more than threefold.
+        [{ status: 'up', unit: 'kg', delta: 0.03 }, '▲ +0.03 kg'],
+        [{ status: 'up', unit: 'kg', delta: 0.001 }, '▲ +0.01 kg'],
     ]
 
     it.each(cases)('%o reads %s', (comparison, text) => {
@@ -493,17 +498,20 @@ export function formatSuggestion(suggestion: Suggestion): string {
     return `Next: ${suggestion.reps} × ${suggestion.kg} kg`
 }
 
-/** One decimal, but a real change never reads as 0.0. */
-function oneDecimalAtLeastATenth(size: number): number {
-    return Math.max(0.1, Math.round(size * 10) / 10)
-}
-
 export function formatComparison(comparison: Comparison): string {
     if (comparison.status === 'same') return '= last'
     const sign = comparison.status === 'up' ? '▲ +' : `▼ ${MINUS}`
     const size = Math.abs(comparison.delta)
-    if (comparison.unit === 'percent') return `${sign}${oneDecimalAtLeastATenth(size).toFixed(1)}%`
-    if (comparison.unit === 'kg') return `${sign}${oneDecimalAtLeastATenth(size)} kg`
+    if (comparison.unit === 'percent') {
+        // One decimal, but a real change never reads as 0.0%.
+        return `${sign}${Math.max(0.1, Math.round(size * 10) / 10).toFixed(1)}%`
+    }
+    if (comparison.unit === 'kg') {
+        // The literal weight added, to the column's precision (NUMERIC(6,2)),
+        // trailing zeros dropped: 2, 2.5, 0.03. Floored at 0.01 so an "up"
+        // never reads +0 kg.
+        return `${sign}${Math.max(0.01, Math.round(size * 100) / 100)} kg`
+    }
     return `${sign}${size} ${size === 1 ? 'rep' : 'reps'}`
 }
 
