@@ -71,7 +71,7 @@ describe('ExerciseCard', () => {
     it('renders a type this build does not know with no badge, rather than a wrong one', () => {
         // Data can be migrated ahead of the code (spec §8). The cast steps
         // outside the union on purpose; the card falls to its reps-only layout.
-        renderCard(makeGymExercise({ exercise_type: 'stretch' as GymExercise['exercise_type'], ...lastDone(2, 10, null) }))
+        renderCard(makeGymExercise({ exercise_type: 'stretch' as unknown as GymExercise['exercise_type'], ...lastDone(2, 10, null) }))
 
         expect(screen.getByRole('heading', { name: 'Squats' })).toBeInTheDocument()
         expect(screen.queryByText(/^(Weights|Time|Plyo)$/)).toBeNull()
