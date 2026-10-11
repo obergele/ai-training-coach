@@ -39,4 +39,16 @@ describe('GymWorkout - saving a card', () => {
             exercise_id: 'ex-1', sets: 3, reps: 6, weight_kg: 80, duration_seconds: undefined,
         })
     })
+
+    it('saves no weight (not NaN) when the kg field is cleared', async () => {
+        const user = userEvent.setup()
+        render(<GymWorkout initialExercises={[makeGymExercise(lastDone(3, 6, 80))]} hasLoggedToday daysSinceLastSession={1} />)
+        await user.clear(document.getElementById('gym-ex-1-kg') as HTMLInputElement)
+        await user.click(screen.getByRole('button', { name: /mark complete/i }))
+        await waitFor(() => expect(screen.getByText('Done!')).toBeInTheDocument())
+
+        expect(logGymExercise).toHaveBeenCalledWith({
+            exercise_id: 'ex-1', sets: 3, reps: 6, weight_kg: undefined, duration_seconds: undefined,
+        })
+    })
 })

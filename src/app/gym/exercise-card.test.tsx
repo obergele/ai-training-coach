@@ -79,6 +79,14 @@ describe('ExerciseCard - progression hint (spec §3.4–3.6, §5)', () => {
         expect(screen.getByText('= last')).toBeInTheDocument()
     })
 
+    it('opens a NULL-weight last log on kg 0 and "= last", matching the baseline', () => {
+        renderCard(makeGymExercise(lastDone(3, 6, null)))
+
+        expect(input('kg')!.value).toBe('0')
+        expect(screen.getByText('Next: 7 reps')).toBeInTheDocument()
+        expect(screen.getByText('= last')).toBeInTheDocument()
+    })
+
     it('does not print the last session as text', () => {
         renderCard(squats)
 

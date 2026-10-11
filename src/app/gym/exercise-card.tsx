@@ -23,8 +23,11 @@ function makeDefaultFields(ex: GymExercise): CardFields {
         reps: ex.exercise_type !== 'sets_time'
             ? String(ex.last_reps ?? ex.default_reps ?? '')
             : '',
+        // With a last log, kg shows exactly what the progression baseline
+        // uses (a NULL weight is 0 kg, spec §3.2), so the card opens on
+        // "= last". Only a never-done exercise falls back to the default.
         weight_kg: ex.exercise_type === 'sets_reps_kg'
-            ? String(ex.last_weight_kg ?? ex.default_weight_kg ?? '0')
+            ? String(ex.last_reps != null ? (ex.last_weight_kg ?? 0) : (ex.default_weight_kg ?? 0))
             : '',
         // Last time plus 5%, at least one second more (spec §3.8).
         duration_seconds: ex.exercise_type === 'sets_time'
@@ -58,7 +61,9 @@ export function ExerciseCard({ exercise: ex, index, onComplete }: ExerciseCardPr
     const [saving, setSaving] = useState(false)
     const [saved, setSaved] = useState(false)
     const accent = CARD_ACCENT_COLORS[index % CARD_ACCENT_COLORS.length]
-    const badge = TYPE_BADGES[ex.exercise_type]
+    // A type this build does not know (data migrated ahead of the code)
+    // gets the old fallback badge instead of crashing /gym.
+    const badge = TYPE_BADGES[ex.exercise_type] ?? TYPE_BADGES.sets_time
 
     // Reset fields when exercise changes: intentionally re-sync local field state
     // to the new exercise prop.

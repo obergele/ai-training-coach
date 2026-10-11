@@ -1900,9 +1900,12 @@ The order matters (spec §8). Today's card renders every type that isn't `sets_r
 
 1. The owner merges the PR, and Vercel deploys the app. Until the migration lands, nothing is plyometric and every card behaves as before.
 2. Then the AGENTS.md approval sequence:
+   - first have the owner run, in the dashboard's SQL editor, `SELECT conname, pg_get_constraintdef(oid) FROM pg_constraint WHERE conrelid = 'public.gym_exercises'::regclass;`. Expect exactly one CHECK, and expect it to be on `exercise_type`. The migration drops every CHECK that mentions `exercise_type`, so a second one would be dropped silently;
    - show the owner the full SQL of `20261011000000_gym_plyometric_type.sql`;
    - run `npx supabase migration list --linked` and `npx supabase db push --dry-run`;
    - **ask, and wait for an explicit yes**;
    - only then run `SUPABASE_DEPLOY_APPROVED=1 npx supabase db push`;
    - confirm with `npx supabase migration list --linked`.
 3. The migration's own guard fails the push if any of the eight names is missing in production. If it passes, the owner can confirm in the dashboard's SQL editor with `SELECT name FROM public.gym_exercises WHERE exercise_type = 'plyometric' ORDER BY name;`. Expect eight rows. Then open `/gym` and look for the `Plyo` badges.
+4. Rollback caveat: once the migration is applied, rolling the Vercel deployment back past this merge brings back old code on new data. The eight drills would render as Seconds cards and save sets only. Roll forward instead. Also confirm in the Supabase dashboard that no GitHub integration applies migrations automatically on merge, since the order in step 1 depends on that.
+5. Optional read-only data check (dashboard): `SELECT e.name, count(*) FROM gym_logs l JOIN gym_exercises e ON e.id = l.exercise_id WHERE e.exercise_type = 'sets_reps_kg' AND l.weight_kg IS NULL AND l.reps IS NOT NULL GROUP BY 1;`. Rows here are weighted logs saved with an empty kg field. After this branch they prefill as 0 kg and climb reps.

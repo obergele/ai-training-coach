@@ -154,7 +154,10 @@ export function GymWorkout({ initialExercises, hasLoggedToday, daysSinceLastSess
         const sets = parseInt(fields.sets) || ex.default_sets
         // Plyometric drills log reps but never a weight (spec §3.7).
         const reps = ex.exercise_type !== 'sets_time' ? ((parseInt(fields.reps) || ex.default_reps) ?? undefined) : undefined
-        const weight_kg = ex.exercise_type === 'sets_reps_kg' ? parseFloat(fields.weight_kg) : undefined
+        const parsedKg = parseFloat(fields.weight_kg)
+        // An empty kg field saves no weight. NaN would otherwise ride the
+        // queue into the next prefill as "NaN".
+        const weight_kg = ex.exercise_type === 'sets_reps_kg' && Number.isFinite(parsedKg) ? parsedKg : undefined
         const duration_seconds = ex.exercise_type === 'sets_time' ? ((parseInt(fields.duration_seconds) || ex.default_duration_seconds) ?? undefined) : undefined
 
         const result = await logGymExercise({

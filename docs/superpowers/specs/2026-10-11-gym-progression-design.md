@@ -2,7 +2,7 @@
 
 - **Date**: 2026-10-11
 - **Branch**: `gym-progression`, based on `main` at `f042646`
-- **Status**: design approved by the owner section by section on 2026-10-11; written spec awaiting owner review
+- **Status**: approved by the owner on 2026-10-11; implemented on branch `gym-progression`
 
 ## 1. Scope
 
@@ -147,7 +147,7 @@ The tag recalculates from the current Reps and kg fields on every change.
 | `kg = 0`, `reps = last_reps` | **same**: `= last` |
 | `kg = 0`, `reps < last_reps` | **down**: `▼ −1 rep` / `▼ −2 reps` |
 
-The fields prefill with the last session's values, so a card normally opens on `= last`.
+The fields prefill with the last session's values, using the same NULL-as-0 kg rule as the baseline (§3.2), so every weighted card with a baseline opens on `= last`. A never-done card prefills its defaults and has no tag.
 
 ### 3.7 Plyometric
 
