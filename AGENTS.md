@@ -203,6 +203,11 @@ a current week in progress (4–3), a finished previous week (5–2), and roughl
 of completed weeks behind them for the All-Time grid, including one deliberately empty
 week.
 
+It also gives Ada one `gym_logs` row per gym exercise, so `/gym` shows every
+progression-hint state: weighted, 0 kg climbing reps, 0 kg moving to 1 kg, the
+time card's +5% prefill, and a plyometric card. See
+`docs/superpowers/specs/2026-10-11-gym-progression-design.md` §4.3.
+
 **This file never runs against production** — it is loaded only by a local reset. The
 credentials are local-only by definition, since the local stack uses the published
 development JWT secret.

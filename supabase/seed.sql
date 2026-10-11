@@ -361,3 +361,39 @@ VALUES (
     now() - interval '61 minutes', now() - interval '60 minutes'
 )
 ON CONFLICT (id) DO NOTHING;
+
+-- ---------------------------------------------------------------------------
+-- Gym progression: one log per exercise for Ada, so /gym shows every hint
+-- state (docs/superpowers/specs/2026-10-11-gym-progression-design.md §4.3).
+-- The rotation puts never-done exercises first, so every exercise gets a
+-- log. The five showcase rows are the oldest, ten days back and inside the
+-- two-week shuffle threshold, so their cards come up first. Per-exercise
+-- NOT EXISTS keeps both inserts safe to re-run, like the rest of this file.
+-- ---------------------------------------------------------------------------
+
+-- The showcase: one card per hint state.
+INSERT INTO public.gym_logs (user_id, exercise_id, completed_at, sets, reps, weight_kg, duration_seconds)
+SELECT '11111111-1111-4111-8111-111111111111', e.id, (CURRENT_DATE - 10) + time '17:00',
+       s.sets, s.reps, s.weight_kg, s.duration_seconds
+FROM (VALUES
+    ('Squats',                3, 6,             80::numeric, NULL::integer), -- 4 × 86 kg … 8 × 76 kg
+    ('Lunges',                3, 10,            0,           NULL),          -- Next: 11 reps
+    ('Bulgarian Split Squat', 3, 12,            0,           NULL),          -- Next: 8 × 1 kg
+    ('Plank',                 2, NULL::integer, NULL,        20),            -- Seconds prefilled 21
+    ('Tuck Jumps',            2, 10,            NULL,        NULL)           -- plyometric: no hint
+) AS s(name, sets, reps, weight_kg, duration_seconds)
+JOIN public.gym_exercises e ON e.name = s.name
+WHERE NOT EXISTS (
+    SELECT 1 FROM public.gym_logs g
+    WHERE g.user_id = '11111111-1111-4111-8111-111111111111' AND g.exercise_id = e.id
+);
+
+-- Every other exercise, yesterday, at its defaults.
+INSERT INTO public.gym_logs (user_id, exercise_id, completed_at, sets, reps, weight_kg, duration_seconds)
+SELECT '11111111-1111-4111-8111-111111111111', e.id, (CURRENT_DATE - 1) + time '17:00',
+       e.default_sets, e.default_reps, e.default_weight_kg, e.default_duration_seconds
+FROM public.gym_exercises e
+WHERE NOT EXISTS (
+    SELECT 1 FROM public.gym_logs g
+    WHERE g.user_id = '11111111-1111-4111-8111-111111111111' AND g.exercise_id = e.id
+);

@@ -196,7 +196,7 @@ export type AppSessionInput = {
 export type GymLogInput = {
     completed_at: string
     exercise_name: string
-    exercise_type: 'sets_reps_kg' | 'sets_time'
+    exercise_type: 'sets_reps_kg' | 'sets_time' | 'plyometric'
     sets: number | null
     reps: number | null
     weight_kg: number | null

@@ -65,6 +65,17 @@ describe('buildBrief', () => {
         ])
     })
 
+    it('prints a plyometric drill as sets × reps, with no weight', () => {
+        const brief = buildBrief(baseInputs({
+            gymLogs: [
+                ...baseInputs().gymLogs,
+                { completed_at: '2026-10-03T14:40:00Z', exercise_name: 'Tuck Jumps', exercise_type: 'plyometric', sets: 2, reps: 10, weight_kg: null, duration_seconds: null },
+            ],
+        }))
+
+        expect(brief.gym_days[0].exercises).toContainEqual({ name: 'Tuck Jumps', top_set: '2×10' })
+    })
+
     it('keeps the last four weigh-ins, oldest first', () => {
         expect(buildBrief(baseInputs()).weight.map(w => w.date)).toEqual(['2026-09-08', '2026-09-15', '2026-09-22', '2026-09-29'])
     })
