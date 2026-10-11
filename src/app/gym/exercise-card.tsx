@@ -61,9 +61,9 @@ export function ExerciseCard({ exercise: ex, index, onComplete }: ExerciseCardPr
     const [saving, setSaving] = useState(false)
     const [saved, setSaved] = useState(false)
     const accent = CARD_ACCENT_COLORS[index % CARD_ACCENT_COLORS.length]
-    // A type this build does not know (data migrated ahead of the code)
-    // gets the old fallback badge instead of crashing /gym.
-    const badge = TYPE_BADGES[ex.exercise_type] ?? TYPE_BADGES.sets_time
+    // A type this build does not know (data migrated ahead of the code) gets
+    // no badge, rather than one contradicting the reps-only fields it renders.
+    const badge: { Icon: LucideIcon; label: string } | undefined = TYPE_BADGES[ex.exercise_type]
 
     // Reset fields when exercise changes: intentionally re-sync local field state
     // to the new exercise prop.
@@ -108,9 +108,11 @@ export function ExerciseCard({ exercise: ex, index, onComplete }: ExerciseCardPr
                         )}
                     </div>
                 </div>
-                <span className={`gym-type-badge ${accent.badge}`}>
-                    <badge.Icon className="w-3 h-3" /> {badge.label}
-                </span>
+                {badge && (
+                    <span className={`gym-type-badge ${accent.badge}`}>
+                        <badge.Icon className="w-3 h-3" /> {badge.label}
+                    </span>
+                )}
             </div>
 
             {/* Fields */}
