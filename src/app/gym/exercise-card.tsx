@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react'
 import { CheckCircle2, Dumbbell, Timer, Zap, type LucideIcon } from 'lucide-react'
 import { CardTimer } from '@/components/workout-card-timer'
 import { nextDurationSeconds } from '@/utils/gym/progression'
+import { ProgressionHint } from './progression-hint'
 import type { GymExercise } from './page'
 
 // ─── Card field state ─────────────────────────────────────────────────────────
@@ -150,19 +151,22 @@ export function ExerciseCard({ exercise: ex, index, onComplete }: ExerciseCardPr
                             />
                         </div>
                         {ex.exercise_type === 'sets_reps_kg' && (
-                            <div className="gym-field">
-                                <label className="gym-field-label">kg</label>
-                                <input
-                                    id={`gym-${ex.id}-kg`}
-                                    type="number"
-                                    inputMode="decimal"
-                                    min="0"
-                                    step="0.5"
-                                    className="gym-input"
-                                    value={fields.weight_kg}
-                                    onChange={setField('weight_kg')}
-                                />
-                            </div>
+                            <>
+                                <div className="gym-field">
+                                    <label className="gym-field-label">kg</label>
+                                    <input
+                                        id={`gym-${ex.id}-kg`}
+                                        type="number"
+                                        inputMode="decimal"
+                                        min="0"
+                                        step="0.5"
+                                        className="gym-input"
+                                        value={fields.weight_kg}
+                                        onChange={setField('weight_kg')}
+                                    />
+                                </div>
+                                <ProgressionHint exercise={ex} reps={fields.reps} weightKg={fields.weight_kg} />
+                            </>
                         )}
                     </>
                 )}

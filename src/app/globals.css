@@ -461,6 +461,40 @@
   background: oklch(1 0 0 / 8%);
 }
 
+/* Progression hint: one full-width row under a weighted card's fields.
+   When it wraps at 360 px, the tag drops to its own row, still right-aligned. */
+.gym-progress {
+  flex-basis: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.35rem 0.5rem;
+  font-size: 0.75rem;
+  color: var(--muted-foreground);
+}
+.gym-progress-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-width: 0;
+}
+.gym-tag-slot { margin-left: auto; }
+.gym-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.15rem 0.5rem;
+  border-radius: 9999px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+/* Up shares the saved "Done!" button's green. Down is muted grey, never red. */
+.gym-tag-up   { background: oklch(0.5 0.18 145 / 25%); color: oklch(0.82 0.16 145); }
+.gym-tag-same { background: oklch(1 0 0 / 8%); color: var(--muted-foreground); }
+.gym-tag-down { background: oklch(1 0 0 / 5%); color: oklch(0.68 0 0); }
+
 /* Done button */
 .gym-done-btn {
   display: flex;

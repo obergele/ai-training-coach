@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from 'vitest'
 import { render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { ExerciseCard } from './exercise-card'
 import { makeGymExercise, lastDone } from '@/test/gym-fixtures'
 import type { GymExercise } from './page'
@@ -65,5 +66,102 @@ describe('ExerciseCard', () => {
         expect(input('kg')).toBeNull()
         expect(input('seconds')).toBeNull()
         expect(screen.getByText('Plyo')).toBeInTheDocument()
+    })
+})
+
+describe('ExerciseCard - progression hint (spec §3.4–3.6, §5)', () => {
+    const squats = makeGymExercise(lastDone(3, 6, 80))
+
+    it('suggests both ends of the rep range and opens on "= last"', () => {
+        renderCard(squats)
+
+        expect(screen.getByText('4 × 86 kg … 8 × 76 kg')).toBeInTheDocument()
+        expect(screen.getByText('= last')).toBeInTheDocument()
+    })
+
+    it('does not print the last session as text', () => {
+        renderCard(squats)
+
+        expect(screen.queryByText(/Last 6 × 80/)).toBeNull()
+    })
+
+    it('flips the tag as reps and kg are typed', async () => {
+        const user = userEvent.setup()
+        renderCard(squats)
+
+        await user.clear(input('reps')!)
+        await user.type(input('reps')!, '7')
+        expect(screen.getByText('▲ +3.1%')).toBeInTheDocument()
+
+        await user.clear(input('reps')!)
+        await user.type(input('reps')!, '6')
+        expect(screen.getByText('= last')).toBeInTheDocument()
+
+        await user.clear(input('kg')!)
+        await user.type(input('kg')!, '78')
+        expect(screen.getByText('▼ −2.5%')).toBeInTheDocument()
+    })
+
+    it('drops the tag but keeps the hint while a field is empty', async () => {
+        const user = userEvent.setup()
+        renderCard(squats)
+
+        await user.clear(input('kg')!)
+
+        expect(screen.queryByText('= last')).toBeNull()
+        expect(screen.getByText('4 × 86 kg … 8 × 76 kg')).toBeInTheDocument()
+    })
+
+    it('announces tag changes politely', () => {
+        renderCard(squats)
+
+        expect(screen.getByText('= last').closest('[aria-live]')).toHaveAttribute('aria-live', 'polite')
+    })
+
+    it('climbs reps on a 0 kg exercise', () => {
+        renderCard(makeGymExercise({ name: 'Lunges', default_reps: 10, default_weight_kg: 0, ...lastDone(3, 10, 0) }))
+
+        expect(screen.getByText('Next: 11 reps')).toBeInTheDocument()
+        expect(screen.getByText('= last')).toBeInTheDocument()
+    })
+
+    it('tags one more rep at 0 kg', async () => {
+        const user = userEvent.setup()
+        renderCard(makeGymExercise({ name: 'Lunges', default_reps: 10, default_weight_kg: 0, ...lastDone(3, 10, 0) }))
+
+        await user.clear(input('reps')!)
+        await user.type(input('reps')!, '11')
+
+        expect(screen.getByText('▲ +1 rep')).toBeInTheDocument()
+    })
+
+    it('moves to 1 kg once a 0 kg exercise reaches the top of its range', () => {
+        renderCard(makeGymExercise({ name: 'Bulgarian Split Squat', default_reps: 10, default_weight_kg: 0, ...lastDone(3, 12, 0) }))
+
+        expect(screen.getByText('Next: 8 × 1 kg')).toBeInTheDocument()
+    })
+
+    it('shows no hint or tag on a never-done exercise', () => {
+        renderCard(makeGymExercise())
+
+        expect(screen.queryByText(/ kg … /)).toBeNull()
+        expect(screen.queryByText('= last')).toBeNull()
+    })
+
+    it('shows no hint or tag on a plyometric card', () => {
+        renderCard(makeGymExercise({
+            name: 'Tuck Jumps', exercise_type: 'plyometric', default_sets: 2, default_reps: 10, default_weight_kg: null,
+            ...lastDone(2, 10, null),
+        }))
+
+        expect(screen.queryByText(/Next:/)).toBeNull()
+        expect(screen.queryByText('= last')).toBeNull()
+    })
+
+    it('shows no hint or tag on a time card', () => {
+        renderCard(makeGymExercise({ ...plank, ...lastDone(2, null, null, 20) }))
+
+        expect(screen.queryByText(/Next:|kg …/)).toBeNull()
+        expect(screen.queryByText('= last')).toBeNull()
     })
 })
