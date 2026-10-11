@@ -11,7 +11,7 @@ export const metadata = {
 export interface GymExercise {
     id: string
     name: string
-    exercise_type: 'sets_reps_kg' | 'sets_time'
+    exercise_type: 'sets_reps_kg' | 'sets_time' | 'plyometric'
     default_sets: number
     default_reps: number | null
     default_weight_kg: number | null

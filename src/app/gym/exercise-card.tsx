@@ -1,8 +1,9 @@
 'use client'
 
 import { useState, useEffect } from 'react'
-import { CheckCircle2, Dumbbell, Timer } from 'lucide-react'
+import { CheckCircle2, Dumbbell, Timer, Zap, type LucideIcon } from 'lucide-react'
 import { CardTimer } from '@/components/workout-card-timer'
+import { nextDurationSeconds } from '@/utils/gym/progression'
 import type { GymExercise } from './page'
 
 // ─── Card field state ─────────────────────────────────────────────────────────
@@ -17,14 +18,16 @@ export interface CardFields {
 function makeDefaultFields(ex: GymExercise): CardFields {
     return {
         sets: String(ex.last_sets ?? ex.default_sets),
-        reps: ex.exercise_type === 'sets_reps_kg'
+        // Plyometric drills log reps too; only time exercises have none.
+        reps: ex.exercise_type !== 'sets_time'
             ? String(ex.last_reps ?? ex.default_reps ?? '')
             : '',
         weight_kg: ex.exercise_type === 'sets_reps_kg'
             ? String(ex.last_weight_kg ?? ex.default_weight_kg ?? '0')
             : '',
+        // Last time plus 5%, at least one second more (spec §3.8).
         duration_seconds: ex.exercise_type === 'sets_time'
-            ? String(ex.last_duration_seconds ?? ex.default_duration_seconds ?? '')
+            ? String(nextDurationSeconds(ex.last_duration_seconds, ex.default_duration_seconds) ?? '')
             : '',
     }
 }
@@ -43,11 +46,18 @@ const CARD_ACCENT_COLORS = [
     { border: 'from-amber-500/30 to-orange-500/10 border-amber-500/30', badge: 'bg-amber-500/20 text-amber-300', pill: 'bg-amber-500' },
 ]
 
+const TYPE_BADGES: Record<GymExercise['exercise_type'], { Icon: LucideIcon; label: string }> = {
+    sets_reps_kg: { Icon: Dumbbell, label: 'Weights' },
+    sets_time: { Icon: Timer, label: 'Time' },
+    plyometric: { Icon: Zap, label: 'Plyo' },
+}
+
 export function ExerciseCard({ exercise: ex, index, onComplete }: ExerciseCardProps) {
     const [fields, setFields] = useState<CardFields>(() => makeDefaultFields(ex))
     const [saving, setSaving] = useState(false)
     const [saved, setSaved] = useState(false)
     const accent = CARD_ACCENT_COLORS[index % CARD_ACCENT_COLORS.length]
+    const badge = TYPE_BADGES[ex.exercise_type]
 
     // Reset fields when exercise changes: intentionally re-sync local field state
     // to the new exercise prop.
@@ -93,7 +103,7 @@ export function ExerciseCard({ exercise: ex, index, onComplete }: ExerciseCardPr
                     </div>
                 </div>
                 <span className={`gym-type-badge ${accent.badge}`}>
-                    {ex.exercise_type === 'sets_time' ? <><Timer className="w-3 h-3" /> Time</> : <><Dumbbell className="w-3 h-3" /> Weights</>}
+                    <badge.Icon className="w-3 h-3" /> {badge.label}
                 </span>
             </div>
 
@@ -112,7 +122,20 @@ export function ExerciseCard({ exercise: ex, index, onComplete }: ExerciseCardPr
                     />
                 </div>
 
-                {ex.exercise_type === 'sets_reps_kg' ? (
+                {ex.exercise_type === 'sets_time' ? (
+                    <div className="gym-field gym-field-wide">
+                        <label className="gym-field-label">Seconds</label>
+                        <input
+                            id={`gym-${ex.id}-seconds`}
+                            type="number"
+                            inputMode="numeric"
+                            min="1"
+                            className="gym-input"
+                            value={fields.duration_seconds}
+                            onChange={setField('duration_seconds')}
+                        />
+                    </div>
+                ) : (
                     <>
                         <div className="gym-field">
                             <label className="gym-field-label">Reps</label>
@@ -126,33 +149,22 @@ export function ExerciseCard({ exercise: ex, index, onComplete }: ExerciseCardPr
                                 onChange={setField('reps')}
                             />
                         </div>
-                        <div className="gym-field">
-                            <label className="gym-field-label">kg</label>
-                            <input
-                                id={`gym-${ex.id}-kg`}
-                                type="number"
-                                inputMode="decimal"
-                                min="0"
-                                step="0.5"
-                                className="gym-input"
-                                value={fields.weight_kg}
-                                onChange={setField('weight_kg')}
-                            />
-                        </div>
+                        {ex.exercise_type === 'sets_reps_kg' && (
+                            <div className="gym-field">
+                                <label className="gym-field-label">kg</label>
+                                <input
+                                    id={`gym-${ex.id}-kg`}
+                                    type="number"
+                                    inputMode="decimal"
+                                    min="0"
+                                    step="0.5"
+                                    className="gym-input"
+                                    value={fields.weight_kg}
+                                    onChange={setField('weight_kg')}
+                                />
+                            </div>
+                        )}
                     </>
-                ) : (
-                    <div className="gym-field gym-field-wide">
-                        <label className="gym-field-label">Seconds</label>
-                        <input
-                            id={`gym-${ex.id}-seconds`}
-                            type="number"
-                            inputMode="numeric"
-                            min="1"
-                            className="gym-input"
-                            value={fields.duration_seconds}
-                            onChange={setField('duration_seconds')}
-                        />
-                    </div>
                 )}
 
             {/* Compact countdown timer for time-based exercises */}

@@ -152,7 +152,8 @@ export function GymWorkout({ initialExercises, hasLoggedToday, daysSinceLastSess
 
         // Parse fields
         const sets = parseInt(fields.sets) || ex.default_sets
-        const reps = ex.exercise_type === 'sets_reps_kg' ? ((parseInt(fields.reps) || ex.default_reps) ?? undefined) : undefined
+        // Plyometric drills log reps but never a weight (spec §3.7).
+        const reps = ex.exercise_type !== 'sets_time' ? ((parseInt(fields.reps) || ex.default_reps) ?? undefined) : undefined
         const weight_kg = ex.exercise_type === 'sets_reps_kg' ? parseFloat(fields.weight_kg) : undefined
         const duration_seconds = ex.exercise_type === 'sets_time' ? ((parseInt(fields.duration_seconds) || ex.default_duration_seconds) ?? undefined) : undefined
 

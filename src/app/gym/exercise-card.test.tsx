@@ -41,4 +41,29 @@ describe('ExerciseCard', () => {
         expect(input('kg')).toBeNull()
         expect(screen.getByText('Time')).toBeInTheDocument()
     })
+
+    it('prefills a time card at last time plus 5%', () => {
+        renderCard(makeGymExercise({ ...plank, ...lastDone(2, null, null, 20) }))
+
+        expect(input('seconds')!.value).toBe('21')
+    })
+
+    it('adds at least one second to a short hold', () => {
+        renderCard(makeGymExercise({ ...plank, ...lastDone(2, null, null, 8) }))
+
+        expect(input('seconds')!.value).toBe('9')
+    })
+
+    it('shows sets and reps but no kg on a plyometric card', () => {
+        renderCard(makeGymExercise({
+            name: 'Tuck Jumps', exercise_type: 'plyometric', default_sets: 2, default_reps: 10, default_weight_kg: null,
+            ...lastDone(2, 12, null),
+        }))
+
+        expect(input('sets')!.value).toBe('2')
+        expect(input('reps')!.value).toBe('12')
+        expect(input('kg')).toBeNull()
+        expect(input('seconds')).toBeNull()
+        expect(screen.getByText('Plyo')).toBeInTheDocument()
+    })
 })
