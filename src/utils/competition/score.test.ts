@@ -110,6 +110,39 @@ describe('resolveOutcome', () => {
     it('is a draw on equal points in a completed week', () => {
         expect(resolveOutcome(player({ points: 4 }), player({ slot: 'p2', points: 4 }), true)).toBe('draw')
     })
+
+    // The shield means its holder cannot lose the week. Before this, only a
+    // shield on BOTH sides tied it, so a holder outscored by an unshielded
+    // opponent was handed a loss.
+    it('ties a completed week the only shield-holder lost on points', () => {
+        const shielded = { points: 4, safetyNetSecured: true }
+        const ahead = { points: 6, safetyNetSecured: false }
+
+        expect(resolveOutcome(shielded, ahead, true)).toBe('tie-condition')
+        expect(resolveOutcome(ahead, shielded, true)).toBe('tie-condition')
+    })
+
+    it('still awards the week to a shield-holder who leads on points', () => {
+        const shielded = { points: 6, safetyNetSecured: true }
+        const behind = { points: 4, safetyNetSecured: false }
+
+        expect(resolveOutcome(shielded, behind, true)).toBe('p1')
+        expect(resolveOutcome(behind, shielded, true)).toBe('p2')
+    })
+
+    it('keeps a one-shield week in progress, since the holder can still win it', () => {
+        const shielded = { points: 4, safetyNetSecured: true }
+        const ahead = { points: 6, safetyNetSecured: false }
+
+        expect(resolveOutcome(shielded, ahead, false)).toBe('in-progress')
+    })
+
+    it('is a plain draw on equal points when only one player is shielded', () => {
+        const shielded = { points: 5, safetyNetSecured: true }
+        const level = { points: 5, safetyNetSecured: false }
+
+        expect(resolveOutcome(shielded, level, true)).toBe('draw')
+    })
 })
 
 describe('tugOfWarPosition', () => {
