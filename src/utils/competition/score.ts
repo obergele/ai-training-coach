@@ -46,8 +46,13 @@ export function isSafetyNetSecured(days: DayEntry[]): boolean {
 export type OutcomeInput = { points: number; safetyNetSecured: boolean }
 
 /**
- * The tie condition outranks points, and it outranks them mid-week too: it can
- * only ever become true, so reporting it early can never be contradicted later.
+ * The safety net means its holder cannot lose the week: a win on points over a
+ * secured opponent becomes a tie. A shielded player who leads still wins.
+ *
+ * With both secured nobody can lose, so the tie is reported mid-week too — it
+ * can only ever become true, so reporting it early can never be contradicted.
+ * With one secured it waits for the week to end, because the holder can still
+ * overtake and win it outright.
  */
 export function resolveOutcome(p1: OutcomeInput, p2: OutcomeInput, isComplete: boolean): WeekOutcome {
     if (p1.safetyNetSecured && p2.safetyNetSecured) return 'tie-condition'
@@ -55,8 +60,8 @@ export function resolveOutcome(p1: OutcomeInput, p2: OutcomeInput, isComplete: b
     // Both at zero is only reachable when neither player logged anything, so
     // this is an unplayed week rather than a contested draw.
     if (p1.points === 0 && p2.points === 0) return 'empty'
-    if (p1.points > p2.points) return 'p1'
-    if (p2.points > p1.points) return 'p2'
+    if (p1.points > p2.points) return p2.safetyNetSecured ? 'tie-condition' : 'p1'
+    if (p2.points > p1.points) return p1.safetyNetSecured ? 'tie-condition' : 'p2'
     return 'draw'
 }
 
