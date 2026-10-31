@@ -92,12 +92,14 @@ describe('GymStats', () => {
         expect(chart().values).toHaveLength(2)
     })
 
-    it('lists only exercises that have been logged', async () => {
+    // Owner's call, 2026-10-31: alphabetical, not the gym's sort_order. The
+    // fixture lists Squats before Leg Press, so this checks the sort too.
+    it('lists only exercises that have been logged, alphabetically', async () => {
         render(<GymStats exercises={exercises} logs={logs} />)
 
         await userEvent.setup().click(screen.getByRole('combobox', { name: 'Exercise' }))
 
-        expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['Squats', 'Leg Press'])
+        expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['Leg Press', 'Squats'])
     })
 
     it('re-plots for the chosen exercise', async () => {

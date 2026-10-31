@@ -54,7 +54,7 @@ const NOTHING_LOGGED = 'Nothing logged in this timeframe.'
 
 /** /stats: one gym chart for one weighted exercise, steered by the filters above it. */
 export function GymStats({ exercises, logs }: { exercises: StatsExercise[]; logs: StatsLog[] }) {
-    const options = loggedExercises(exercises, logs)
+    const options = loggedExercises(exercises, logs).sort((a, b) => a.name.localeCompare(b.name, 'en'))
     const [exerciseId, setExerciseId] = useState(() => mostRecentlyLogged(logs) ?? options[0]?.id ?? '')
     const [view, setView] = useState<View>('repmax')
     const [timeframe, setTimeframe] = useState<Timeframe>('3M')

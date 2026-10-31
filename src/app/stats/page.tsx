@@ -17,12 +17,11 @@ export default async function StatsPage() {
     }
 
     // Weighted exercises only, including any no longer active on /gym: their
-    // history still charts.
+    // history still charts. GymStats lists them alphabetically.
     const { data: exercises, error: exercisesError } = await supabase
         .from('gym_exercises')
         .select('id, name')
         .eq('exercise_type', 'sets_reps_kg')
-        .order('sort_order')
 
     const { data: logs, error: logsError } = await supabase
         .from('gym_logs')
