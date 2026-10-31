@@ -429,3 +429,40 @@ WHERE NOT EXISTS (
     WHERE w.user_id = '11111111-1111-4111-8111-111111111111'
       AND w.date = CURRENT_DATE - 2 - 14 * n
 );
+
+-- ---------------------------------------------------------------------------
+-- Gym stats: about twelve weeks of history behind four exercises, so /stats
+-- has a rising rep max line and volume bars in every grouping. Lunges stay at
+-- 0 kg throughout, which is how to see the rep max view's empty state.
+--
+-- This must stay below the progression inserts above and every row must be
+-- older than theirs: they skip any exercise that already has a log, and each
+-- /gym card's hint reads only its most recent log.
+-- ---------------------------------------------------------------------------
+
+INSERT INTO public.gym_logs (user_id, exercise_id, completed_at, sets, reps, weight_kg)
+SELECT '11111111-1111-4111-8111-111111111111', e.id, (CURRENT_DATE - h.days_ago) + time '17:00',
+       h.sets, h.reps, h.weight_kg
+FROM (
+    -- Weekly, 70 kg climbing to 77.5 kg before the 80 kg showcase log.
+    SELECT 'Squats' AS name, 17 + 7 * n AS days_ago, 3 AS sets, 6 + n % 2 AS reps,
+           77.5 - 2.5 * (n / 3) AS weight_kg
+    FROM generate_series(0, 11) AS n
+    UNION ALL
+    -- Twice a week or so, 110 kg up to the 130 kg default.
+    SELECT 'Leg Press', 3 + 4 * n, 3, 10, 130 - 5 * (n / 5)
+    FROM generate_series(0, 20) AS n
+    UNION ALL
+    SELECT 'Calf Raises', 5 + 7 * n, 3, 12, 160 - 5 * (n / 4)
+    FROM generate_series(0, 11) AS n
+    UNION ALL
+    SELECT 'Lunges', 12 + 7 * n, 3, 10, 0
+    FROM generate_series(0, 11) AS n
+) AS h
+JOIN public.gym_exercises e ON e.name = h.name
+WHERE NOT EXISTS (
+    SELECT 1 FROM public.gym_logs g
+    WHERE g.user_id = '11111111-1111-4111-8111-111111111111'
+      AND g.exercise_id = e.id
+      AND g.completed_at = (CURRENT_DATE - h.days_ago) + time '17:00'
+);
