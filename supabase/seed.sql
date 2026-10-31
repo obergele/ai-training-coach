@@ -397,3 +397,35 @@ WHERE NOT EXISTS (
     SELECT 1 FROM public.gym_logs g
     WHERE g.user_id = '11111111-1111-4111-8111-111111111111' AND g.exercise_id = e.id
 );
+
+-- ---------------------------------------------------------------------------
+-- Goals: eight past weekly goals and ten weigh-ins for Ada, so /goals has a
+-- Year-to-Date summary, a Weight Goal line and both body composition charts
+-- to render. The current week's goal is not seeded: the page creates it on
+-- first load, as it does in production.
+--
+-- Against Ada's sessions above, a flat 120 min / 400 load target gives every
+-- outcome: weeks 1, 3 and 7 back meet both, 2 and 6 meet the duration only,
+-- and 4, 5 (empty) and 8 meet neither. This week also holds her Sick session.
+-- ---------------------------------------------------------------------------
+
+INSERT INTO public.weekly_goals (user_id, year, week, duration_target_minutes, load_target)
+SELECT '11111111-1111-4111-8111-111111111111',
+       extract(isoyear FROM d)::int, extract(week FROM d)::int, 120, 400
+FROM (SELECT CURRENT_DATE - 7 * n AS d FROM generate_series(1, 8) AS n) AS weeks
+ON CONFLICT (user_id, year, week) DO NOTHING;
+
+-- Fortnightly, newest two days ago. Weight trends down and muscle up, with a
+-- wobble every third reading so the % change bars show both colours.
+INSERT INTO public.weight_logs (user_id, date, weight_kg, muscle_mass_kg, body_fat_mass_kg)
+SELECT '11111111-1111-4111-8111-111111111111',
+       CURRENT_DATE - 2 - 14 * n,
+       98.4 + 0.3 * n + CASE WHEN n % 3 = 1 THEN 0.4 ELSE 0 END,
+       44.6 - 0.15 * n - CASE WHEN n % 3 = 1 THEN 0.3 ELSE 0 END,
+       22.1 + 0.3 * n - CASE WHEN n % 4 = 2 THEN 0.5 ELSE 0 END
+FROM generate_series(0, 9) AS n
+WHERE NOT EXISTS (
+    SELECT 1 FROM public.weight_logs w
+    WHERE w.user_id = '11111111-1111-4111-8111-111111111111'
+      AND w.date = CURRENT_DATE - 2 - 14 * n
+);

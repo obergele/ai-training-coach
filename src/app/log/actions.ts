@@ -112,7 +112,7 @@ export async function addSession(data: SessionInput) {
     if (error) return { error: error.message }
 
     revalidatePath('/history')
-    revalidatePath('/stats')
+    revalidatePath('/goals')
     revalidatePath('/arena')
 
     return {

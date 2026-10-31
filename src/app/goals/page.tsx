@@ -2,6 +2,7 @@ import { createClient } from '@/utils/supabase/server'
 import { redirect } from 'next/navigation'
 import { GoalsDashboard } from './goals-dashboard'
 import { getISOWeek, getISOWeekYear, subWeeks, startOfISOWeek, endOfISOWeek } from 'date-fns'
+import { summariseWeeklyGoals } from '@/utils/goals/weekly-summary'
 
 type WeeklyGoal = {
     id?: string
@@ -55,22 +56,9 @@ export default async function GoalsPage() {
     const sickActivity = activityTypes.find(a => a.name.toLowerCase() === 'sick')
     const sickActivityId = sickActivity?.id
 
-    // Calculate current week metrics
-    const startCW = startOfISOWeek(now)
-    const endCW = endOfISOWeek(now)
-
-    const currentWeekSessions = sessions.filter(s => {
-        const d = new Date(s.date)
-        return d >= startCW && d <= endCW
-    })
-
-    const currentWeekDuration = currentWeekSessions.reduce((acc, s) => acc + (s.duration_minutes || 0), 0)
-    const currentWeekLoad = currentWeekSessions.reduce((acc, s) => acc + (s.load || 0), 0)
-
-    const hasSickDayThisWeek = sickActivityId
-        ? currentWeekSessions.some(s => s.activity_type_id === sickActivityId)
-        : false
-
+    // The weekly goal cards are gone from this page, but each week's goal is
+    // still created here: the Year-to-Date summary below and History's week
+    // markers are both scored against these rows.
     // Check if current week's goal exists in DB
     let currentGoal = goals.find(g => g.year === currentYear && g.week === currentWeek)
 
@@ -160,16 +148,28 @@ export default async function GoalsPage() {
 
     const weightLogs = weightLogsData || []
 
+    // Body composition charts show the full history, not the six months above.
+    const { data: compositionData, error: compositionError } = await supabase
+        .from('weight_logs')
+        .select('date, muscle_mass_kg, body_fat_mass_kg')
+        .eq('user_id', user.id)
+        .not('muscle_mass_kg', 'is', null)
+        .order('date', { ascending: true })
+
+    if (compositionError) {
+        console.error('Goals: body composition query failed:', compositionError.message)
+    }
+
+    const weeklySummary = summariseWeeklyGoals(goals, sessions, currentYear, sickActivityId)
+
     return (
         <div className="p-4 md:p-8 max-w-4xl mx-auto space-y-6 pb-24">
             <h1 className="text-2xl font-bold tracking-tight">Goals</h1>
             <GoalsDashboard
                 sessions={sessions}
-                currentGoal={currentGoal!}
-                currentWeekDuration={currentWeekDuration}
-                currentWeekLoad={currentWeekLoad}
                 weightLogs={weightLogs}
-                hasSickDayThisWeek={hasSickDayThisWeek}
+                weeklySummary={weeklySummary}
+                compositionLogs={compositionData || []}
             />
         </div>
     )

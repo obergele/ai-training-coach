@@ -38,7 +38,7 @@ export async function updateSession(id: string, data: SessionInput) {
     if (error) return { error: error.message }
 
     revalidatePath('/history')
-    revalidatePath('/stats')
+    revalidatePath('/goals')
     return {}
 }
 
@@ -56,6 +56,6 @@ export async function deleteSession(id: string) {
     if (error) return { error: error.message }
 
     revalidatePath('/history')
-    revalidatePath('/stats')
+    revalidatePath('/goals')
     redirect('/history')
 }
