@@ -22,6 +22,11 @@ const AXIS_TICK: Record<Bucket, string> = {
 
 const compact = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 })
 
+/** Axis labels: in full below 10,000, where compact would round 1,350 to "1.4K". */
+function axisNumber(value: number): string {
+    return Math.abs(value) < 10_000 ? value.toLocaleString('en-US') : compact.format(value)
+}
+
 function formatMetric(value: number, metric: VolumeMetric): string {
     if (metric === 'reps') return `${value.toLocaleString('en-US')} reps`
     return `${value.toLocaleString('en-US')} kg`
@@ -90,7 +95,7 @@ export function GymStatsChart(props: GymStatsChartProps) {
                         unit=" kg"
                         width={56}
                         allowDecimals={false}
-                        domain={[(min: number) => Math.floor(min * 0.95), (max: number) => Math.ceil(max * 1.05)]}
+                        domain={['auto', 'auto']}
                     />
                     <Tooltip
                         cursor={{ stroke: 'hsl(var(--muted-foreground))', strokeWidth: 1, strokeDasharray: '4 4' }}
@@ -131,7 +136,7 @@ export function GymStatsChart(props: GymStatsChartProps) {
                     axisLine={false}
                     width={48}
                     allowDecimals={metric === 'weight'}
-                    tickFormatter={(value: number) => compact.format(value)}
+                    tickFormatter={axisNumber}
                 />
                 <Tooltip
                     cursor={{ fill: '#333', opacity: 0.4 }}
