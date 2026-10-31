@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest'
 import { render, screen } from '@testing-library/react'
-import { GymStatsChart, RepMaxTooltipContent, VolumeTooltipContent } from './gym-stats-chart'
+import { axisNumber, GymStatsChart, RepMaxTooltipContent, VolumeTooltipContent } from './gym-stats-chart'
 
 vi.mock('recharts', async (importOriginal) =>
     (await import('@/test/recharts')).withFixedSizeContainer(await importOriginal()))
@@ -59,6 +59,23 @@ describe('GymStatsChart', () => {
 
         expect(screen.getByText('Nothing logged in this timeframe.')).toBeInTheDocument()
         expect(container.querySelector('svg.recharts-surface')).not.toBeInTheDocument()
+    })
+})
+
+// roborev 217: compact notation alone labelled the 1,350 tick "1.4K", between
+// 900 and 1.8K. Below 10,000 the label is written in full.
+describe('axisNumber', () => {
+    it('writes values below 10,000 in full', () => {
+        expect(axisNumber(0)).toBe('0')
+        expect(axisNumber(450)).toBe('450')
+        expect(axisNumber(1350)).toBe('1,350')
+        expect(axisNumber(9999)).toBe('9,999')
+    })
+
+    it('shortens values from 10,000 up', () => {
+        expect(axisNumber(10000)).toBe('10K')
+        expect(axisNumber(12500)).toBe('12.5K')
+        expect(axisNumber(1250000)).toBe('1.3M')
     })
 })
 

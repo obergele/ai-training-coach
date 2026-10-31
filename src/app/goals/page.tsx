@@ -149,11 +149,12 @@ export default async function GoalsPage() {
     const weightLogs = weightLogsData || []
 
     // Body composition charts show the full history, not the six months above.
+    // No null filter here: the two measurements are saved independently, and
+    // each chart's series drops the weigh-ins that lack its own value.
     const { data: compositionData, error: compositionError } = await supabase
         .from('weight_logs')
         .select('date, muscle_mass_kg, body_fat_mass_kg')
         .eq('user_id', user.id)
-        .not('muscle_mass_kg', 'is', null)
         .order('date', { ascending: true })
 
     if (compositionError) {

@@ -23,7 +23,7 @@ const AXIS_TICK: Record<Bucket, string> = {
 const compact = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 })
 
 /** Axis labels: in full below 10,000, where compact would round 1,350 to "1.4K". */
-function axisNumber(value: number): string {
+export function axisNumber(value: number): string {
     return Math.abs(value) < 10_000 ? value.toLocaleString('en-US') : compact.format(value)
 }
 
