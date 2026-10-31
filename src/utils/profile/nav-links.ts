@@ -3,7 +3,6 @@ import {
     List,
     BarChart3,
     Target,
-    Dumbbell,
     Weight,
     CalendarDays,
     Swords,
@@ -13,16 +12,18 @@ import { isRouteAllowed, type UserTier } from './tier'
 
 export type NavLink = { href: string; label: string; icon: LucideIcon }
 
-/** Every bottom-nav destination, in display order. */
+/**
+ * Every bottom-nav destination, in display order. Warmup is not here: it is
+ * reached from the /workout selector, alongside Gym and Home Workout.
+ */
 export const NAV_LINKS: readonly NavLink[] = [
     { href: '/history', label: 'History', icon: List },
-    { href: '/log', label: 'Log', icon: PlusCircle },
-    { href: '/arena', label: 'Arena', icon: Swords },
-    { href: '/stats', label: 'Stats', icon: BarChart3 },
     { href: '/goals', label: 'Goals', icon: Target },
+    { href: '/arena', label: 'Arena', icon: Swords },
+    { href: '/log', label: 'Log', icon: PlusCircle },
     { href: '/plan', label: 'Plan', icon: CalendarDays },
-    { href: '/warmup', label: 'Warmup', icon: Dumbbell },
     { href: '/workout', label: 'Workout', icon: Weight },
+    { href: '/stats', label: 'Stats', icon: BarChart3 },
 ]
 
 export function navLinksFor(tier: UserTier): NavLink[] {

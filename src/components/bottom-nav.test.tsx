@@ -47,9 +47,15 @@ describe('BottomNav - workout entry', () => {
     it('keeps the other navigation entries', () => {
         render(<BottomNav tier="full" />)
 
-        for (const name of [/history/i, /^log$/i, /stats/i, /goals/i, /plan/i, /warmup/i]) {
+        for (const name of [/history/i, /^log$/i, /stats/i, /goals/i, /plan/i]) {
             expect(screen.getByRole('link', { name })).toBeInTheDocument()
         }
+    })
+
+    it('has no Warmup tab: warmup is reached from the workout selector', () => {
+        render(<BottomNav tier="full" />)
+
+        expect(screen.queryByRole('link', { name: /warmup/i })).not.toBeInTheDocument()
     })
 })
 
@@ -76,6 +82,16 @@ describe('BottomNav - active state', () => {
 
     it('marks the Workout tab active on the gym page', () => {
         mockUsePathname.mockReturnValue('/gym')
+        render(<BottomNav tier="full" />)
+
+        expect(screen.getByRole('link', { name: /workout/i })).toHaveAttribute(
+            'aria-current',
+            'page',
+        )
+    })
+
+    it('marks the Workout tab active on the warmup page', () => {
+        mockUsePathname.mockReturnValue('/warmup')
         render(<BottomNav tier="full" />)
 
         expect(screen.getByRole('link', { name: /workout/i })).toHaveAttribute(
@@ -111,7 +127,7 @@ describe('BottomNav - tier filtering', () => {
     it('hides every owner-only destination from a competitor', () => {
         render(<BottomNav tier="competitor" />)
 
-        for (const name of [/stats/i, /goals/i, /plan/i, /warmup/i, /workout/i]) {
+        for (const name of [/stats/i, /goals/i, /plan/i, /workout/i]) {
             expect(screen.queryByRole('link', { name })).not.toBeInTheDocument()
         }
     })

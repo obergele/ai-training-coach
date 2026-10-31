@@ -26,9 +26,9 @@ export function BottomNav({ tier }: { tier: UserTier }) {
         <nav className="fixed bottom-0 left-0 right-0 z-50 flex h-16 border-t bg-background/80 backdrop-blur-md">
             {links.map(({ href, label, icon: Icon }) => {
                 // The Workout tab covers the selector, its nested routes, and
-                // the gym page (reached via the selector).
+                // the gym and warmup pages (both reached via the selector).
                 const isActive = href === '/workout'
-                    ? pathname === '/workout' || pathname.startsWith('/workout/') || pathname === '/gym'
+                    ? pathname === '/workout' || pathname.startsWith('/workout/') || pathname === '/gym' || pathname === '/warmup'
                     : pathname === href
                 return (
                     <Link

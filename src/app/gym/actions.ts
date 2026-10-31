@@ -1,5 +1,6 @@
 'use server'
 
+import { revalidatePath } from 'next/cache'
 import { createClient } from '@/utils/supabase/server'
 
 export interface LogGymExerciseInput {
@@ -37,5 +38,6 @@ export async function logGymExercise(data: LogGymExerciseInput): Promise<{
         return { completed_at: '', error: error.message }
     }
 
+    revalidatePath('/stats')
     return { completed_at }
 }

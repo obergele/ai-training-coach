@@ -4,26 +4,25 @@ import { useMemo } from 'react'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { parseISO, getDayOfYear, isLeapYear, format, startOfMonth, addMonths } from 'date-fns'
 import { ResponsiveContainer, LineChart, Line, XAxis, YAxis, Tooltip, Legend, CartesianGrid } from 'recharts'
-import { Progress } from "@/components/ui/progress"
-
-import { AlertCircle } from 'lucide-react'
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
+import { compositionSeries } from '@/utils/goals/body-composition'
+import type { WeeklyGoalsSummary as Summary } from '@/utils/goals/weekly-summary'
+import { WeeklyGoalsSummary } from './weekly-goals-summary'
+import { BodyCompositionChart } from './body-composition-chart'
 
 type GoalSession = { date: string; duration_minutes?: number | null }
 type WeightLog = { date: string; weight_kg: number | string }
-type WeeklyGoal = { duration_target_minutes: number; load_target: number }
+type CompositionLog = { date: string; muscle_mass_kg: number | null; body_fat_mass_kg: number | null }
 type WeightPoint = { timestamp: number; target: number; weight?: number; projection?: number }
 
 interface GoalsDashboardProps {
     sessions: GoalSession[]
-    currentGoal: WeeklyGoal
-    currentWeekDuration: number
-    currentWeekLoad: number
     weightLogs: WeightLog[]
-    hasSickDayThisWeek: boolean
+    weeklySummary: Summary
+    /** Full history, unlike weightLogs, which covers the Weight Goal chart's six months. */
+    compositionLogs: CompositionLog[]
 }
 
-export function GoalsDashboard({ sessions, currentGoal, currentWeekDuration, currentWeekLoad, weightLogs, hasSickDayThisWeek }: GoalsDashboardProps) {
+export function GoalsDashboard({ sessions, weightLogs, weeklySummary, compositionLogs }: GoalsDashboardProps) {
 
     const cumulativeData = useMemo(() => {
         // Determine the current calendar year and the 3 preceding ones
@@ -165,9 +164,14 @@ export function GoalsDashboard({ sessions, currentGoal, currentWeekDuration, cur
         return ticks
     }, [combinedChartData])
 
-    // Calculate progress percentages safely
-    const durationPct = Math.min(100, Math.round((currentWeekDuration / currentGoal?.duration_target_minutes) * 100)) || 0
-    const loadPct = Math.min(100, Math.round((currentWeekLoad / currentGoal?.load_target) * 100)) || 0
+    const muscleMassPoints = useMemo(
+        () => compositionSeries(compositionLogs.map((l) => ({ date: l.date, value: l.muscle_mass_kg }))),
+        [compositionLogs],
+    )
+    const bodyFatPoints = useMemo(
+        () => compositionSeries(compositionLogs.map((l) => ({ date: l.date, value: l.body_fat_mass_kg }))),
+        [compositionLogs],
+    )
 
     // Auto-compute YAxis dynamic scale for the Cumulative Chart
     let maxHours = 0
@@ -185,65 +189,9 @@ export function GoalsDashboard({ sessions, currentGoal, currentWeekDuration, cur
 
     const COLORS = ['#2563eb', '#64748b', '#94a3b8', '#cbd5e1'] // Current, -1, -2, -3 colors
 
-    // Helper: Turn 420 mins into "7h 0m"
-    const customTimeFormatter = (value: number) => {
-        if (!value) return "0h 0m"
-        const hours = Math.floor(value / 60)
-        const mins = value % 60
-        return `${hours}h ${mins}m`
-    }
-
     return (
         <div className="space-y-6">
-            {hasSickDayThisWeek && (
-                <Alert variant="default" className="bg-amber-50 dark:bg-amber-950/30 border-amber-200 dark:border-amber-900 text-amber-800 dark:text-amber-300">
-                    <AlertCircle className="h-4 w-4" color="currentColor" />
-                    <AlertTitle>Sick Day Logged</AlertTitle>
-                    <AlertDescription>
-                        You have logged a sick day this week. It is not expected for you to meet your weekly duration and load goals. Rest and recover! 
-                    </AlertDescription>
-                </Alert>
-            )}
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <Card>
-                    <CardHeader className="pb-2">
-                        <CardTitle className="text-base">Weekly Duration Goal</CardTitle>
-                        <CardDescription>Target: {customTimeFormatter(currentGoal?.duration_target_minutes)}</CardDescription>
-                    </CardHeader>
-                    <CardContent>
-                        <div className="flex justify-between mb-2 text-sm">
-                            <span>{customTimeFormatter(currentWeekDuration)}</span>
-                            <span className="font-medium text-muted-foreground">{durationPct}%</span>
-                        </div>
-                        <Progress value={durationPct} className="h-2" />
-                        {durationPct < 100 && (
-                            <p className="text-xs text-muted-foreground mt-2 text-right">
-                                {customTimeFormatter(currentGoal.duration_target_minutes - currentWeekDuration)} remaining
-                            </p>
-                        )}
-                    </CardContent>
-                </Card>
-
-                <Card>
-                    <CardHeader className="pb-2">
-                        <CardTitle className="text-base">Weekly Load Goal</CardTitle>
-                        <CardDescription>Target: {currentGoal?.load_target}</CardDescription>
-                    </CardHeader>
-                    <CardContent>
-                        <div className="flex justify-between mb-2 text-sm">
-                            <span>{currentWeekLoad}</span>
-                            <span className="font-medium text-muted-foreground">{loadPct}%</span>
-                        </div>
-                        <Progress value={loadPct} className="h-2" />
-                        {loadPct < 100 && (
-                            <p className="text-xs text-muted-foreground mt-2 text-right">
-                                {currentGoal.load_target - currentWeekLoad} remaining
-                            </p>
-                        )}
-                    </CardContent>
-                </Card>
-            </div>
+            <WeeklyGoalsSummary summary={weeklySummary} />
 
             <Card>
                 <CardHeader>
@@ -385,6 +333,9 @@ export function GoalsDashboard({ sessions, currentGoal, currentWeekDuration, cur
                     )}
                 </CardContent>
             </Card>
+
+            <BodyCompositionChart title="Muscle Mass" color="#2563eb" points={muscleMassPoints} increaseIsGood />
+            <BodyCompositionChart title="Body Fat" color="#f97316" points={bodyFatPoints} increaseIsGood={false} />
         </div>
     )
 }
