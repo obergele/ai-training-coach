@@ -1,11 +1,11 @@
 import Link from 'next/link'
 import { redirect } from 'next/navigation'
-import { ChevronRight, House, Weight } from 'lucide-react'
+import { ChevronRight, Flame, House, Weight } from 'lucide-react'
 import { createClient } from '@/utils/supabase/server'
 
 export const metadata = {
     title: 'Workout | Sports Tracker',
-    description: 'Choose between a gym session and a bodyweight home workout',
+    description: 'Choose a gym session, a bodyweight home workout or the tennis warmup',
 }
 
 const options = [
@@ -22,6 +22,13 @@ const options = [
         description: 'Bodyweight physio exercises — three random picks',
         icon: House,
         accent: 'text-cyan-400 bg-cyan-500/15',
+    },
+    {
+        href: '/warmup',
+        title: 'Warmup',
+        description: 'Tennis warmup: jump rope, mobility, dynamic and band work',
+        icon: Flame,
+        accent: 'text-orange-400 bg-orange-500/15',
     },
 ]
 
