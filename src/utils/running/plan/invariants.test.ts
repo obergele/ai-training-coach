@@ -63,6 +63,33 @@ describe('checkPlanInvariants', () => {
         expect(checkPlanInvariants(PLAN, { ...ctx, volume: { recent_weekly_km: 20, longest_30d_km: 18 } })).toEqual([])
     })
 
+    it('2: a treadmill cutback long run is held to the 90-minute cap', () => {
+        // Start the plan three weeks earlier so 2027-03-01 is the fourth week, and make it a build week: a cutback.
+        const cutbackPlan = PLAN.map(r => (r.week_start === '2027-03-01'
+            ? { ...r, phase: 'build' as const, ...(r.slot === 2 ? { environment: 'treadmill' as const, distance_km: 15, structure: byKm(15) } : {}) }
+            : r))
+        const cutbackCtx: InvariantContext = {
+            ...ctx, plan: { ...ctx.plan, start_week: '2027-02-08' }, volume: { recent_weekly_km: 20, longest_30d_km: 8.5 },
+        }
+        expect(checkPlanInvariants(cutbackPlan, cutbackCtx)).toEqual(['2: week 2027-03-01 treadmill long run 15 km is over 90 minutes'])
+    })
+
+    it('2: a treadmill taper long run is held to the 90-minute cap', () => {
+        expect(checkPlanInvariants(edit('2027-03-29', 2, { environment: 'treadmill' }), { ...ctx, treadmillCapKm: 5 }))
+            .toEqual(['2: week 2027-03-29 treadmill long run 5.5 km is over 90 minutes'])
+    })
+
+    it('2: a taper long run is held to the race\'s peak long run', () => {
+        const tenK = PLAN.map(r => {
+            if (r.kind === 'race') return { ...r, distance_km: 10, structure: byKm(10) }
+            if (r.week_start !== '2027-03-29') return r
+            const km = r.slot === 2 ? 15 : 0.5
+            return { ...r, distance_km: km, structure: byKm(km) }
+        })
+        const tenKCtx: InvariantContext = { ...ctx, plan: { ...ctx.plan, distance: '10k' } }
+        expect(checkPlanInvariants(tenK, tenKCtx)).toEqual(['2: week 2027-03-29 long run 15 km is over its peak 14.00 km'])
+    })
+
     it('3: the weekly ramp is at most 1.10', () => {
         // 2027-03-08 may total 1.1 × 20.5 = 22.55 km.
         expect(checkPlanInvariants(edit('2027-03-08', 3, { distance_km: 6 }), ctx)).toEqual(['3: week 2027-03-08 totals 23.00 km, over 1.1 × 20.50 km'])

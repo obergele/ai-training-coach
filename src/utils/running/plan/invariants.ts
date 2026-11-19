@@ -76,16 +76,25 @@ export function checkPlanInvariants(workouts: readonly PlanWorkout[], ctx: Invar
         const cutback = isCutbackWeek(weeksBetween(ctx.plan.start_week, week), phase)
         const long = slot(rows, 2)
         const easy = slot(rows, 3)
-        if (progressing && !cutback && isLong(long)) {
-            const peak = ctx.plan.kind === 'race' && ctx.plan.distance
+        const peak = isLong(long)
+            ? (ctx.plan.kind === 'race' && ctx.plan.distance
                 ? PEAK_LONG_KM[ctx.plan.distance]
-                : maintenanceCeilingKm(long!.environment, ctx.treadmillCapKm)
+                : maintenanceCeilingKm(long!.environment, ctx.treadmillCapKm))
+            : 0
+        const chained = progressing && !cutback && isLong(long)
+        // Every planned long run is held to the treadmill cap; the others also to the peak.
+        if (isLong(long) && long!.status === 'planned') {
+            if (long!.environment === 'treadmill' && long!.distance_km > ctx.treadmillCapKm + KM_EPSILON) {
+                violations.push(`2: week ${week} treadmill long run ${long!.distance_km} km is over 90 minutes`)
+            }
+            if (!chained && long!.distance_km > peak + KM_EPSILON) {
+                violations.push(`2: week ${week} long run ${long!.distance_km} km is over its peak ${peak.toFixed(2)} km`)
+            }
+        }
+        if (chained) {
             const limit = Math.min(refLong + LONG_STEP_KM, LONG_RAMP * refLong, peak)
             if (long!.status === 'planned' && long!.distance_km > limit + KM_EPSILON) {
                 violations.push(`2: week ${week} long run ${long!.distance_km} km is over its limit ${limit.toFixed(2)} km`)
-            }
-            if (long!.status === 'planned' && long!.environment === 'treadmill' && long!.distance_km > ctx.treadmillCapKm + KM_EPSILON) {
-                violations.push(`2: week ${week} treadmill long run ${long!.distance_km} km is over 90 minutes`)
             }
             if (!first) {
                 const cap = rampFactor(week) * lastFullKm
