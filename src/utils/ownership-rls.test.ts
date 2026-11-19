@@ -43,7 +43,7 @@ const stackIsUp = await checkStackIsUp()
 // would hide the security boundary going untested behind a passing build.
 guardCIStackDown(
     stackIsUp,
-    'ownership-rls.test.ts is the app-wide privacy boundary across all seventeen user-owned' +
+    'ownership-rls.test.ts is the app-wide privacy boundary across all seventeen user-owned ' +
         'tables and must not be allowed to skip silently — fix the stack instead of ignoring this.',
 )
 
