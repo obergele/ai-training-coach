@@ -94,4 +94,14 @@ describe.skipIf(!stackIsUp)('runRunningCoach (Wave 1)', () => {
         }, { syncLaps: laps })
         expect(result).toEqual({ status: 'no_plan', reviewId: null, summary: null, warnings: [] })
     })
+
+    it('never throws when the clock itself throws', async () => {
+        const laps = lapsReturning({ synced: 0, warnings: [], error: null })
+        const throwingNow = () => { throw new RangeError('clock') }
+        const result = await runRunningCoach(user, userId, {
+            client: new GarminClient(), plannerRunId, today: '2026-11-19', now: throwingNow,
+        }, { syncLaps: laps })
+        expect(result.status).toBe('no_plan')
+        expect(result.reviewId).not.toBeNull()
+    })
 })

@@ -75,13 +75,24 @@ async function recordReview(supabase: SupabaseClient, userId: string, record: Re
     }
 }
 
+/** Reads the injected clock; falls back to the real one so the stage never throws (spec §3.3). */
+function stageClock(now: () => Date): Date {
+    try {
+        const d = now()
+        if (d instanceof Date && Number.isFinite(d.getTime())) return d
+    } catch {
+        // fall through to the real clock
+    }
+    return new Date()
+}
+
 export async function runRunningCoach(
     supabase: SupabaseClient,
     userId: string,
     args: RunningCoachArgs,
     deps: RunningCoachDeps = { syncLaps },
 ): Promise<RunningCoachResult> {
-    const startedAt = args.now()
+    const startedAt = stageClock(args.now)
     const warnings: string[] = []
     let status: RunningReviewStatus = 'no_plan'
     let error: string | null = null
@@ -110,7 +121,7 @@ export async function runRunningCoach(
         warnings,
         error,
         started_at: startedAt.toISOString(),
-        finished_at: args.now().toISOString(),
+        finished_at: stageClock(args.now).toISOString(),
     })
     return { status, reviewId, summary: null, warnings }
 }
