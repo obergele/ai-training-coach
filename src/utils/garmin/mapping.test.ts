@@ -9,7 +9,8 @@ import activities from './__fixtures__/activities.json'
 import splitsOutdoor from './__fixtures__/splits-outdoor.json'
 import splitsTreadmill from './__fixtures__/splits-treadmill.json'
 import racePredictions from './__fixtures__/race-predictions.json'
-import { mapActivities, mapDailyMetrics, mapLaps, mapRacePredictions, withoutFailedEndpoints, type DailyPayloads } from './mapping'
+import hrSettings from './__fixtures__/hr-settings.json'
+import { mapActivities, mapDailyMetrics, mapHrSettings, mapLaps, mapRacePredictions, withoutFailedEndpoints, type DailyPayloads } from './mapping'
 
 const FETCHED = '2026-09-29T06:00:00.000Z'
 
@@ -313,5 +314,43 @@ describe('withoutFailedEndpoints with endpoints that were not fetched', () => {
         const payload = withoutFailedEndpoints(row, new Set<keyof DailyPayloads>(['racePredictions']))
         expect(payload).not.toHaveProperty('race_pred_10k_seconds')
         expect(payload).not.toHaveProperty('raw')
+    })
+})
+
+describe('mapHrSettings', () => {
+    const payloads = {
+        heartRateZones: hrSettings.heartRateZones,
+        latestLactateThreshold: hrSettings.latestLactateThreshold,
+        userSettings: hrSettings['user-settings'],
+    }
+
+    it('reads max HR and LTHR from the RUNNING zones entry', () => {
+        expect(mapHrSettings(payloads)).toEqual({ max: 190, lthr: 172 })
+    })
+
+    it('falls back to DEFAULT for max HR', () => {
+        const zones = hrSettings.heartRateZones.map(z => (z.sport === 'RUNNING' ? { ...z, maxHeartRateUsed: null } : z))
+        expect(mapHrSettings({ heartRateZones: zones })).toEqual({ max: 190, lthr: 172 })
+    })
+
+    it('falls back to the latest lactate threshold, then to user-settings, for LTHR', () => {
+        expect(mapHrSettings({ latestLactateThreshold: hrSettings.latestLactateThreshold })).toEqual({ max: null, lthr: 172 })
+        expect(mapHrSettings({ userSettings: hrSettings['user-settings'] })).toEqual({ max: null, lthr: 172 })
+    })
+
+    it('maps a value outside the tab\'s input range, or one INTEGER cannot hold, to null', () => {
+        const zones = [{ sport: 'RUNNING', maxHeartRateUsed: 2 ** 31, lactateThresholdHeartRateUsed: 260 }]
+        expect(mapHrSettings({ heartRateZones: zones })).toEqual({ max: null, lthr: null })
+        expect(mapHrSettings({ heartRateZones: [{ sport: 'RUNNING', maxHeartRateUsed: 99, lactateThresholdHeartRateUsed: 99 }] })).toEqual({ max: null, lthr: null })
+    })
+
+    it('reads nothing from user-settings but the threshold', () => {
+        const withPii = { userData: { lactateThresholdHeartRate: 168, birthDate: '1990-01-01', weight: 70000 } }
+        expect(mapHrSettings({ userSettings: withPii })).toEqual({ max: null, lthr: 168 })
+    })
+
+    it('returns nulls for missing or malformed payloads', () => {
+        expect(mapHrSettings({})).toEqual({ max: null, lthr: null })
+        expect(mapHrSettings({ heartRateZones: 'nope', latestLactateThreshold: {}, userSettings: [] })).toEqual({ max: null, lthr: null })
     })
 })
