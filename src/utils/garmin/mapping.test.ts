@@ -87,6 +87,18 @@ describe('mapDailyMetrics', () => {
         expect(partial.sleep_score).toBeNull()
         expect(partial.sleep_end).toBeNull()
     })
+
+    it('maps a value its column cannot hold to null, and keeps the row', () => {
+        // load_ratio is NUMERIC(4, 2) (< 100), vo2max NUMERIC(4, 1) (< 1000), steps INTEGER.
+        const row = mapDailyMetrics('user-1', '2026-09-29', {
+            trainingStatus: {
+                mostRecentTrainingStatus: { latestTrainingStatusData: { device: { acuteTrainingLoadDTO: { acwrPercent: 12_000 } } } },
+                mostRecentVO2Max: { generic: { vo2MaxPreciseValue: 1500 } },
+            },
+            userSummary: { totalSteps: 2 ** 31, restingHeartRate: 50 },
+        }, FETCHED)
+        expect(row).toMatchObject({ load_ratio: null, vo2max: null, steps: null, resting_hr: 50 })
+    })
 })
 
 describe('withoutFailedEndpoints', () => {
@@ -158,6 +170,14 @@ describe('mapActivities', () => {
     it('skips entries without an activityId or start time, and non-arrays', () => {
         expect(mapActivities('user-1', [{ activityName: 'ghost' }], FETCHED)).toEqual([])
         expect(mapActivities('user-1', { not: 'a list' }, FETCHED)).toEqual([])
+    })
+
+    it('maps a value its column cannot hold to null, and keeps the activity', () => {
+        // distance_km is NUMERIC(6, 2) (< 10000 km), aerobic_te NUMERIC(2, 1) (< 10).
+        const [row] = mapActivities('user-1', [{
+            activityId: 7, startTimeGMT: '2026-09-27 05:12:34', distance: 1e8, aerobicTrainingEffect: 12, averageHR: 140,
+        }], FETCHED)
+        expect(row).toMatchObject({ garmin_activity_id: 7, distance_km: null, aerobic_te: null, avg_hr: 140 })
     })
 })
 
@@ -244,9 +264,12 @@ describe('mapLaps', () => {
 
     it('keeps the largest value each column can hold', () => {
         const [lap] = mapLaps('user-1', 1, {
-            lapDTOs: [{ lapIndex: 1, averageSpeed: 999.999, distance: 9_999_999.9, elevationGain: 99_999.9, maxHR: 2 ** 31 - 1 }],
+            lapDTOs: [{ lapIndex: 1, averageSpeed: 999.999, distance: 9_999_999.9, elevationGain: 99_999.9, maxHR: 2 ** 31 - 1, averagePower: -(2 ** 31) }],
         }, FETCHED)
-        expect(lap).toMatchObject({ avg_speed_mps: 999.999, distance_m: 9_999_999.9, elevation_gain_m: 99_999.9, max_hr: 2 ** 31 - 1 })
+        // INTEGER is asymmetric: -2^31 fits, 2^31 does not.
+        expect(lap).toMatchObject({
+            avg_speed_mps: 999.999, distance_m: 9_999_999.9, elevation_gain_m: 99_999.9, max_hr: 2 ** 31 - 1, avg_power: -(2 ** 31),
+        })
     })
 })
 
