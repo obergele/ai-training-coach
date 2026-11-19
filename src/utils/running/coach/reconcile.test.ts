@@ -100,6 +100,21 @@ describe('results', () => {
         expect(timeTrialResult([], true)).toBeNull()
     })
 
+    it('accepts a treadmill lap within the tolerance of 5 km and scores it as 5,000 m', () => {
+        expect(timeTrialResult([lap(1, 5300, 1300)], true)).toEqual({ distance_m: 5000, seconds: 1300 })
+    })
+
+    it('finds no treadmill result in a run auto-lapped at 1 km or a single 3 km lap', () => {
+        const auto = [1, 2, 3, 4, 5, 6, 7, 8].map(i => lap(i, 1000, 330))
+        expect(timeTrialResult(auto, true)).toBeNull()
+        expect(timeTrialResult([lap(1, 3000, 900)], true)).toBeNull()
+    })
+
+    it('finds no result in an outdoor structured work step of 3 km', () => {
+        const laps = [lap(1, 2000, 700, 'WARMUP', 0), lap(2, 3000, 800, 'ACTIVE', 1), lap(3, 1500, 540, 'COOLDOWN', 2)]
+        expect(timeTrialResult(laps, false)).toBeNull()
+    })
+
     it('reads a race as the whole activity', () => {
         expect(raceResult(run(1, '2026-11-29', 21.1, { laps: [lap(1, 10000, 2900), lap(2, 11120, 3250)] }))).toEqual({ distance_m: 21120, seconds: 6150 })
         expect(raceResult(run(1, '2026-11-29', 10, { duration_minutes: 47 }))).toEqual({ distance_m: 10000, seconds: 2820 })
@@ -150,7 +165,11 @@ describe('reconcile', () => {
 
     it('skips a re-anchor it cannot read, and says so', () => {
         const trial = workout('tt', '2026-11-23', 1, 'time_trial', 8.5)
-        const out = reconcile(input({ workouts: [trial], activities: [run(8, '2026-11-25', 3, { laps: [lap(1, 3000, 900)] })], runDates: ['2026-11-22', '2026-11-25'] }))
+        // Ruling 3c: through the week fallback a run without a readable trial no longer takes the workout, so the session link carries it here.
+        const out = reconcile(input({
+            workouts: [trial], sessions: [{ planned_date: '2026-11-25', running_workout_id: 'tt' }],
+            activities: [run(8, '2026-11-25', 3, { laps: [lap(1, 3000, 900)] })], runDates: ['2026-11-22', '2026-11-25'],
+        }))
         expect(out.applied).toContainEqual({ step: 'reanchor_skipped', garmin_activity_id: 8, reason: 'no 5 km of laps' })
         expect(out.fitnessChanged).toBe(false)
     })
@@ -195,6 +214,89 @@ describe('reconcile', () => {
         expect(out.missed).toEqual(['race'])
         expect(out.transition).toEqual({ start_week: '2026-12-07', peak_long_km: 14 })
         expect(out.applied).toContainEqual({ step: 'maintenance', reason: 'race_missed', start_week: '2026-12-07' })
+    })
+
+    describe('fix round 1', () => {
+        const trial = workout('tt', '2026-11-23', 1, 'time_trial', 8.5)
+        const trialLaps = [lap(1, 2000, 700, 'WARMUP', 0), ...[2, 3, 4, 5, 6].map(i => lap(i, 1000, 270, 'ACTIVE', 1)), lap(7, 1500, 540, 'COOLDOWN', 2)]
+        const trialRun = (extra: Partial<ReconcileActivity> = {}) => run(8, '2026-11-25', 8.5, { laps: trialLaps, ...extra })
+        const withFitness = (over: Partial<Fitness>) => ({ kind: 'race' as const, distance: 'half' as const, race_date: '2027-04-11', fitness: { ...FITNESS, ...over } })
+
+        it('scores a treadmill re-anchor with medium confidence', () => {
+            const laps = [lap(1, 2000, 700), lap(2, 5100, 1350), lap(3, 1500, 540)]
+            const out = reconcile(input({ workouts: [trial], activities: [run(8, '2026-11-25', 8.6, { sport: 'treadmill_running', laps })], runDates: ['2026-11-22', '2026-11-25'] }))
+            expect(out.fitness).toMatchObject({ source: 'time_trial', distance_m: 5000, seconds: 1350, confidence: 'medium' })
+        })
+
+        it('keeps a same-date manual anchor and a manual anchor dated after the trial', () => {
+            for (const date of ['2026-11-25', '2026-11-27']) {
+                const out = reconcile(input({ plan: withFitness({ date, source: 'manual' }), workouts: [trial], activities: [trialRun()], runDates: ['2026-11-22', '2026-11-25'] }))
+                expect(out.applied).toContainEqual({ step: 'reanchor_skipped', garmin_activity_id: 8, reason: 'newer anchor' })
+                expect(out.fitness.vdot).toBe(45)
+                expect(out.fitnessChanged).toBe(false)
+            }
+        })
+
+        it('replaces a same-date race predictor anchor with the trial', () => {
+            const out = reconcile(input({ plan: withFitness({ date: '2026-11-25', source: 'race_predictor', confidence: 'low' }), workouts: [trial], activities: [trialRun()], runDates: ['2026-11-22', '2026-11-25'] }))
+            expect(out.fitness).toMatchObject({ vdot: 43.4, source: 'time_trial' })
+        })
+
+        it('does not let a race-week shakeout take the race, only the run on race day', () => {
+            const rows = [workout('race', '2026-11-23', 1, 'race', 21.1, 'taper'), workout('w2', '2026-11-23', 2, 'easy', 10, 'taper'), workout('w3', '2026-11-23', 3, 'easy', 6, 'taper')]
+            const plan = { kind: 'race' as const, distance: 'half' as const, race_date: '2026-11-29', fitness: FITNESS }
+            const before = [run(1, '2026-11-24', 10), run(2, '2026-11-25', 6), run(3, '2026-11-28', 3)]
+            const shakeout = reconcile(input({ today: '2026-11-28', plan, workouts: rows, activities: before, runDates: ['2026-11-24', '2026-11-25', '2026-11-28'] }))
+            expect(shakeout.matches.map(m => m.workout_id)).toEqual(['w2', 'w3'])
+            expect(shakeout.applied).toContainEqual({ step: 'unplanned', garmin_activity_id: 3 })
+            expect(shakeout.transition).toBeNull()
+            const raceDay = reconcile(input({ today: '2026-11-29', plan, workouts: rows, activities: [...before, run(4, '2026-11-29', 21, { laps: [lap(1, 21000, 6000)] })], runDates: ['2026-11-28', '2026-11-29'] }))
+            expect(raceDay.matches.find(m => m.garmin_activity_id === 4)?.workout_id).toBe('race')
+        })
+
+        it('does not let an earlier run take a workout linked to a session on a later date', () => {
+            const out = reconcile(input({ today: '2026-11-27', activities: [run(3, '2026-11-24', 9.7)], sessions: [{ planned_date: '2026-11-26', running_workout_id: 'w4' }], runDates: ['2026-11-22', '2026-11-24'] }))
+            expect(out.matches.map(m => m.workout_id)).toEqual(['w6'])
+        })
+
+        it('does not give an easy run in a trial week the time trial through the fallback', () => {
+            const laps = [1, 2, 3, 4, 5, 6, 7, 8].map(i => lap(i, 1000, 360))
+            const out = reconcile(input({ workouts: [trial], activities: [run(8, '2026-11-25', 8, { laps })], runDates: ['2026-11-22', '2026-11-25'] }))
+            expect(out.matches).toEqual([])
+            expect(out.applied).toContainEqual({ step: 'unplanned', garmin_activity_id: 8 })
+        })
+
+        it('matches a linked easy run to the trial but skips its re-anchor as implausibly slow', () => {
+            const laps = [1, 2, 3, 4, 5, 6].map(i => lap(i, 1000, 380, 'ACTIVE', 1))
+            const out = reconcile(input({
+                workouts: [trial], sessions: [{ planned_date: '2026-11-25', running_workout_id: 'tt' }],
+                activities: [run(8, '2026-11-25', 6, { laps })], runDates: ['2026-11-22', '2026-11-25'],
+            }))
+            expect(out.matches.map(m => m.workout_id)).toEqual(['tt'])
+            expect(out.applied).toContainEqual({ step: 'reanchor_skipped', garmin_activity_id: 8, reason: 'implausibly slow' })
+            expect(out.fitnessChanged).toBe(false)
+        })
+
+        it('re-anchors again, without detraining, when the trial row already carries the run', () => {
+            const done: RunningWorkoutRow = { ...trial, status: 'completed', garmin_activity_id: 8 }
+            const out = reconcile(input({ workouts: [done], activities: [trialRun()], runDates: ['2026-11-01', '2026-11-25'] }))
+            expect(out.applied).toContainEqual({ step: 'match', garmin_activity_id: 8, workout_id: 'tt', via: 'existing' })
+            expect(out.applied.filter(s => s.step === 'reanchor')).toHaveLength(1)
+            expect(out.applied.filter(s => s.step === 'detraining')).toEqual([])
+            expect(out.fitness).toMatchObject({ vdot: 43.4, last_detrain_on: null })
+        })
+
+        it('still turns the plan into maintenance when the race row is already completed or missed', () => {
+            const plan = { kind: 'race' as const, distance: 'half' as const, race_date: '2026-11-29', fitness: FITNESS }
+            const completed: RunningWorkoutRow = { ...workout('race', '2026-11-23', 1, 'race', 21.1, 'taper'), status: 'completed', garmin_activity_id: 10 }
+            const raceRun = run(10, '2026-11-29', 21.1, { laps: [lap(1, 21100, 6000)] })
+            const done = reconcile(input({ today: '2026-11-29', plan, workouts: [completed], activities: [raceRun], runDates: ['2026-11-29'] }))
+            expect(done.applied).toContainEqual({ step: 'maintenance', reason: 'race_completed', start_week: '2026-12-07' })
+            const missedRow: RunningWorkoutRow = { ...workout('race', '2026-11-23', 1, 'race', 21.1, 'taper'), status: 'missed' }
+            const gone = reconcile(input({ today: '2026-12-01', plan, workouts: [missedRow] }))
+            expect(gone.transition).not.toBeNull()
+            expect(gone.applied).toContainEqual({ step: 'maintenance', reason: 'race_missed', start_week: '2026-12-07' })
+        })
     })
 
     it('has nothing to do without new runs or ended weeks', () => {

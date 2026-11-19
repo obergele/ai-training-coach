@@ -96,6 +96,10 @@ export const STRIDE_COUNT = 6
 export const RACE_WEEK_STRIDE_COUNT = 4
 export const STRIDE_RECOVER_S = 40
 export const TIME_TRIAL_M = 5000
+/** Plan decision (Task 14 review): D11's "a trial without 5 km of laps is skipped". A trial's distance may be this fraction short of (or, on the treadmill, off) 5 km. */
+export const TIME_TRIAL_DISTANCE_TOLERANCE = 0.1
+/** Plan decision (Task 14 review): D11's "a trial without 5 km of laps is skipped". A run matched to a time trial must reach this fraction of the current VDOT to count as one. */
+export const TIME_TRIAL_MIN_VDOT_FRACTION = 0.9
 /** A time trial is due once the anchor is more than 8 weeks old. */
 export const TIME_TRIAL_ANCHOR_AGE_DAYS = 56
 /** Caps per session. */
