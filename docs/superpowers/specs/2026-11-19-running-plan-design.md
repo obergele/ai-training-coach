@@ -26,8 +26,8 @@
    - the latest review;
    - this week's runs;
    - a plan overview, with a bar chart of weekly distance.
-4. **A plan generator** in code. It combines published plans (§17) with the owner's seasonal
-   rule: **two treadmill runs a week from December to February, three outdoor runs a week from
+4. **A plan generator** in code. It combines published plans and the Norwegian 3×10 and 4×4
+   sessions (§17) with the owner's seasonal rule: **two treadmill runs a week from December to February, three outdoor runs a week from
    March to November.**
 5. **A Running Coach stage** in the morning job. It syncs laps and matches runs to workouts.
    When there is something new, it makes one Claude call; the call returns bounded operations,
@@ -64,6 +64,7 @@ later reader doesn't reopen it without new information.
 | 11 | **Pace progression comes only from evidence: a time trial or a review nudge, never a schedule.** | Training at paces that fitness hasn't reached yet is the overreach decision 5 exists to prevent. |
 | 12 | **The tab selector uses the Radix `ui/tabs` primitive, styled like the Arena's pill. The Arena is untouched.** | The Arena hand-wrote its tabs only because it needs a swipe track. Radix provides keyboard support and ARIA for free. |
 | 13 | **Structured workouts on the watch are Wave 4. They are opt-in and reconciled from row state, the way the calendar is.** | They give the review exact step-by-step laps, and the owner asked for them. It means writing to an unofficial API, so it is off by default. |
+| 14 | **The tempo and interval runs are the Norwegian 3×10 (sub-threshold) and 4×4 (Helgerud) sessions, steered by heart rate. Their size is fixed; progress is measured as a faster pace at the same HR.** Race-pace work keeps its place in the peak phase. | The owner already runs both. 4×4 has the strongest VO2max evidence of any session in the catalogue. A sub-threshold ceiling keeps 3×10 repeatable. HR steering works the same indoors and out, and the treadmill's pace is unreliable anyway. With one quality run a week the sessions carry over, but the full Norwegian system (two threshold sessions a day, twice a week) does not. |
 
 ## 3. Architecture
 
@@ -387,23 +388,39 @@ The tab also shows the predicted finish at today's fitness.
 
 ### 6.4 Heart rate
 
-The HR targets come from the first source available, in this order:
+The plan uses three HR targets:
+- the **easy cap**;
+- the **sub-threshold band**, for the 3×10 family;
+- the **4×4 band**.
 
-| Source | Easy cap | Tempo band | Intervals |
+Each target comes from the first source available. The easy cap and the sub-threshold band
+look in the order the table lists: LTHR, then Karvonen, then max HR only. The 4×4 band uses
+max HR first whenever it is known, because that is how Helgerud's protocol defines it.
+
+| Source | Easy cap | Sub-threshold band | 4×4 band |
 |---|---|---|---|
-| LTHR (Friel's running zones) | 89% LTHR, the top of Z2 | 95–99% LTHR | ≥ 100% LTHR |
-| Max and resting HR (Karvonen) | rest + 0.75·(max − rest) | rest + 0.80–0.88·(max − rest) | ≥ rest + 0.92·(max − rest) |
-| Max HR only | 79% max | 88–92% max | ≥ 95% max |
-| None | pace only; the tab asks for HR | | |
+| LTHR (Friel's running zones) | 89% LTHR, the top of Z2 | 92–97% LTHR | 100–105% LTHR |
+| Max and resting HR (Karvonen) | rest + 0.75·(max − rest) | rest + 0.78–0.84·(max − rest) | rest + 0.86–0.93·(max − rest) |
+| Max HR only | 79% max | 84–88% max | 90–95% max |
+| None | pace only; the tab asks for HR | pace only | pace only |
 
-**Outdoor runs:**
-- Quality runs are prescribed by **pace**, with HR shown as a guide.
-- Easy and long runs carry the E pace range and the **HR cap**.
+**The sub-threshold band's ceiling is set by LTHR.** The "85–90% of max" figure amateurs often
+quote is a rule of thumb, not research. For a typical runner it reaches threshold, so the two
+fallback rows are set to land on the LTHR row instead. For a max HR of 190, resting HR of 50
+and LTHR of 172, the three rows give 158–167, 159–168 and 160–167 bpm.
 
-**Treadmill runs:**
-- Easy runs are prescribed by the **HR cap**.
-- Quality runs are prescribed by **belt speed** at a **1% incline**:
-  `km/h = 3600 / pace(s/km)`, rounded to 0.1.
+**How each session is steered:**
+
+| Session | Outdoors | Treadmill (1% incline) |
+|---|---|---|
+| Easy, long, recovery | E pace range and the HR cap | the HR cap |
+| 3×10 family, 4×4 | the HR band, with a guide pace | the HR band, with a starting belt speed |
+| Race pace, long finish, time trial | pace | belt speed |
+
+- **The guide pace** is the `pace_at_hr` the owner held in the most recent completed session
+  of the same kind and environment (§7.3). Until one exists, it is Daniels' T pace for 3×10
+  and I pace for 4×4.
+- **Belt speed:** `km/h = 3600 / pace(s/km)`, rounded to 0.1.
 
 ### 6.5 Phases
 
@@ -428,24 +445,34 @@ Phases are counted back from race week, which is the last taper week.
 **Slots:** 1 is the quality run, 2 the long run, 3 an easy run with 4–6 × 20 s strides
 (summer only).
 
-**Every quality run** has a 2 km easy warm-up and a 1.5 km easy cool-down. A main set grows by
-one step each time that kind of run recurs within its phase, up to the cap.
+**Every quality run** has a 2 km easy warm-up and a 1.5 km easy cool-down.
+
+**The two Norwegian sessions are the plan's tempo and interval runs:**
+- **3×10** (`tempo`): 3 × 10 min in the sub-threshold band, with a 1 min jog between reps.
+  The intensity stays under threshold, so the session is repeatable. Staying under the
+  ceiling matters more than the pace.
+- **4×4** (`intervals`): 4 × 4 min in the 4×4 band, with 3 min of easy jogging between reps.
+  This is Helgerud's 2007 protocol.
+
+Once a session reaches its full size, the size is fixed. Progress shows as a faster pace at
+the same HR, which the review tracks (§7.3); reps are never added. A main set that ramps grows
+by one step each time that kind of run recurs within its phase.
 
 | Phase | Main sets, alternating week to week |
 |---|---|
-| Base | tempo `3×5 min T, 2 min jog` → up to 5 reps; intervals `6×1 min I, 1 min jog` → up to 8 reps |
-| Build | tempo `3×8 min T, 2 min jog` → `4×8` → `3×10` → `2×15`; intervals `4×3 min I, 2:30 jog` → up to 6 reps |
-| Peak, half | race pace `2×3 km at goal pace, 3 min jog` → `3×3 km` → `2×5 km`; tempo `2×12 min T`. Long runs alternate `long` and `long_finish`, whose last 3 km (then 5 km) run at goal pace. |
-| Peak, 10K | race pace `5×1.5 km, 2 min jog` → `4×2 km`; intervals `6×3 min I` |
-| Peak, 5K | race pace `6×800 m, 2 min jog` → `5×1 km`; intervals `8×400 m I, 90 s jog` |
+| Base | ramps into the two sessions: tempo `3×6` → `3×8` → `3×10 min`; intervals `3×4` → `4×4 min` |
+| Build | `3×10` and `4×4` |
+| Peak, half | race pace `2×3 km at goal pace, 3 min jog` → `3×3 km` → `2×5 km`, alternating with `3×10`. Long runs alternate `long` and `long_finish`, whose last 3 km (then 5 km) run at goal pace. |
+| Peak, 10K | race pace `5×1.5 km at goal pace, 2 min jog` → `4×2 km`, alternating with `4×4` |
+| Peak, 5K | race pace `6×800 m at goal pace, 2 min jog` → `5×1 km`, alternating with `4×4` |
 | Taper, half only | week −1: `3×1 km at goal pace, 2 min jog`. The 10K and 5K have a single taper week, which is race week. |
 | Race week | slot 1 is the race, on `race_date`; slot 2 is `easy_strides`, 25–30 min; slot 3 (summer only) is `easy`, 20–30 min |
 | Time trial | 2 km easy, 5 km all-out, 1.5 km easy |
 
 **Caps per session.** These are absolute limits, because Daniels' percentage-of-volume limits
 would allow only 2.5 km of threshold work in a 25 km week:
-- T time: 30 minutes.
-- I time: 18 minutes.
+- Sub-threshold time: 30 minutes, which 3×10 reaches exactly.
+- 4×4-band time: 18 minutes; 4×4 is 16.
 - Goal-pace distance: 10 km for the half, 6 km for the 10K, 4 km for the 5K.
 
 **Time trial.** A 5K time trial replaces the quality run:
@@ -494,7 +521,8 @@ leaves after the long run and the quality run.
 
 **Cutback:** every fourth week, counted from the plan's start, in base, build and maintenance.
 The week drops to 75% of the previous week's volume, and the quality main set falls back one
-step. There are no cutbacks in peak or taper.
+step. For the fixed sessions, that means `2×10` or `3×4`. There are no cutbacks in peak or
+taper.
 
 **Taper:**
 - Half marathon: week −1 is 70% of the peak week's volume.
@@ -525,11 +553,11 @@ structure = {
 `renderWorkout(workout, zones)` is pure. It produces `title` (at most 60 characters) and
 `notes` (at most 400). For example:
 
-- Title: "Intervals 5×3 min".
-- Notes, outdoors: "2 km easy (≤ 152 bpm). 5 × 3 min at 4:20–4:30/km, 2 min jog.
-  1.5 km easy."
-- Notes, on the treadmill: "Treadmill, 1% incline. 2 km easy (≤ 152 bpm). 5 × 3 min at
-  13.6 km/h, 2 min at 8.0 km/h. 1.5 km easy."
+- Title: "4×4 min".
+- Notes, outdoors: "2 km easy (≤ 152 bpm). 4 × 4 min at 171–180 bpm, 3 min easy jog.
+  1.5 km easy. Last time: 4:25/km at that HR."
+- Notes, on the treadmill: "Treadmill, 1% incline. 2 km easy (≤ 152 bpm). 4 × 4 min at
+  171–180 bpm (start at 13.6 km/h, adjust to HR), 3 min at 8.0 km/h. 1.5 km easy."
 
 The same structure feeds Wave 4's watch payload.
 
@@ -542,13 +570,12 @@ long run starts at 70% of the race plan's peak long run.
 - **Distance block:**
   - The long run grows by 1 km a week, up to 16 km outdoors or 90 minutes on the treadmill.
   - The easy run grows by 0.5 km a week, up to 10 km.
-  - The quality run holds at the block's starting level, alternating tempo 20 min and
-    intervals 5×3 min.
+  - The quality run uses the lighter variants, `2×10` and `3×4`, alternating, so the added
+    distance is the block's only growing load.
 - **Pace block:**
   - Distance holds.
-  - The quality run's time at intensity grows week by week: week 1 is tempo 15 min, week 2
-    intervals 5×3 min, week 3 tempo 25 min. The steps are tempo 15/20/25 min and intervals
-    4/5/6 × 3 min.
+  - The quality run is the full `3×10` and `4×4`, alternating. Progress is a faster pace at
+    the same HR, which the review tracks (§7.3) and can turn into a fitness raise (§7.6).
   - In the cutback week, the quality slot is a 5K time trial: outdoors, or on the treadmill in
     winter. Its result re-anchors VDOT (§7.2).
 - **Ceiling:** once the long run has reached its ceiling, every block is a pace block.
@@ -628,16 +655,42 @@ fetched. Each step is listed in `running_reviews.applied`.
 - Flags: `hr_above_cap` when more than 20% of moving time is above the cap;
   `decoupling_high` when decoupling exceeds 5%.
 
-**Quality runs:**
-- **Work laps** are the structured work steps when `wkt_step_index` is present. Otherwise they
-  are the laps faster than the midpoint between E-fast and T-slow pace.
+**Work laps**, for every quality run, are found in this order:
+1. the structured work steps, when `wkt_step_index` is present;
+2. otherwise, the work laps of the session's detected shape (`detectSessionShape`, below);
+3. otherwise, the laps faster than the midpoint between E-fast and T-slow pace.
+
+**3×10 and 4×4, which are steered by HR:**
+- HR is judged over the **second half of each work rep**, by time, because HR lags for the
+  first minute or two of a rep.
+- `pace_at_hr`: the mean pace over those second halves.
+- `reference`: the median `pace_at_hr` of the last three sessions of the same kind and
+  environment within 12 weeks. These come from completed workouts and from detected sessions
+  in history. With fewer than two such sessions there is no reference and no pace flag.
+- Flags:
+  - `quality_short`: HR within the band and `pace_at_hr` more than 3% slower than the
+    reference, or fewer reps than prescribed.
+  - `quality_strong`: HR within the band and `pace_at_hr` at least 2% faster than the
+    reference.
+  - `over_ceiling` (3×10 only): second-half HR above the band on two or more reps. The session
+    was run too hard. The review coaches it, and it never counts as strong.
+  - `under_band` (4×4 only): second-half HR below the band on two or more reps.
+
+**Race pace and long finish, which are steered by pace:**
 - Work pace delta against the target, in % (positive means slower).
-- Hit rate: the share of work laps within the target band ± 2%.
-- Average work HR.
+- Hit rate: the share of work laps within the target ± 2%.
 - Flags:
   - `quality_short` when the mean delta exceeds 3%;
-  - `quality_strong` when every work lap hit its target and the work HR stayed at or below
-    the lower edge of the prescribed HR band.
+  - `quality_strong` when every work lap hit its target and the last rep's HR was at most 3%
+    above the first rep's.
+
+**Session shapes.** `detectSessionShape(laps)` is pure. It recognises two shapes in a run with
+manual laps:
+- a **4×4**: four laps of 3:30–4:30 min, each followed by a lap of 2–4 min;
+- a **3×10**: three laps of 9–11 min, each followed by a lap of 0:30–2:30 min.
+
+That lets unplanned runs and backfilled history serve as references, including the 4×4s and
+3×10s the owner has already run. A run with 1 km auto-laps has no shape.
 
 **Treadmill runs:** `pace_reliable: false`. Pace signals are reported but never flagged, and the
 HR signals carry the judgement.
@@ -739,6 +792,8 @@ The §7.2 code steps are applied in every case except `no_plan`.
   - Treadmill pace is unreliable.
   - Prefer easing a run to cutting fitness.
   - Raise fitness only on evidence.
+  - In a 3×10, staying under the HR ceiling matters more than the pace. A session run too
+    hard is coached, not rewarded.
 - **Cost:** about 2–3 calls a week, against the Morning Coach's one call a day.
 
 ## 8. Morning Coach integration
@@ -856,7 +911,8 @@ Actions in `src/app/plan/running/actions.ts`. Every action calls `auth.getUser()
 4. **This week.** One row per workout.
    - The scheduled day, from the planned session with that `running_workout_id`, or "not
      scheduled yet".
-   - The title, the distance, and the key target: a pace range, an HR cap or a belt speed.
+   - The title, the distance, and the key target: an HR band with its guide pace, a pace
+     range, an HR cap, or a belt speed.
    - The status: ✓ done, with the actual distance, pace and average HR; or missed.
    - Tapping a row shows the notes.
 5. **Plan overview.** The weekly distance chart (§9.3), then one collapsible row per week:
@@ -929,10 +985,12 @@ workout from `structure`:
 - A repeat group for repeated reps.
 - Each step ends on distance or time.
 - **Targets:**
-  - outdoor quality steps: a pace target (a speed range in m/s);
-  - easy and long steps: an HR range of `[cap − 20, cap]` bpm;
-  - treadmill quality steps: a pace target taken from the belt speed, with the speed written
-    in the step note, since the watch's indoor pace is approximate;
+  - 3×10 and 4×4 work steps: an HR range (the sub-threshold or 4×4 band), indoors and out,
+    with the guide pace or the starting belt speed in the step note;
+  - race-pace, long-finish and time-trial steps: a pace target (a speed range in m/s). On the
+    treadmill the step note also carries the belt speed, since the watch's indoor pace is
+    approximate;
+  - easy and long steps, and 4×4 recoveries: an HR range of `[cap − 20, cap]` bpm;
   - strides: 20 s steps with no target.
 
 A softened session sends its softened variant. The spike pins the exact payload, using
@@ -1026,7 +1084,11 @@ full tier.
 - **`coach/reconcile.test.ts`:** matching, missed workouts, re-anchoring on a time trial or
   race, detraining, maintenance extension.
 - **`coach/signals.test.ts`:** lap fixtures from the spike for an outdoor easy run, a treadmill
-  easy run, structured intervals, an auto-lapped tempo run, and a long run cut short.
+  easy run, structured intervals, an auto-lapped run, a long run cut short, and the owner's own
+  4×4 and 3×10. The tests cover second-half HR, `pace_at_hr` against its reference, and
+  `over_ceiling` and `under_band`.
+- **`coach/shape.test.ts`:** `detectSessionShape` on 4×4, 3×10, auto-lapped runs and
+  near-misses.
 - **`coach/validate.test.ts`:** one test per operation limit; a violation of the invariants
   after application; an ease applied after a regeneration.
 - **`coach/brief.test.ts`:** a golden file.
@@ -1062,7 +1124,8 @@ That lets the tab be looked at.
 ## 14. Build order
 
 0. **Spike.** Throwaway, about half a day. It records:
-   - lap payloads for an outdoor run, a treadmill run and a structured workout;
+   - lap payloads for an outdoor run, a treadmill run, a structured workout, and one of the
+     owner's earlier 4×4 and 3×10 runs;
    - the race-prediction payload;
    - the endpoint that carries max HR and LTHR;
    - the owner's running `typeKey`s;
@@ -1119,6 +1182,9 @@ implementation agents run at once.
 - An endpoint exposes max HR and LTHR. If not, both become manual inputs.
 - The owner has activity types in the `RUN` and `TREADMILL` categories. If not, Settings fixes
   that.
+- The owner's earlier 4×4 and 3×10 runs have manual laps, or came from a structured workout,
+  so `detectSessionShape` can find them. Auto-lapped ones can't serve as references; the trend
+  then starts from the plan's first sessions.
 - For Wave 4:
   - workout create, schedule and delete accept the DI token from Vercel's IP addresses;
   - the owner's watch supports pace and HR targets in structured running workouts.
@@ -1145,6 +1211,15 @@ Researched on 2026-11-19. These are the evidence for §6 and §7.
 - Garmin Coach: https://www.garmin.com/en-GB/blog/which-adaptive-training-plan-is-right-for-you/
 - Runna, adjusting the estimated race time:
   https://support.runna.com/en/articles/6205998-adjusting-your-estimated-current-race-time
+
+**The Norwegian sessions:**
+
+- Helgerud et al. 2007, the 4×4 protocol (4 × 4 min at 90–95% of max HR, 3 min at about 70%;
+  +7.2% VO2max in 8 weeks): https://pubmed.ncbi.nlm.nih.gov/17414804/
+- The Norwegian method and sub-threshold training:
+  https://www.outsideonline.com/health/training-performance/norwegian-method-jakob-ingebrigtsen/?scope=anon
+  and https://runlovers.it/en/?p=100864
+- 4×4 can drive lactate high: https://inscyd.com/article/hiit-vs-norwegian-4x4/
 
 **Evidence:**
 
