@@ -473,7 +473,9 @@ by one step each time that kind of run recurs within its phase.
 would allow only 2.5 km of threshold work in a 25 km week:
 - Sub-threshold time: 30 minutes, which 3×10 reaches exactly.
 - 4×4-band time: 18 minutes; 4×4 is 16.
-- Goal-pace distance: 10 km for the half, 6 km for the 10K, 4 km for the 5K.
+- Goal-pace distance: 10 km for the half, 8 km for the 10K, 5 km for the 5K. Each cap is the
+  last step of that distance's peak progression above: `2×5 km`, `4×2 km` and `5×1 km`, the
+  standard race-specific sessions for each distance. The generator never exceeds it.
 
 **Time trial.** A 5K time trial replaces the quality run:
 - in the **first outdoor base or build week after winter**, always. A winter anchor comes from
@@ -658,7 +660,13 @@ fetched. Each step is listed in `running_reviews.applied`.
 **Work laps**, for every quality run, are found in this order:
 1. the structured work steps, when `wkt_step_index` is present;
 2. otherwise, the work laps of the session's detected shape (`detectSessionShape`, below);
-3. otherwise, the laps faster than the midpoint between E-fast and T-slow pace.
+3. otherwise, it depends on how the session is steered:
+   - **3×10 and 4×4, steered by HR:** the laps whose average HR reaches the lower edge of
+     the session's HR band. Pace plays no part, so a hot or tired session whose pace drops is
+     still found. With auto-laps, each lap blends work and recovery, so the signal is
+     coarser, and such a run never becomes a `reference` unless step 2 found its shape.
+   - **Race pace and long finish, steered by pace:** the laps faster than the midpoint
+     between E-fast and T-slow pace.
 
 **3×10 and 4×4, which are steered by HR:**
 - HR is judged over the **second half of each work rep**, by time, because HR lags for the
@@ -749,7 +757,7 @@ Each operation may appear at most once per review.
 | `ease_workout {workout_id, to, distance_km?}` | `easy`: a quality run becomes an easy run of no longer duration. `shorter`: the run is cut to `distance_km`. | Planned workouts dated within today to today + 13 only; never the race. `shorter` requires `distance_km` of at least 0.6 × the original and below the original. |
 | `hold_progression {weeks: 1–2}` | Regenerates from next Monday with volume and the long run held at this week's planned level for `weeks` weeks, then progression resumes within the caps. | Not when the following weeks are taper. |
 | `cutback_next_week` | Next week becomes a cutback week, and the four-week rhythm restarts from it. | Not when next week is peak, taper or recovery. |
-| `adjust_fitness {vdot_delta}` | Changes VDOT and regenerates the paces from next Monday. The current week keeps its paces unless an `ease_workout` touches it. | `vdot_delta` from −2.0 to +0.5. **Raising** needs `quality_strong` on 2 of the last 3 completed quality runs, and neither `last_raise_on` nor `last_reanchor_on` within 21 days. **Cutting** needs `quality_short` on 2 of the last 3. Neither is allowed in the taper. |
+| `adjust_fitness {vdot_delta}` | Changes VDOT and regenerates the paces from next Monday. The current week keeps its paces unless an `ease_workout` touches it. A positive `vdot_delta` stamps `fitness.last_raise_on` with today's local date; a negative one stamps nothing. | `vdot_delta` from −2.0 to +0.5. **Raising** needs `quality_strong` on 2 of the last 3 completed quality runs, and neither `last_raise_on` nor `last_reanchor_on` within 21 days. **Cutting** needs `quality_short` on 2 of the last 3. Neither is allowed in the taper. |
 
 **Order of application:**
 1. `adjust_fitness`.
