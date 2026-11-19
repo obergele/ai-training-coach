@@ -73,4 +73,31 @@ describe('fetchHrInputs', () => {
         expect(await fetchHrInputs(client(), { deadline: Date.now() - 1 })).toEqual({ values: { max: null, lthr: null }, warnings: ['hr: out of time'] })
         expect(asked).toEqual([])
     })
+
+    it('treats a throwing clock as out of time and resolves without a request', async () => {
+        const asked = stubGarmin({ [HR_ZONES_PATH]: () => json(hrSettings.heartRateZones) })
+        const clock = () => {
+            throw new RangeError('clock')
+        }
+        await expect(fetchHrInputs(client(), { deadline: later(), now: clock })).resolves.toEqual({
+            values: { max: null, lthr: null },
+            warnings: ['hr: out of time'],
+        })
+        expect(asked).toEqual([])
+    })
+
+    it('returns the values gathered so far when the clock throws mid-fetch', async () => {
+        const asked = stubGarmin({ [HR_ZONES_PATH]: () => json(zonesWithoutLthr) })
+        let reads = 0
+        const clock = () => {
+            reads += 1
+            if (reads > 1) throw new RangeError('clock')
+            return new Date()
+        }
+        await expect(fetchHrInputs(client(), { deadline: later(), now: clock })).resolves.toEqual({
+            values: { max: 190, lthr: null },
+            warnings: ['hr: out of time'],
+        })
+        expect(asked).toEqual([HR_ZONES_PATH])
+    })
 })

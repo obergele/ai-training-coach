@@ -353,4 +353,38 @@ describe('mapHrSettings', () => {
         expect(mapHrSettings({})).toEqual({ max: null, lthr: null })
         expect(mapHrSettings({ heartRateZones: 'nope', latestLactateThreshold: {}, userSettings: [] })).toEqual({ max: null, lthr: null })
     })
+
+    // Distinct value per source, so a reversed precedence changes the result.
+    describe('precedence with distinct values per source', () => {
+        const distinctZones = [
+            { sport: 'DEFAULT', maxHeartRateUsed: 190, lactateThresholdHeartRateUsed: 172 },
+            { sport: 'RUNNING', maxHeartRateUsed: 185, lactateThresholdHeartRateUsed: 165 },
+        ]
+        const distinctLactate = [{ hearRate: 170 }]
+        const distinctUserSettings = { userData: { lactateThresholdHeartRate: 168 } }
+
+        it('takes max and LTHR from the RUNNING entry when every source is present', () => {
+            expect(mapHrSettings({
+                heartRateZones: distinctZones,
+                latestLactateThreshold: distinctLactate,
+                userSettings: distinctUserSettings,
+            })).toEqual({ max: 185, lthr: 165 })
+        })
+
+        it('takes max from DEFAULT when the RUNNING entry is absent, and LTHR from the lactate threshold', () => {
+            expect(mapHrSettings({
+                heartRateZones: [distinctZones[0]],
+                latestLactateThreshold: distinctLactate,
+                userSettings: distinctUserSettings,
+            })).toEqual({ max: 190, lthr: 170 })
+        })
+
+        it('takes LTHR from the lactate threshold before user-settings when zones carry none', () => {
+            expect(mapHrSettings({
+                heartRateZones: [{ sport: 'RUNNING', maxHeartRateUsed: 185, lactateThresholdHeartRateUsed: null }],
+                latestLactateThreshold: distinctLactate,
+                userSettings: distinctUserSettings,
+            })).toEqual({ max: 185, lthr: 170 })
+        })
+    })
 })

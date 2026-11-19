@@ -35,7 +35,14 @@ export async function fetchHrInputs(client: GarminClient, opts: { deadline: numb
     for (const step of STEPS) {
         // Only the zones endpoint carries max HR; the other two are there for LTHR alone.
         if (step.key !== 'heartRateZones' && values.lthr !== null) break
-        if (now().getTime() >= opts.deadline) {
+        // A clock that throws counts as out of time: the call must never reject.
+        let overdue: boolean
+        try {
+            overdue = now().getTime() >= opts.deadline
+        } catch {
+            overdue = true
+        }
+        if (overdue) {
             warnings.push('hr: out of time')
             break
         }
