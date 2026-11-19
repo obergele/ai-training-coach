@@ -125,3 +125,19 @@ describe('estimate', () => {
         expect(estimate(longStructure(14, 3, outdoor), zones)).toEqual({ distance_km: 14, est_minutes: 73 })
     })
 })
+
+describe('the treadmill with no HR known', () => {
+    const treadmillNoHr: StructureContext = { ...noHr, environment: 'treadmill' }
+
+    it('steers 3×10 and 4×4 work steps by belt speed, with no HR band or pace range', () => {
+        const tempo = qualityStructure('tempo_3x10', treadmillNoHr).segments[1].steps[0]
+        const intervals = qualityStructure('intervals_4x4', treadmillNoHr).segments[1].steps[0]
+        expect(tempo).toEqual({ kind: 'work', seconds: 600, incline_pct: 1, speed_kmh: 14.1 })
+        expect(intervals).toEqual({ kind: 'work', seconds: 240, incline_pct: 1, speed_kmh: 15.7 })
+    })
+
+    it('sizes a belt-speed work step by its own pace, as when HR is known', () => {
+        expect(estimate(qualityStructure('intervals_4x4', treadmillNoHr), noHr.zones))
+            .toEqual(estimate(qualityStructure('intervals_4x4', treadmill), zones))
+    })
+})

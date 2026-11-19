@@ -1,4 +1,7 @@
-import { INTERVALS_RECOVER_S, TEMPO_RECOVER_S, TIME_TRIAL_ANCHOR_AGE_DAYS } from './constants'
+import {
+    HALF_RACE_PACE_RECOVER_S, INTERVAL_REP_S, INTERVALS_RECOVER_S, LONG_FINISH_STEPS_KM, RACE_PACE_REP_M,
+    SHORT_RACE_PACE_RECOVER_S, TEMPO_RECOVER_S, TIME_TRIAL_ANCHOR_AGE_DAYS,
+} from './constants'
 import { daysBetween, isSlot3Return } from './season'
 import type { PlanWeek, RaceDistance } from './types'
 
@@ -26,7 +29,7 @@ export type MainSet = {
 }
 
 const tempo = (reps: number, minutes: number): MainSet => ({ kind: 'tempo', reps, work_s: minutes * 60, recover_s: TEMPO_RECOVER_S })
-const intervals = (reps: number): MainSet => ({ kind: 'intervals', reps, work_s: 240, recover_s: INTERVALS_RECOVER_S })
+const intervals = (reps: number): MainSet => ({ kind: 'intervals', reps, work_s: INTERVAL_REP_S, recover_s: INTERVALS_RECOVER_S })
 const racePace = (reps: number, metres: number, recoverS: number): MainSet => ({ kind: 'race_pace', reps, work_m: metres, recover_s: recoverS })
 
 export const MAIN_SETS: Record<MainSetId, MainSet> = {
@@ -36,14 +39,14 @@ export const MAIN_SETS: Record<MainSetId, MainSet> = {
     tempo_2x10: tempo(2, 10),
     intervals_3x4: intervals(3),
     intervals_4x4: intervals(4),
-    rp_half_2x3k: racePace(2, 3000, 180),
-    rp_half_3x3k: racePace(3, 3000, 180),
-    rp_half_2x5k: racePace(2, 5000, 180),
-    rp_10k_5x1500: racePace(5, 1500, 120),
-    rp_10k_4x2k: racePace(4, 2000, 120),
-    rp_5k_6x800: racePace(6, 800, 120),
-    rp_5k_5x1k: racePace(5, 1000, 120),
-    rp_taper_3x1k: racePace(3, 1000, 120),
+    rp_half_2x3k: racePace(2, RACE_PACE_REP_M.half3k, HALF_RACE_PACE_RECOVER_S),
+    rp_half_3x3k: racePace(3, RACE_PACE_REP_M.half3k, HALF_RACE_PACE_RECOVER_S),
+    rp_half_2x5k: racePace(2, RACE_PACE_REP_M.half5k, HALF_RACE_PACE_RECOVER_S),
+    rp_10k_5x1500: racePace(5, RACE_PACE_REP_M.tenK1500, SHORT_RACE_PACE_RECOVER_S),
+    rp_10k_4x2k: racePace(4, RACE_PACE_REP_M.tenK2k, SHORT_RACE_PACE_RECOVER_S),
+    rp_5k_6x800: racePace(6, RACE_PACE_REP_M.fiveK800, SHORT_RACE_PACE_RECOVER_S),
+    rp_5k_5x1k: racePace(5, RACE_PACE_REP_M.fiveK1k, SHORT_RACE_PACE_RECOVER_S),
+    rp_taper_3x1k: racePace(3, RACE_PACE_REP_M.taper1k, SHORT_RACE_PACE_RECOVER_S),
 }
 
 export const BASE_TEMPO_STEPS: readonly MainSetId[] = ['tempo_3x6', 'tempo_3x8', 'tempo_3x10']
@@ -71,7 +74,7 @@ export const MAINTENANCE_SETS = {
 } as const
 
 /** Long-finish goal-pace distances in peak, half only: 3 km, then 5 km. */
-export const LONG_FINISH_KM: readonly number[] = [3, 5]
+export const LONG_FINISH_KM: readonly number[] = LONG_FINISH_STEPS_KM
 
 export type QualityChoice =
     | { kind: 'tempo' | 'intervals' | 'race_pace'; set: MainSetId }
@@ -126,7 +129,7 @@ export function raceWeekChoices(weeks: readonly PlanWeek[], distance: RaceDistan
 
         if ((week.phase === 'base' || week.phase === 'build') && week.season === 'summer'
             && (isSlot3Return(week.week_start) || daysBetween(anchor, week.week_start) > TIME_TRIAL_ANCHOR_AGE_DAYS)) {
-            anchor = week.week_start
+            if (week.week_start > anchor) anchor = week.week_start
             return { quality: { kind: 'time_trial' }, long: { kind: 'long' } }
         }
 

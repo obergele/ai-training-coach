@@ -108,3 +108,12 @@ describe('maintenanceChoice', () => {
         expect(sets).toEqual(['tempo_3x10', 'intervals_4x4'])
     })
 })
+
+describe('the time-trial anchor only moves forward', () => {
+    it('does not place a trial when a forced post-winter trial would have aged a fresher anchor', () => {
+        const weeks = raceWeeks('10k', '2027-03-01', '2027-06-27')
+        const choices = raceWeekChoices(weeks, '10k', '2027-04-07')
+        const trials = weeks.filter((_, i) => choices[i].quality?.kind === 'time_trial').map(w => w.week_start)
+        expect(trials).not.toContain('2027-05-03')
+    })
+})

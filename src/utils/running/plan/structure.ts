@@ -60,6 +60,11 @@ function hrWork(set: MainSetId, ctx: StructureContext): Step {
     const family = main.kind === 'tempo' ? 'tempo' : 'intervals'
     const band = ctx.zones.hr[family]
     const step: Step = { kind: 'work', seconds: main.work_s, ...treadmill(ctx) }
+    if (band === null && ctx.environment === 'treadmill') {
+        // §6.4: the treadmill always steers by belt speed, HR known or not.
+        step.speed_kmh = beltSpeed(ctx.zones.guides[family].treadmill.pace)
+        return step
+    }
     if (band === null) {
         step.pace_s_per_km = [...(family === 'tempo' ? ctx.zones.paces.T : ctx.zones.paces.I)]
         return step
