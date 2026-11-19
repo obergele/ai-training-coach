@@ -6122,6 +6122,9 @@ describe.skipIf(!stackIsUp)('runRunningCoach', () => {
             expect(d.syncLaps).toHaveBeenCalledWith(noPlan.user, noPlan.userId, client, {
                 deadline: start.getTime() + LAP_SYNC_SLICE_MS, now: expect.any(Function), persistTokens: false,
             })
+            // No plan is today's production path: the stage's own save must still run.
+            expect(save).toHaveBeenCalledTimes(1)
+            expect(save).toHaveBeenCalledWith(client.dumps())
             expect(d.fetchHrInputs).not.toHaveBeenCalled()
             expect(d.applyReconcile).not.toHaveBeenCalled()
             expect(result).toMatchObject({ status: 'no_plan', summary: null, warnings: ['laps 7: 500'] })
