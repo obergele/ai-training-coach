@@ -188,6 +188,26 @@ export function mapRacePredictions(payload: unknown): RacePredictionColumns {
  * (user_id, garmin_activity_id, lap_index) must never meet the same index twice
  * in one statement.
  */
+/**
+ * Exclusive magnitude limits of garmin_activity_laps' columns (20261119000000):
+ * NUMERIC(p, s) holds |v| < 10^(p - s), INTEGER holds |v| < 2^31.
+ */
+const NUMERIC_8_1 = 1e7
+const NUMERIC_6_3 = 1e3
+const NUMERIC_6_1 = 1e5
+const INTEGER = 2 ** 31
+
+/**
+ * A value its column cannot hold → null. Garmin occasionally reports an impossible
+ * measurement — a 2025 lap averaged 1009 m/s — and one such value failed the whole
+ * activity's lap upsert (22003), stopping the lap sync at that run every time. It
+ * is a glitch, not a measurement: the field is stored as missing, the lap is kept,
+ * and `raw` keeps exactly what Garmin sent.
+ */
+function fits(value: number | null, limit: number): number | null {
+    return value !== null && Math.abs(value) < limit ? value : null
+}
+
 export function mapLaps(userId: string, garminActivityId: number, payload: unknown, fetchedAt: string): LapRow[] {
     const laps = get(payload, ['lapDTOs'])
     if (!Array.isArray(laps)) return []
@@ -198,18 +218,18 @@ export function mapLaps(userId: string, garminActivityId: number, payload: unkno
         garmin_activity_id: garminActivityId,
         lap_index: usable ? (indexes[position] as number) : position + 1,
         started_at: gmtToIso(get(lap, ['startTimeGMT'])),
-        duration_seconds: round(num(get(lap, ['duration'])), 1),
-        moving_seconds: round(num(get(lap, ['movingDuration'])), 1),
-        distance_m: round(num(get(lap, ['distance'])), 1),
-        avg_speed_mps: round(num(get(lap, ['averageSpeed'])), 3),
-        avg_hr: int(get(lap, ['averageHR'])),
-        max_hr: int(get(lap, ['maxHR'])),
-        avg_cadence: int(get(lap, ['averageRunCadence'])),
-        elevation_gain_m: round(num(get(lap, ['elevationGain'])), 1),
-        elevation_loss_m: round(num(get(lap, ['elevationLoss'])), 1),
-        avg_power: int(get(lap, ['averagePower'])),
+        duration_seconds: fits(round(num(get(lap, ['duration'])), 1), NUMERIC_8_1),
+        moving_seconds: fits(round(num(get(lap, ['movingDuration'])), 1), NUMERIC_8_1),
+        distance_m: fits(round(num(get(lap, ['distance'])), 1), NUMERIC_8_1),
+        avg_speed_mps: fits(round(num(get(lap, ['averageSpeed'])), 3), NUMERIC_6_3),
+        avg_hr: fits(int(get(lap, ['averageHR'])), INTEGER),
+        max_hr: fits(int(get(lap, ['maxHR'])), INTEGER),
+        avg_cadence: fits(int(get(lap, ['averageRunCadence'])), INTEGER),
+        elevation_gain_m: fits(round(num(get(lap, ['elevationGain'])), 1), NUMERIC_6_1),
+        elevation_loss_m: fits(round(num(get(lap, ['elevationLoss'])), 1), NUMERIC_6_1),
+        avg_power: fits(int(get(lap, ['averagePower'])), INTEGER),
         intensity_type: str(get(lap, ['intensityType'])),
-        wkt_step_index: int(get(lap, ['wktStepIndex'])),
+        wkt_step_index: fits(int(get(lap, ['wktStepIndex'])), INTEGER),
         raw: (lap !== null && typeof lap === 'object' ? lap : {}) as Record<string, unknown>,
         fetched_at: fetchedAt,
     }))

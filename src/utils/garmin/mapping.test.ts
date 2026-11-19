@@ -232,6 +232,22 @@ describe('mapLaps', () => {
         const [lap] = mapLaps('user-1', 1, { lapDTOs: [{ lapIndex: 1, startTimeGMT: '2026-11-10T06:00:00.0Z' }] }, FETCHED)
         expect(lap.started_at).toBe('2026-11-10T06:00:00.000Z')
     })
+
+    it('maps a measurement that cannot fit its column to null, and keeps the lap', () => {
+        // A real 2025 lap reported 1009 m/s. avg_speed_mps is NUMERIC(6, 3), so that one
+        // value failed the whole activity's lap upsert with 22003.
+        const glitch = { lapIndex: 2, distance: 1000, duration: 330, averageSpeed: 1009.082, averageRunCadence: 2 ** 31 }
+        const [lap] = mapLaps('user-1', 1, { lapDTOs: [glitch] }, FETCHED)
+        expect(lap).toMatchObject({ lap_index: 2, distance_m: 1000, duration_seconds: 330, avg_speed_mps: null, avg_cadence: null })
+        expect(lap.raw).toEqual(glitch)
+    })
+
+    it('keeps the largest value each column can hold', () => {
+        const [lap] = mapLaps('user-1', 1, {
+            lapDTOs: [{ lapIndex: 1, averageSpeed: 999.999, distance: 9_999_999.9, elevationGain: 99_999.9, maxHR: 2 ** 31 - 1 }],
+        }, FETCHED)
+        expect(lap).toMatchObject({ avg_speed_mps: 999.999, distance_m: 9_999_999.9, elevation_gain_m: 99_999.9, max_hr: 2 ** 31 - 1 })
+    })
 })
 
 describe('mapRacePredictions', () => {
