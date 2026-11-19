@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { formatPace, renderWorkout, NOTES_MAX, TITLE_MAX } from './render'
+import { formatPace, renderNotes, renderWorkout,NOTES_MAX, TITLE_MAX } from './render'
 import { easyStructure, longStructure, qualityStructure, raceStructure, timeTrialStructure, type StructureContext } from './structure'
 import type { Structure } from './types'
 import { buildZones } from './zones'
@@ -104,6 +104,20 @@ describe('limits', () => {
         expect(formatPace(265)).toBe('4:25')
         expect(formatPace(360)).toBe('6:00')
         expect(formatPace(305)).toBe('5:05')
+    })
+
+    it('carries a rounded 60 seconds into the minute', () => {
+        expect(formatPace(299.6)).toBe('5:00')
+        expect(formatPace(359.5)).toBe('6:00')
+        expect(formatPace(59.5)).toBe('1:00')
+    })
+
+    it('renders the treadmill work step when no HR is known (a belt speed, no band)', () => {
+        const noHrTreadmill: StructureContext = { ...treadmill, zones: buildZones(50, { max: null, rest: null, lthr: null }) }
+        const notes = (id: 'tempo_3x10' | 'intervals_4x4') =>
+            renderNotes({ kind: id === 'tempo_3x10' ? 'tempo' : 'intervals', environment: 'treadmill', structure: qualityStructure(id, noHrTreadmill) }, noHrTreadmill.zones)
+        expect(notes('tempo_3x10')).toBe('Treadmill, 1% incline. 2 km easy (11.1 km/h). 3 × 10 min at 14.1 km/h, 2 min at 10.2 km/h. 1.5 km easy.')
+        expect(notes('intervals_4x4')).toBe('Treadmill, 1% incline. 2 km easy (11.1 km/h). 4 × 4 min at 15.7 km/h, 3 min at 10.2 km/h. 1.5 km easy.')
     })
 
     it('clamps a title to 60 and notes to 400 characters', () => {

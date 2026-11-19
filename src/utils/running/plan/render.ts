@@ -14,8 +14,9 @@ export const NOTES_MAX = 400
 export type RenderableWorkout = { kind: WorkoutKind; environment: Environment; structure: Structure }
 
 export function formatPace(secondsPerKm: number): string {
-    const m = Math.floor(secondsPerKm / 60)
-    const s = Math.round(secondsPerKm - m * 60)
+    const t = Math.round(secondsPerKm)
+    const m = Math.floor(t / 60)
+    const s = t % 60
     return `${m}:${String(s).padStart(2, '0')}`
 }
 
