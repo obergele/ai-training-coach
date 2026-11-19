@@ -99,8 +99,16 @@ function choose(set: MainSetId): QualityChoice {
  * - A 5K time trial replaces the quality run in an outdoor base or build week
  *   that is the first after winter, or whose anchor is more than 8 weeks
  *   old; a trial counts as the new anchor for the weeks after it.
+ * - `past`: a week before `past.before` already happened. It is a time trial
+ *   exactly when `past.trials` lists it, whatever the rule would say with
+ *   today's anchor, so a re-anchor never rewrites the ramps after it.
  */
-export function raceWeekChoices(weeks: readonly PlanWeek[], distance: RaceDistance, anchorDate: string): WeekChoice[] {
+export function raceWeekChoices(
+    weeks: readonly PlanWeek[],
+    distance: RaceDistance,
+    anchorDate: string,
+    past?: { before: string; trials: ReadonlySet<string> },
+): WeekChoice[] {
     const raceWeek = weeks.filter(w => w.phase === 'taper').at(-1)?.week_start
     let anchor = anchorDate
     let phase: PlanWeek['phase'] | null = null
@@ -127,8 +135,11 @@ export function raceWeekChoices(weeks: readonly PlanWeek[], distance: RaceDistan
             return { quality: week.week_start === raceWeek ? { kind: 'race' } : choose('rp_taper_3x1k'), long: { kind: 'long' } }
         }
 
-        if ((week.phase === 'base' || week.phase === 'build') && week.season === 'summer'
-            && (isSlot3Return(week.week_start) || daysBetween(anchor, week.week_start) > TIME_TRIAL_ANCHOR_AGE_DAYS)) {
+        const trial = past !== undefined && week.week_start < past.before
+            ? past.trials.has(week.week_start)
+            : (week.phase === 'base' || week.phase === 'build') && week.season === 'summer'
+                && (isSlot3Return(week.week_start) || daysBetween(anchor, week.week_start) > TIME_TRIAL_ANCHOR_AGE_DAYS)
+        if (trial) {
             if (week.week_start > anchor) anchor = week.week_start
             return { quality: { kind: 'time_trial' }, long: { kind: 'long' } }
         }

@@ -118,6 +118,28 @@ describe('generatePlan: a 10K plan from February', () => {
     })
 })
 
+describe('generatePlan: a re-anchor keeps the time trials already placed', () => {
+    it('regenerates after an anchor-age trial without skipping a ramp step', () => {
+        // Anchored on 2026-02-10, the 2026-04-13 base week is 62 days on, so its quality run is a time trial.
+        const plan: GeneratePlan = { kind: 'race', distance: 'half', goal_seconds: 6000, race_date: '2026-10-25', start_week: '2026-04-06', fitness: fitness(45, '2026-02-10') }
+        const volume = { recent_weekly_km: 25, longest_30d_km: 12 }
+        const full = generatePlan({ plan, hr: HR, fromWeek: '2026-04-06', volume, existing: [] })
+        expect(slot(full.drafts, '2026-04-13', 1)!.kind).toBe('time_trial')
+        // The trial's result, Wednesday 15 April, re-anchors; the plan regenerates from next Monday.
+        const from = '2026-04-20'
+        const again = generatePlan({
+            plan: { ...plan, fitness: fitness(45, '2026-04-15') }, hr: HR, fromWeek: from, volume,
+            existing: asRows(full.drafts, d => (d.week_start < from ? 'completed' : 'planned')),
+        })
+        const sessions = (drafts: readonly WorkoutDraft[]) => drafts.filter(d => d.slot === 1 && d.week_start >= from).map(d => `${d.week_start} ${d.title}`)
+        // 2026-05-11 is the first full-size intervals turn after the trial took one: still 3×4, as in the full plan.
+        expect(sessions(again.drafts).slice(0, 6)).toEqual([
+            '2026-04-20 3×8 min', '2026-04-27 3×4 min', '2026-05-04 3×10 min', '2026-05-11 3×4 min', '2026-05-18 3×10 min', '2026-05-25 3×4 min',
+        ])
+        expect(sessions(again.drafts)).toEqual(sessions(full.drafts))
+    })
+})
+
 describe('generatePlan: short plans', () => {
     const short = (distance: 'half' | '5k' | '10k', raceDate: string, goal: number) => generatePlan({
         plan: { kind: 'race', distance, goal_seconds: goal, race_date: raceDate, start_week: '2026-11-23', fitness: fitness(45, '2026-11-10') },

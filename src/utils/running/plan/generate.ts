@@ -115,7 +115,12 @@ export function generatePlan(input: GenerateInput): GenerateResult {
     let choices: WeekChoice[]
     if (plan.kind === 'race') {
         const all = raceWeeks(plan.distance!, plan.start_week, plan.race_date!)
-        const allChoices = raceWeekChoices(all, plan.distance!, plan.fitness.date)
+        // Weeks before fromWeek keep the trials their rows hold (any status: a missed trial week was still
+        // one), so a re-anchor that ages the anchor differently cannot shift the ramps after them.
+        const pastTrials = new Set(input.existing
+            .filter(r => r.slot === 1 && r.kind === 'time_trial' && r.week_start < fromWeek)
+            .map(r => r.week_start))
+        const allChoices = raceWeekChoices(all, plan.distance!, plan.fitness.date, { before: fromWeek, trials: pastTrials })
         const lastPeak = all.filter(w => w.phase === 'peak').at(-1)
         if (lastPeak && lastPeak.week_start < fromWeek) {
             const rows = input.existing.filter(r => r.week_start === lastPeak.week_start)

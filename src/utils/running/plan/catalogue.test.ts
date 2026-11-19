@@ -109,6 +109,36 @@ describe('maintenanceChoice', () => {
     })
 })
 
+describe('raceWeekChoices: weeks before a regeneration take their trials from the rows', () => {
+    // A half from 2026-04-06. Anchored on 2026-02-10, the rule places a trial on 2026-04-13, 62 days on.
+    const weeks = raceWeeks('half', '2026-04-06', '2026-10-25')
+    const placed = raceWeekChoices(weeks, 'half', '2026-02-10')
+
+    it('keeps a past trial after its result re-anchors, so the ramp after it does not skip a step', () => {
+        // The trial's own result is the new anchor, 2026-04-15; the rule alone no longer places it.
+        const reanchored = raceWeekChoices(weeks, 'half', '2026-04-15', { before: '2026-04-20', trials: new Set(['2026-04-13']) })
+        expect(reanchored.slice(0, 8).map(label)).toEqual([
+            'tempo_3x6', 'time_trial', 'tempo_3x8', 'intervals_3x4',
+            'tempo_3x10', 'intervals_3x4', 'tempo_3x10', 'intervals_3x4',
+        ])
+        expect(reanchored).toEqual(placed)
+        // Without the rows, the trial week runs 3×4 and 2026-05-11 jumps a step, to 4×4.
+        const ruleOnly = raceWeekChoices(weeks, 'half', '2026-04-15')
+        expect([label(ruleOnly[1]), label(ruleOnly[5])]).toEqual(['intervals_3x4', 'intervals_4x4'])
+    })
+
+    it('makes a week before `before` a trial only if it is listed, and applies the rule from `before` on', () => {
+        // Unlisted, 2026-04-13 is not a trial; from 2026-04-20 the rule sees the stale anchor (69 days) and places one.
+        const unlisted = raceWeekChoices(weeks, 'half', '2026-02-10', { before: '2026-04-20', trials: new Set() })
+        expect(unlisted.slice(0, 4).map(label)).toEqual(['tempo_3x6', 'intervals_3x4', 'time_trial', 'intervals_3x4'])
+        // Listed, 2026-04-06 is a trial the rule would not have placed (55 days); it moves the anchor to 2026-04-06,
+        // so the rule's next trial is 2026-06-08, 63 days on.
+        const listed = raceWeekChoices(weeks, 'half', '2026-02-10', { before: '2026-04-20', trials: new Set(['2026-04-06']) })
+        expect(listed.slice(0, 4).map(label)).toEqual(['time_trial', 'intervals_3x4', 'tempo_3x6', 'intervals_3x4'])
+        expect(weeks.filter((_, i) => listed[i].quality?.kind === 'time_trial').map(w => w.week_start)).toEqual(['2026-04-06', '2026-06-08', '2026-08-10'])
+    })
+})
+
 describe('the time-trial anchor only moves forward', () => {
     it('does not place a trial when a forced post-winter trial would have aged a fresher anchor', () => {
         const weeks = raceWeeks('10k', '2027-03-01', '2027-06-27')
