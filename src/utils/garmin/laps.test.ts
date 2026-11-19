@@ -196,4 +196,45 @@ describe.skipIf(!stackIsUp)('syncLaps', () => {
             di_token: 'access-9', di_refresh_token: 'refresh-9', di_client_id: 'client',
         })
     })
+
+    it('persists a rotated refresh token even when the run then throws', async () => {
+        const first = await seedActivity('running', '2026-11-12T06:00:00Z')
+        const second = await seedActivity('running', '2026-11-12T07:00:00Z')
+        let splitsCalls = 0
+        vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
+            const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url)
+            if (url.hostname === 'diauth.garmin.com') return Promise.resolve(json({ access_token: 'access-8', refresh_token: 'refresh-8' }))
+            if (url.hostname.endsWith('garmin.com')) {
+                if (url.pathname.endsWith('/splits') && splitsCalls++ === 0) return Promise.resolve(json({ message: 'expired' }, 401))
+                return Promise.resolve(json(splitsOutdoor))
+            }
+            return realFetch(input, init)
+        })
+        // Per activity now() runs twice (deadline check, fetchedAt); the third call is the second activity's deadline check.
+        let nowCalls = 0
+        const now = () => {
+            if (++nowCalls === 3) throw new Error('clock exploded')
+            return new Date()
+        }
+        await expect(syncLaps(user, userId, newClient(), { deadline: later(), now })).rejects.toThrow('clock exploded')
+        expect(JSON.parse((await new SupabaseTokenStore(user, userId).load())!)).toEqual({
+            di_token: 'access-8', di_refresh_token: 'refresh-8', di_client_id: 'client',
+        })
+        expect(await stampOf(second)).not.toBeNull()
+        expect(await stampOf(first)).toBeNull()
+    })
+
+    it('does not stamp an activity when the token refresh itself answers 404', async () => {
+        const id = await seedActivity('running', '2026-11-13T06:00:00Z')
+        vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
+            const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url)
+            if (url.hostname === 'diauth.garmin.com') return Promise.resolve(json({ message: 'nope' }, 404))
+            if (url.hostname.endsWith('garmin.com')) return Promise.resolve(json({ message: 'expired' }, 401))
+            return realFetch(input, init)
+        })
+        expect(await syncLaps(user, userId, newClient(), { deadline: later() })).toEqual({
+            synced: 0, warnings: [`laps ${id}: 404`], error: null,
+        })
+        expect(await stampOf(id)).toBeNull()
+    })
 })
