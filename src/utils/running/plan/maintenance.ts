@@ -5,7 +5,7 @@ import {
 import { maintenancePosition } from './phases'
 import { addWeeks, weekStartOf } from './season'
 import type { Environment, Phase, WorkoutStatus } from './types'
-import { floorHalf, longRunCap } from './volume'
+import { floorHalf, KM_EPSILON, longRunCap } from './volume'
 
 /**
  * The maintenance plan (running plan spec §6.9). Pure. Four-week blocks,
@@ -31,7 +31,8 @@ export function maintenanceCeilingKm(environment: Environment, treadmillCapKm: n
 /** Blocks alternate, starting with distance; once the long run is at its ceiling, every block is a pace block. */
 export function nextBlockType(previous: BlockType | null, referenceLong: number, ceilingKm: number): BlockType {
     const alternated: BlockType = previous === 'distance' ? 'pace' : 'distance'
-    return alternated === 'distance' && referenceLong >= ceilingKm ? 'pace' : alternated
+    // Long runs are floored to half kilometres, so a raw treadmill ceiling (15.34) is never reached; compare against its floor.
+    return alternated === 'distance' && referenceLong + KM_EPSILON >= floorHalf(ceilingKm) ? 'pace' : alternated
 }
 
 /** A distance block adds up to 1 km a week to the long run; a pace block holds it. Both stop at the ceiling. */

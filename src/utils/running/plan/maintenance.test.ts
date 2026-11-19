@@ -17,6 +17,12 @@ describe('blocks', () => {
         expect(nextBlockType('pace', 14.5, 14.3)).toBe('pace')
     })
 
+    it('reaches the treadmill ceiling at its half-kilometre floor', () => {
+        expect(nextBlockType('pace', 15, 15.34)).toBe('pace')
+        expect(nextBlockType(null, 15, 15.34)).toBe('pace')
+        expect(nextBlockType('pace', 14.5, 15.34)).toBe('distance')
+    })
+
     it('maps block types to phases and back', () => {
         expect(blockPhase('distance')).toBe('maintenance_distance')
         expect(blockTypeOf('maintenance_pace')).toBe('pace')
