@@ -41,6 +41,7 @@ describe.skipIf(!stackIsUp)('runMorningPlanner', () => {
             coach: vi.fn<PlannerDeps['coach']>().mockResolvedValue(okCoach()),
             syncCalendar: vi.fn<PlannerDeps['syncCalendar']>().mockResolvedValue({ status: 'synced', inserted: 0, updated: 0, deleted: 0, skipped: 0 }),
             sendPush: vi.fn<PlannerDeps['sendPush']>().mockResolvedValue({ delivered: 1 }),
+            runningCoach: vi.fn<PlannerDeps['runningCoach']>().mockResolvedValue({ status: 'no_plan', reviewId: null, summary: null, warnings: [] }),
             ...overrides,
         }
         return d
@@ -144,6 +145,7 @@ describe.skipIf(!stackIsUp)('runMorningPlanner', () => {
         expect(await runMorningPlanner(user, userId, { trigger: 'schedule' }, d)).toMatchObject({ status: 'waiting_sync' })
         expect(d.coach).not.toHaveBeenCalled()
         expect(d.sendPush).not.toHaveBeenCalled()
+        expect(d.runningCoach).not.toHaveBeenCalled()
     })
 
     it('gives up as no_data from 11:30 with one push, and later slots stay quiet (deviation D4)', async () => {
@@ -286,6 +288,41 @@ describe.skipIf(!stackIsUp)('runMorningPlanner', () => {
         expect(await runMorningPlanner(user, userId, { trigger: 'schedule' }, d)).toMatchObject({ status: 'done' })
         expect((await runs())[0].sync_error).toBe('sleep 2026-10-06: 503')
     })
+
+    it('runs the Running Coach stage with the synced client, before the coach plans', async () => {
+        await makeFresh()
+        const client = new GarminClient()
+        const d = deps('09:00', {
+            syncGarmin: vi.fn<PlannerDeps['syncGarmin']>().mockResolvedValue({ status: 'synced', daysUpserted: 2, activitiesUpserted: 0, warnings: [], client }),
+        })
+        const result = await runMorningPlanner(user, userId, { trigger: 'manual' }, d)
+        expect(result.status).toBe('done')
+        expect(d.runningCoach).toHaveBeenCalledTimes(1)
+        expect(d.runningCoach).toHaveBeenCalledWith(user, userId, expect.objectContaining({ client, plannerRunId: result.runId }))
+        const stageOrder = vi.mocked(d.runningCoach).mock.invocationCallOrder[0]
+        const coachOrder = vi.mocked(d.coach).mock.invocationCallOrder[0]
+        expect(stageOrder).toBeLessThan(coachOrder)
+    })
+
+    it('hands the stage no client when the Garmin sync errored', async () => {
+        await makeFresh()
+        const d = deps('09:00', {
+            syncGarmin: vi.fn<PlannerDeps['syncGarmin']>().mockResolvedValue({ status: 'error', message: 'refresh: 503' }),
+        })
+        const result = await runMorningPlanner(user, userId, { trigger: 'manual' }, d)
+        expect(result.status).toBe('done')
+        expect(d.runningCoach).toHaveBeenCalledWith(user, userId, expect.objectContaining({ client: null }))
+    })
+
+    it('still plans when the stage rejects', async () => {
+        await makeFresh()
+        const d = deps('09:00', {
+            runningCoach: vi.fn<PlannerDeps['runningCoach']>().mockRejectedValue(new Error('boom')),
+        })
+        const result = await runMorningPlanner(user, userId, { trigger: 'manual' }, d)
+        expect(result.status).toBe('done')
+        expect(d.coach).toHaveBeenCalledTimes(1)
+    })
 })
 
 /**
@@ -328,6 +365,7 @@ describe('runMorningPlanner with a failing database', () => {
         coach: vi.fn(),
         syncCalendar: vi.fn(),
         sendPush: vi.fn(),
+        runningCoach: vi.fn(),
     })
     const OK: Answer = { data: null, error: null }
 
