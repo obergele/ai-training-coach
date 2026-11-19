@@ -1,0 +1,77 @@
+{
+  "heartRateZones": [
+    {
+      "trainingMethod": "HR_RESERVE",
+      "restingHeartRateUsed": 50,
+      "lactateThresholdHeartRateUsed": 172,
+      "zone1Floor": 100,
+      "zone2Floor": 120,
+      "zone3Floor": 140,
+      "zone4Floor": 160,
+      "zone5Floor": 175,
+      "maxHeartRateUsed": 190,
+      "restingHrAutoUpdateUsed": false,
+      "sport": "DEFAULT",
+      "changeState": "UNCHANGED"
+    },
+    {
+      "trainingMethod": "LACTATE_THRESHOLD",
+      "restingHeartRateUsed": 50,
+      "lactateThresholdHeartRateUsed": 172,
+      "zone1Floor": 100,
+      "zone2Floor": 120,
+      "zone3Floor": 140,
+      "zone4Floor": 160,
+      "zone5Floor": 175,
+      "maxHeartRateUsed": 190,
+      "restingHrAutoUpdateUsed": false,
+      "sport": "RUNNING",
+      "changeState": "UNCHANGED"
+    },
+    {
+      "trainingMethod": "LACTATE_THRESHOLD",
+      "restingHeartRateUsed": 50,
+      "lactateThresholdHeartRateUsed": 172,
+      "zone1Floor": 100,
+      "zone2Floor": 120,
+      "zone3Floor": 140,
+      "zone4Floor": 160,
+      "zone5Floor": 175,
+      "maxHeartRateUsed": 190,
+      "restingHrAutoUpdateUsed": false,
+      "sport": "CYCLING",
+      "changeState": "UNCHANGED"
+    }
+  ],
+  "latestLactateThreshold": [
+    {
+      "userProfilePK": 1,
+      "version": 1779901869467,
+      "calendarDate": "2026-05-27T20:10:22.0",
+      "sequence": 1779901869467,
+      "speed": 0.3,
+      "hearRate": null,
+      "heartRateCycling": null,
+      "rowSpeed": null,
+      "heartRateRowing": null
+    },
+    {
+      "userProfilePK": 1,
+      "version": 1779901869467,
+      "calendarDate": "2026-05-27T20:10:22.0",
+      "sequence": 1779901869467,
+      "speed": null,
+      "hearRate": 172,
+      "heartRateCycling": null,
+      "rowSpeed": null,
+      "heartRateRowing": null
+    }
+  ],
+  "user-settings": {
+    "userData": {
+      "lactateThresholdSpeed": 0.3,
+      "lactateThresholdHeartRate": 172,
+      "thresholdHeartRateAutoDetected": true
+    }
+  }
+}

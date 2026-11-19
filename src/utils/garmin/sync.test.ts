@@ -8,6 +8,8 @@ import trainingStatus from './__fixtures__/training-status.json'
 import maxMetrics from './__fixtures__/max-metrics.json'
 import userSummary from './__fixtures__/user-summary.json'
 import activities from './__fixtures__/activities.json'
+import racePredictions from './__fixtures__/race-predictions.json'
+import { GarminClient } from 'garmin-auth/client'
 import { SupabaseTokenStore } from './token-store'
 import { syncGarmin } from './sync'
 
@@ -44,6 +46,7 @@ const happy: Route = (url) => {
     if (p.includes('/maxmet/')) return json(maxMetrics)
     if (p.includes('/usersummary/daily/')) return json(userSummary)
     if (p.includes('/activities/search/')) return json(activities)
+    if (p.includes('/racepredictions/latest/')) return json(racePredictions)
     return null
 }
 
@@ -102,6 +105,45 @@ describe.skipIf(!stackIsUp)('syncGarmin', () => {
         expect(metrics.data).toHaveLength(2)
         const acts = await admin.from('garmin_activities').select('id').eq('user_id', userId)
         expect(acts.data).toHaveLength(2)
+    })
+
+    it('stores the race predictor on today\'s row only, and leaves yesterday\'s stored value alone', async () => {
+        // Yesterday's row was written by an earlier morning, when yesterday was "today".
+        const seeded = await admin.from('garmin_daily_metrics').update({ race_pred_half_seconds: 7777 })
+            .eq('user_id', userId).eq('date', '2026-09-28')
+        expect(seeded.error).toBeNull()
+
+        stubGarmin(happy)
+        const result = await syncGarmin(user, userId, { today: '2026-09-29' })
+        expect(result.status).toBe('synced')
+
+        const rows = await admin.from('garmin_daily_metrics')
+            .select('date, race_pred_5k_seconds, race_pred_10k_seconds, race_pred_half_seconds')
+            .eq('user_id', userId).order('date')
+        expect(rows.data).toEqual([
+            { date: '2026-09-28', race_pred_5k_seconds: null, race_pred_10k_seconds: null, race_pred_half_seconds: 7777 },
+            { date: '2026-09-29', race_pred_5k_seconds: 1500, race_pred_10k_seconds: 3150, race_pred_half_seconds: 7020 },
+        ])
+    })
+
+    it('treats a failed race predictor as a warning and keeps today\'s stored predictions', async () => {
+        stubGarmin((url, init) => (url.pathname.includes('/racepredictions/') ? json({ message: 'boom' }, 500) : happy(url, init)))
+        const result = await syncGarmin(user, userId, { today: '2026-09-29' })
+        expect(result.status).toBe('synced')
+        if (result.status !== 'synced') return
+        expect(result.warnings).toEqual(['race_predictions 2026-09-29: 500'])
+        const row = await admin.from('garmin_daily_metrics').select('race_pred_half_seconds')
+            .eq('user_id', userId).eq('date', '2026-09-29').single()
+        expect(row.data!.race_pred_half_seconds).toBe(7020)
+    })
+
+    it('returns the client it synced with, for the lap sync to reuse', async () => {
+        stubGarmin(happy)
+        const result = await syncGarmin(user, userId, { today: '2026-09-29' })
+        expect(result.status).toBe('synced')
+        if (result.status !== 'synced') return
+        expect(result.client).toBeInstanceOf(GarminClient)
+        expect(result.client.di_refresh_token).toBe('refresh')
     })
 
     it('keeps going when one endpoint fails: earlier data for that field survives, a warning, last_error set', async () => {

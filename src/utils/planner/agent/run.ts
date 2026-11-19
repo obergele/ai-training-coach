@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { formatInTimeZone } from 'date-fns-tz'
 import { syncGarmin } from '@/utils/garmin/sync'
+import { runRunningCoach } from '@/utils/running/coach/run'
 import { syncPlanToCalendar, type CalendarSyncResult } from '@/utils/planner/calendar-sync'
 import { readPlannerTimezone } from '@/utils/planner/settings'
 import { applyPlanDiff } from './apply'
@@ -52,6 +53,7 @@ export type PlannerDeps = {
     coach: (brief: Brief, deadline: number) => Promise<CoachResult>
     syncCalendar: typeof syncPlanToCalendar
     sendPush: typeof sendPlannerPush
+    runningCoach: typeof runRunningCoach
 }
 
 export function defaultPlannerDeps(): PlannerDeps {
@@ -63,6 +65,7 @@ export function defaultPlannerDeps(): PlannerDeps {
         coach: (brief, deadline) => planWithCoach({ transport, brief, validate: plan => validateAgentPlan(plan, brief), deadline }),
         syncCalendar: syncPlanToCalendar,
         sendPush: sendPlannerPush,
+        runningCoach: runRunningCoach,
     }
 }
 
@@ -251,6 +254,22 @@ export async function runMorningPlanner(
             }
             return await finish('waiting_sync', { sync_error: syncError })
         }
+
+        // 5b. The Running Coach stage (running plan spec §3). It syncs laps and,
+        // from Wave 3, reviews runs. It never fails this run: the stage catches
+        // its own errors, and a rejection is logged by name and ignored here
+        // (spec §3.3). Wave 2 hands its summary to the brief.
+        await deps
+            .runningCoach(supabase, userId, {
+                client: sync.status === 'synced' ? sync.client : null,
+                plannerRunId: runId,
+                today: clock.today,
+                now: deps.now,
+            })
+            .catch((err: unknown) => {
+                console.error('Running Coach stage rejected:', err instanceof Error ? err.name : 'unknown')
+                return null
+            })
 
         // 6. Plan.
         const loaded = await deps.loadContext(supabase, userId, clock)

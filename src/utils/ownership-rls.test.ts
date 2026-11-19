@@ -39,11 +39,11 @@ const stackIsUp = await checkStackIsUp()
 // `describe.skipIf(!stackIsUp)` lets this suite skip green when Docker is
 // down — fine on a laptop, not fine in CI. This is the broadest ownership
 // suite in the app: it is the only proof that a user cannot reach another
-// user's rows on any of the fifteen owned tables. Letting it vanish silently
+// user's rows on any of the seventeen owned tables. Letting it vanish silently
 // would hide the security boundary going untested behind a passing build.
 guardCIStackDown(
     stackIsUp,
-    'ownership-rls.test.ts is the app-wide privacy boundary across all fifteen user-owned ' +
+    'ownership-rls.test.ts is the app-wide privacy boundary across all seventeen user-owned ' +
         'tables and must not be allowed to skip silently — fix the stack instead of ignoring this.',
 )
 
@@ -53,19 +53,22 @@ guardCIStackDown(
 // trigger rejecting it deliberately.
 const PG_PERMISSION_DENIED = '42501'
 const PG_RAISE_EXCEPTION = 'P0001'
+const PG_FOREIGN_KEY_VIOLATION = '23503'
 
-// The fifteen user-owned tables. push_subscriptions arrived with feature 12
+// The seventeen user-owned tables. push_subscriptions arrived with feature 12
 // (Wave 6), and the four garmin/planner tables arrived with Planner 2.0
 // Wave 1 (docs/superpowers/specs/2026-09-28-planner-2-morning-coach-design.md
 // §5). push_subscriptions's endpoint is UNIQUE across ALL users, not per user,
 // which is why every fixture below gives it a distinct one — two rows sharing
 // an endpoint would fail on the constraint rather than on a policy, and the
 // matrix would then pass for the wrong reason.
+// garmin_activity_laps and running_reviews arrived with the running plan's Wave 1.
 const OWNED_TABLES = [
     'sessions', 'activity_types', 'weekly_goals', 'weight_logs', 'gym_logs',
     'home_logs', 'planned_sessions', 'google_calendar_credentials',
     'planner_settings', 'profiles', 'push_subscriptions',
     'garmin_credentials', 'garmin_daily_metrics', 'garmin_activities', 'planner_runs',
+    'garmin_activity_laps', 'running_reviews',
 ] as const
 type OwnedTable = (typeof OWNED_TABLES)[number]
 
@@ -106,6 +109,8 @@ const TOUCH: Record<OwnedTable, Record<string, unknown>> = {
     garmin_daily_metrics: { steps: 999999 },
     garmin_activities: { name: 'HACKED' },
     planner_runs: { error: 'HACKED' },
+    garmin_activity_laps: { avg_hr: 199 },
+    running_reviews: { summary: 'HACKED' },
 }
 
 describe.skipIf(!stackIsUp)('ownership boundary across every user-owned table', () => {
@@ -283,6 +288,18 @@ describe.skipIf(!stackIsUp)('ownership boundary across every user-owned table', 
             trigger: 'schedule',
             status: 'done',
         })
+        // The lap points at A's activity, `stamp`, which the `garmin_activities` fixture just created.
+        await insertOwnedRow('garmin_activity_laps', {
+            user_id: userAId,
+            garmin_activity_id: stamp,
+            lap_index: 1,
+            distance_m: 1000,
+        })
+        await insertOwnedRow('running_reviews', {
+            user_id: userAId,
+            run_date: '2026-01-10',
+            status: 'no_plan',
+        })
 
         // profiles: no manual insert. public.handle_new_user() already
         // created the row when the auth user above was created.
@@ -351,6 +368,16 @@ describe.skipIf(!stackIsUp)('ownership boundary across every user-owned table', 
         }
         bWrite.planner_runs = { user_id: userBId, run_date: '2026-02-02', trigger: 'manual', status: 'done' }
 
+        // B's lap needs a parent activity of B's own that no other test deletes.
+        const bLapParent = await admin.from('garmin_activities').insert({
+            user_id: userBId, garmin_activity_id: stamp + 3, started_at: '2026-02-04T07:00:00Z',
+        })
+        expect(bLapParent.error).toBeNull()
+        bWrite.garmin_activity_laps = {
+            user_id: userBId, garmin_activity_id: stamp + 3, lap_index: 1, distance_m: 1000,
+        }
+        bWrite.running_reviews = { user_id: userBId, run_date: '2026-02-02', status: 'no_plan' }
+
         // Rows anon attempts. Fresh ids and fresh unique keys throughout: the
         // point of these payloads is that nothing but the missing privilege
         // can be what rejects them.
@@ -382,6 +409,10 @@ describe.skipIf(!stackIsUp)('ownership boundary across every user-owned table', 
             user_id: userAId, garmin_activity_id: stamp + 2, started_at: '2026-03-03T07:00:00Z',
         }
         anonWrite.planner_runs = { user_id: userAId, run_date: '2026-03-03', trigger: 'schedule', status: 'done' }
+        anonWrite.garmin_activity_laps = {
+            user_id: userAId, garmin_activity_id: stamp, lap_index: 99,
+        }
+        anonWrite.running_reviews = { user_id: userAId, run_date: '2026-03-03', status: 'no_plan' }
         // profiles is the one payload that could not succeed even with the
         // privilege: `id` must reference an auth.users row, and every such
         // row already has a profile (handle_new_user creates it), so any id
@@ -556,6 +587,42 @@ describe.skipIf(!stackIsUp)('ownership boundary across every user-owned table', 
             expect(deleted.error, `${table}: owner DELETE was rejected`).toBeNull()
             const { data: after } = await admin.from(table).select('id').eq('id', rowId)
             expect(after, `${table}: owner DELETE left the row behind`).toEqual([])
+        })
+    })
+
+    // ─── 20261119000000: garmin_activity_laps' composite foreign key ──────
+    //
+    // The FK is on (user_id, garmin_activity_id), not on the activity id alone.
+    // A lap that claims its own user_id but points at another user's activity
+    // therefore has no parent row and fails on the constraint. This is the
+    // check RLS alone cannot make, because the lap's own user_id is the
+    // caller's.
+
+    describe('garmin_activity_laps composite foreign key', () => {
+        it('rejects a lap that points at another user\'s activity', async () => {
+            requireFixture('garmin_activities')
+            const { error } = await userB.from('garmin_activity_laps').insert({
+                user_id: userBId, garmin_activity_id: stamp, lap_index: 7,
+            })
+            expect(error?.code, JSON.stringify(error)).toBe(PG_FOREIGN_KEY_VIOLATION)
+        })
+
+        it('deletes an activity\'s laps with the activity', async () => {
+            const parent = await admin.from('garmin_activities').insert({
+                user_id: userBId, garmin_activity_id: stamp + 4, started_at: '2026-02-05T07:00:00Z',
+            })
+            expect(parent.error).toBeNull()
+            const lap = await userB.from('garmin_activity_laps')
+                .insert({ user_id: userBId, garmin_activity_id: stamp + 4, lap_index: 1 })
+                .select('id').single()
+            expect(lap.error).toBeNull()
+
+            const deleted = await userB.from('garmin_activities').delete()
+                .eq('user_id', userBId).eq('garmin_activity_id', stamp + 4)
+            expect(deleted.error).toBeNull()
+
+            const after = await admin.from('garmin_activity_laps').select('id').eq('id', lap.data!.id)
+            expect(after.data).toEqual([])
         })
     })
 
