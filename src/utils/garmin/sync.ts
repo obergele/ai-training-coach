@@ -2,14 +2,17 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { addDays, format, parseISO } from 'date-fns'
 import { GarminAuthenticationError, GarminClient } from 'garmin-auth/client'
 import { DAILY_ENDPOINTS } from 'garmin-auth/endpoints'
-import { activitiesRangePath, fetchDisplayName, garminGet } from './client'
+import { activitiesRangePath, errorStatus, fetchDisplayName, garminGet } from './client'
 import { mapActivities, mapDailyMetrics, withoutFailedEndpoints, type DailyPayloads } from './mapping'
 import { SupabaseTokenStore } from './token-store'
 
 /**
  * One Garmin sync for one user (spec §4.3): validate and refresh the tokens,
- * fetch yesterday's and today's daily metrics and 14 days of activities,
- * upsert them, persist the (possibly rotated) tokens, stamp the credential.
+ * fetch yesterday's and today's daily metrics (the race predictor for today
+ * only) and 14 days of activities, upsert them, persist the (possibly
+ * rotated) tokens, stamp the credential. On success it returns the client, so
+ * the Running Coach stage's lap sync reuses its refreshed tokens instead of
+ * loading a second copy.
  *
  * Runs under the user's own session; every write is RLS-scoped and every
  * upsert names its conflict target so a re-run is a no-op, not a duplicate.
@@ -19,27 +22,28 @@ import { SupabaseTokenStore } from './token-store'
  */
 
 export type SyncResult =
-    | { status: 'synced'; daysUpserted: number; activitiesUpserted: number; warnings: string[] }
+    | { status: 'synced'; daysUpserted: number; activitiesUpserted: number; warnings: string[]; client: GarminClient }
     | { status: 'disconnected'; reason: 'no_tokens' | 'rejected' }
     | { status: 'error'; message: string }
 
 const ACTIVITY_DAYS = 14
 
-type DailyEndpointName = 'sleep' | 'hrv' | 'readiness' | 'trainingStatus' | 'maxMetrics' | 'userSummary'
+type DailyEndpointName = 'sleep' | 'hrv' | 'readiness' | 'trainingStatus' | 'maxMetrics' | 'userSummary' | 'racePredictions'
 
-const DAILY: Record<DailyEndpointName, { spec: (typeof DAILY_ENDPOINTS)[string]; label: string }> = {
+/**
+ * `todayOnly` endpoints describe "now", not a date: the race predictor is
+ * Garmin's latest estimate. Fetching it for yesterday would stamp today's
+ * value onto yesterday's row, so it is fetched for today only and yesterday's
+ * columns are left alone (running plan spec §4.3).
+ */
+const DAILY: Record<DailyEndpointName, { spec: (typeof DAILY_ENDPOINTS)[string]; label: string; todayOnly?: boolean }> = {
     sleep: { spec: DAILY_ENDPOINTS.sleep_data, label: 'sleep' },
     hrv: { spec: DAILY_ENDPOINTS.hrv_data, label: 'hrv' },
     readiness: { spec: DAILY_ENDPOINTS.training_readiness, label: 'readiness' },
     trainingStatus: { spec: DAILY_ENDPOINTS.training_status, label: 'training_status' },
     maxMetrics: { spec: DAILY_ENDPOINTS.max_metrics, label: 'max_metrics' },
     userSummary: { spec: DAILY_ENDPOINTS.user_summary, label: 'user_summary' },
-}
-
-function statusOf(err: unknown): string {
-    // GarminClient throws GarminAuthenticationError("connectapi <path> → <status>") on any non-2xx.
-    const match = err instanceof Error ? /(\d{3})$/.exec(err.message.trim()) : null
-    return match ? match[1] : 'error'
+    racePredictions: { spec: DAILY_ENDPOINTS.race_predictions, label: 'race_predictions', todayOnly: true },
 }
 
 /**
@@ -62,30 +66,35 @@ function isRejection(err: unknown): boolean {
 }
 
 /**
- * The six daily endpoints for one date, one after another — deliberately not
+ * The daily endpoints for one date, one after another — deliberately not
  * in parallel. GarminClient refreshes the DI token inside each request on a
- * 401, with no lock, and the refresh token can rotate; six concurrent
- * requests meeting an expired token would race six refreshes on one stale
- * refresh token and most would lose. Sequential costs about two seconds a
- * day and cannot race.
+ * 401, with no lock, and the refresh token can rotate; concurrent requests
+ * meeting an expired token would race refreshes on one stale refresh token
+ * and most would lose. Sequential costs about two seconds a day and cannot race.
  */
 async function fetchDay(
     client: GarminClient,
     display: string,
     cdate: string,
-): Promise<{ payloads: DailyPayloads; warnings: string[]; failed: Set<DailyEndpointName> }> {
+    isToday: boolean,
+): Promise<{ payloads: DailyPayloads; warnings: string[]; failed: Set<DailyEndpointName>; notFetched: Set<DailyEndpointName> }> {
     const payloads: DailyPayloads = {}
     const warnings: string[] = []
     const failed = new Set<DailyEndpointName>()
+    const notFetched = new Set<DailyEndpointName>()
     for (const name of Object.keys(DAILY) as DailyEndpointName[]) {
+        if (DAILY[name].todayOnly && !isToday) {
+            notFetched.add(name)
+            continue
+        }
         try {
             payloads[name] = await garminGet<unknown>(client, DAILY[name].spec, { display, cdate })
         } catch (err) {
-            warnings.push(`${DAILY[name].label} ${cdate}: ${statusOf(err)}`)
+            warnings.push(`${DAILY[name].label} ${cdate}: ${errorStatus(err)}`)
             failed.add(name)
         }
     }
-    return { payloads, warnings, failed }
+    return { payloads, warnings, failed, notFetched }
 }
 
 export async function syncGarmin(
@@ -135,7 +144,7 @@ export async function syncGarmin(
         await persistTokens()
         const message = err instanceof Error ? err.message : ''
         const label = message.startsWith('DI refresh failed') ? 'refresh' : 'socialProfile'
-        return { status: 'error', message: `${label}: ${statusOf(err)}` }
+        return { status: 'error', message: `${label}: ${errorStatus(err)}` }
     }
 
     const today = parseISO(opts.today)
@@ -144,13 +153,13 @@ export async function syncGarmin(
     let daysUpserted = 0
 
     for (const cdate of dates) {
-        const day = await fetchDay(client, display, cdate)
+        const day = await fetchDay(client, display, cdate, cdate === opts.today)
         warnings.push(...day.warnings)
         const row = mapDailyMetrics(userId, cdate, day.payloads, fetchedAt)
         // Omit the failed endpoints' own columns so the merge-duplicates
         // upsert leaves whatever an earlier, successful slot stored for this
         // date alone, instead of nulling it out (mapping.ts).
-        const payload = withoutFailedEndpoints(row, day.failed)
+        const payload = withoutFailedEndpoints(row, day.failed, day.notFetched)
         const { error } = await supabase
             .from('garmin_daily_metrics')
             .upsert(payload, { onConflict: 'user_id,date' })
@@ -177,7 +186,7 @@ export async function syncGarmin(
         }
         activitiesUpserted = rows.length
     } catch (err) {
-        warnings.push(`activities: ${statusOf(err)}`)
+        warnings.push(`activities: ${errorStatus(err)}`)
     }
 
     // Tokens are persisted on every path out of the fetch phase, not only
@@ -193,5 +202,5 @@ export async function syncGarmin(
         return { status: 'error', message: err instanceof Error ? err.message : 'sync stamp failed' }
     }
 
-    return { status: 'synced', daysUpserted, activitiesUpserted, warnings }
+    return { status: 'synced', daysUpserted, activitiesUpserted, warnings, client }
 }

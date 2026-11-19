@@ -17,6 +17,16 @@ export async function garminGet<T>(client: GarminClient, spec: EndpointSpec, ctx
     return client.connectapi<T>(`${url}${query}`)
 }
 
+/**
+ * The HTTP status at the end of a GarminClient error message
+ * ("connectapi <path> → <status>"), or 'error' when there is none. Used for
+ * warnings, which name an endpoint and a status and never a payload.
+ */
+export function errorStatus(err: unknown): string {
+    const match = err instanceof Error ? /(\d{3})$/.exec(err.message.trim()) : null
+    return match ? match[1] : 'error'
+}
+
 /** The activity list over a date range; the endpoint table's spec is single-day and capped at 20. */
 export function activitiesRangePath(startDate: string, endDate: string): string {
     const query = new URLSearchParams({ startDate, endDate, start: '0', limit: '100' })

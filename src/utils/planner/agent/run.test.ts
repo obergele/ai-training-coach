@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { PASSWORD, addActivityType, checkStackIsUp, makeAdminClient, signIn } from '@/test/competition-fixtures'
+import { GarminClient } from 'garmin-auth/client'
 import { loadPlannerContext } from './inputs'
 import { runMorningPlanner, type PlannerDeps } from './run'
 import { CALENDAR_LINE, PUSH_COPY } from './copy'
@@ -34,7 +35,7 @@ describe.skipIf(!stackIsUp)('runMorningPlanner', () => {
     function deps(localTime: string, overrides: Partial<PlannerDeps> = {}) {
         const d = {
             now: () => at(localTime),
-            syncGarmin: vi.fn<PlannerDeps['syncGarmin']>().mockResolvedValue({ status: 'synced', daysUpserted: 2, activitiesUpserted: 0, warnings: [] }),
+            syncGarmin: vi.fn<PlannerDeps['syncGarmin']>().mockResolvedValue({ status: 'synced', daysUpserted: 2, activitiesUpserted: 0, warnings: [], client: new GarminClient() }),
             loadContext: vi.fn<PlannerDeps['loadContext']>((s, u, c) =>
                 loadPlannerContext(s, u, c, { getGoogleAccess: async () => ({ status: 'not_connected' }), fetchNaiveBusyIntervals: vi.fn() })),
             coach: vi.fn<PlannerDeps['coach']>().mockResolvedValue(okCoach()),
@@ -281,7 +282,7 @@ describe.skipIf(!stackIsUp)('runMorningPlanner', () => {
 
     it('records Garmin endpoint warnings as sync_error on a synced run', async () => {
         await makeFresh()
-        const d = deps('09:00', { syncGarmin: vi.fn<PlannerDeps['syncGarmin']>().mockResolvedValue({ status: 'synced', daysUpserted: 2, activitiesUpserted: 0, warnings: ['sleep 2026-10-06: 503'] }) })
+        const d = deps('09:00', { syncGarmin: vi.fn<PlannerDeps['syncGarmin']>().mockResolvedValue({ status: 'synced', daysUpserted: 2, activitiesUpserted: 0, warnings: ['sleep 2026-10-06: 503'], client: new GarminClient() }) })
         expect(await runMorningPlanner(user, userId, { trigger: 'schedule' }, d)).toMatchObject({ status: 'done' })
         expect((await runs())[0].sync_error).toBe('sleep 2026-10-06: 503')
     })
