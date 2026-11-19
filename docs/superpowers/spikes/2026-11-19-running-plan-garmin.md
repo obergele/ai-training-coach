@@ -17,38 +17,43 @@ stay local and uncommitted.
 | 4. Race predictor | Pass. Plain object with four times in seconds. |
 | 6. Workout writes | Pass. Create, schedule and delete all succeeded; the payload was accepted as written. |
 
-**Caveat that matters for Task 4.** All three activities the owner probed turned out to be
-plain outdoor runs with automatic 1 km laps. No treadmill, structured-workout, 4x4 or 3x10
-run was probed, so those cases are *not* yet verified against a real payload (see §1 and
-§8). The splits fixtures that Task 4 imports are described under "Fixtures".
+**Coverage.** A follow-up splits probe covered a real treadmill run and a real 3x10 and 4x4
+run, all started from structured Garmin workouts (see section 1 and section 8). The first
+probe's three activities were plain outdoor runs with automatic 1 km laps.
 
 ## 1. Laps from Vercel
 
-All four probes returned `ok: true`. The HTTP status itself is not in the probe wrapper;
-`ok: true` means `connectapi` did not throw, so the response was a 2xx with a JSON body.
+Both splits probes returned `ok: true` for every activity (as did the history, profile and
+workout probes). The HTTP status itself is not in the probe wrapper; `ok: true` means
+`connectapi` did not throw, so the response was a 2xx with a JSON body.
 
 Endpoint: `ACTIVITY_DETAIL_ENDPOINTS.splits` (the activity splits endpoint, one request per
 activity). The payload is an object `{ activityId, lapDTOs, eventDTOs }`.
 
-| Activity kind | Result | Laps | ms |
-|---|---|---|---|
-| Outdoor run, about 14 km, recent | ok | 15 | 80 |
-| Outdoor run, about 5 km, September | ok | 6 | 93 |
-| Outdoor run, about 5 km, July | ok | 6 | 178 |
+| Probe | Activity kind | Result | Laps | ms |
+|---|---|---|---|---|
+| splits | Outdoor run, about 14 km, auto 1 km laps | ok | 15 | 80 |
+| splits | Outdoor run, about 5 km, auto laps | ok | 6 | 93 |
+| splits | Outdoor run, about 5 km, auto laps | ok | 6 | 178 |
+| splits (follow-up) | Treadmill run, structured "Easy Run" | ok | 7 | 74 |
+| splits (follow-up) | Outdoor 3x10 Norwegian, structured | ok | 14 | 75 |
+| splits (follow-up) | Outdoor 4x4, structured | ok | 13 | 101 |
 
-The three activities were classified as outdoor runs, not as the kinds the brief hoped for:
-all have `activityType.typeKey` `running` (so not treadmill), carry a default
-"<place> Running" name (so not started from a named structured workout), and have a lap
-shape of exactly 1000 m laps followed by one partial lap (automatic 1 km laps, not manual
-laps). The two shorter runs have 5 full 1 km laps plus a short final lap.
+The first three have `activityType.typeKey` `running`, a default "<place> Running" name
+and exact 1000 m laps followed by short partial laps (automatic 1 km laps, no workout). The
+follow-up three were started from structured workouts: the treadmill run has typeKey
+`treadmill_running`, the other two `running`.
 
-`lapDTOs[i]` keys seen on every lap of all three payloads:
+
+`lapDTOs[i]` keys seen on the outdoor runs:
 `startTimeGMT, startLatitude, startLongitude, distance, duration, movingDuration,
 elapsedDuration, elevationGain, elevationLoss, maxElevation, minElevation, averageSpeed,
 averageMovingSpeed, maxSpeed, calories, bmrCalories, averageHR, maxHR, averageRunCadence,
 maxRunCadence, averageTemperature, maxTemperature, minTemperature, strideLength,
 endLatitude, endLongitude, maxVerticalSpeed, lapIndex, lengthDTOs, connectIQMeasurement,
-messageIndex`.
+messageIndex`. Structured runs add `wktStepIndex`, `wktIndex` and `intensityType`; the 4x4
+also has `maxRespirationRate` and `avgRespirationRate`.
+
 
 Field paths `mapLaps` reads (all relative to `lapDTOs[i]`):
 
@@ -65,25 +70,34 @@ Field paths `mapLaps` reads (all relative to `lapDTOs[i]`):
 | average cadence | `averageRunCadence` | float, steps per minute (values around 160-180, so total steps per minute, not per foot) | yes |
 | elevation gain | `elevationGain` | metres, float | yes |
 | elevation loss | `elevationLoss` | metres, float | yes |
-| average power | `averagePower` | no such key | **absent on every lap of all three activities** |
-| intensity type | `intensityType` | no such key | **absent on every lap of all three activities** |
-| workout step index | `wktStepIndex` | no such key | **absent on every lap of all three activities** |
+| average power | `averagePower` | no such key | **absent on every lap of all six activities** (no key containing "ower" anywhere in the payloads) |
+| intensity type | `intensityType` | string; seen values `WARMUP`, `ACTIVE`, `RECOVERY`, `COOLDOWN` | **structured runs only** (all three follow-up activities); absent on the three auto-lap runs |
+| workout step index | `wktStepIndex` | integer, 0-based index of the workout step the lap belongs to | **structured runs only**; absent on the three auto-lap runs |
 
-So `averagePower`, `intensityType` and `wktStepIndex` are not visible in these payloads.
-The brief expected them at lap level; the real paths could not be confirmed. The most
-likely reason is that these three runs were not driven by a structured workout and the
-watch recorded no running power, but that is unproven. `mapLaps` must treat all three as
-optional and map a missing one to `null`.
+`averagePower` appeared nowhere, so its real path is still unconfirmed (the
+`splits-outdoor.json` fixture keeps it on lap 1 because the plan pins it; see Fixtures).
+`intensityType` and `wktStepIndex` are now observed on structured runs. On each structured
+run the final lap is a tiny stop artefact (about 1-4 s, 0-4 m) with `intensityType`
+`ACTIVE` and **no** `wktStepIndex`. `wktStepIndex` values seen: 0 (warm-up), 1 (work),
+2 (recovery) and then 4 (cool-down) on the 3x10 and 4x4; 0, 1 and 2 (warm-up, run,
+cool-down) on the treadmill run. Repeats share one index: every work rep of a 3x10 or 4x4
+carries the same `wktStepIndex`, and so does every recovery. `mapLaps` must treat all
+three fields as optional and map a missing one to `null`.
 
-Treadmill: no treadmill run was probed, so there is no list of treadmill-absent fields from
-real data. Expect `startLatitude`, `startLongitude`, `endLatitude`, `endLongitude`, the
-elevation fields and the temperature fields to be missing or zero (unverified).
+Treadmill run (real, `treadmill_running`): absent on every lap are `startLatitude`,
+`startLongitude`, `endLatitude`, `endLongitude`, `elevationGain`, `elevationLoss`,
+`maxElevation`, `minElevation` and `maxVerticalSpeed`. Present: `duration`,
+`movingDuration`, `distance`, the speeds, `averageHR`, `maxHR`, cadences, temperatures,
+`strideLength`, `intensityType`, `wktStepIndex`. So elevation and power map to
+`null` for treadmill laps.
+
 
 Other payload facts:
 - `eventDTOs` is a sibling array of timer events (3 to 45 entries); `mapLaps` does not use it.
 - `lengthDTOs` and `connectIQMeasurement` are empty arrays on every lap.
-- Laps are not summed to the activity: the last lap is a partial lap and can be short
-  (tens of seconds) or, in one case, a longer stop-and-go lap.
+- Laps are not summed to the activity: structured runs have a short final stop lap (see
+  above), and the unstructured runs end with a partial lap.
+
 
 ## 2. Running sport keys
 
@@ -180,7 +194,7 @@ mismatches). Garmin adds `stepId`, `description`, `displayOrder`, `strokeType`,
 
 ## 7. Tokens
 
-`refreshTokenRotated` was `false` on all four probes (history, splits, profile, workout),
+`refreshTokenRotated` was `false` on all four probes (history, splits, profile, workout) and on the follow-up splits probe,
 so no refresh happened and the stored credential was written back unchanged.
 
 Next-morning sync: to be confirmed on 2026-11-20.
@@ -190,36 +204,74 @@ it again (Task 9).
 
 ## 8. Shapes (4x4 and 3x10)
 
-Not answerable from lap data: neither a 4x4 nor a 3x10 run was among the three probed
-activities, so there are no real lap durations for them.
+From the real follow-up payloads (lap duration in seconds, then `intensityType` and
+`wktStepIndex`). The structured steps get their own laps, and the 1 km auto-lap still cuts
+long steps into several laps.
 
-What the history probe does show: the history contains runs whose names match the
-Norwegian 3x10 pattern (3 runs) and the VO2 4x4 pattern (2 runs). Their `lapCount` values
-are 13-15 for each, against 6-9 for plain 5-8 km runs. That is consistent with manual laps
-(extra laps from work/recovery presses) but does not prove it, because a 9 km run with
-automatic 1 km laps has 9-10 laps and the probed 14 km run has 15. A follow-up `splits`
-probe on one 3x10 and one 4x4 run would settle it; their ids are in the local
-`probe-history.json`.
+**3x10 Norwegian (14 laps)**
 
-For `detectSessionShape` (Wave 3) the only lap durations observed are from automatic laps:
-full 1 km laps of roughly 350-420 s at easy pace, with a short final lap. Until a real
-4x4/3x10 payload is probed, shape detection should rely on the lap `distance` pattern
-(many exact 1000 m laps means automatic laps, so no shape can be read from them) and fall
-back to the activity name and the structured-workout fields.
+| Laps | Duration (s) | intensityType | wktStepIndex |
+|---|---|---|---|
+| 1-2 | 456, 444 | WARMUP | 0 |
+| 3-4 | 319, 281 | ACTIVE | 1 |
+| 5 | 120 | RECOVERY | 2 |
+| 6-7 | 347, 253 | ACTIVE | 1 |
+| 8 | 120 | RECOVERY | 2 |
+| 9-10 | 376, 224 | ACTIVE | 1 |
+| 11 | 120 | RECOVERY | 2 |
+| 12-13 | 559, 141 | COOLDOWN | 4 |
+| 14 | 1 | ACTIVE | none |
+
+**4x4 (13 laps)**
+
+| Laps | Duration (s) | intensityType | wktStepIndex |
+|---|---|---|---|
+| 1-2 | 452, 448 | WARMUP | 0 |
+| 3, 5, 7, 9 | 240 each | ACTIVE | 1 |
+| 4, 6, 8, 10 | 180 each | RECOVERY | 2 |
+| 11-12 | 583, 113 | COOLDOWN | 4 |
+| 13 | 4 | ACTIVE | none |
+
+Findings:
+- **A work rep is not always one lap.** In the 3x10, each 600 s work step is split by the
+  1 km auto-lap into two consecutive ACTIVE laps (319+281, 347+253, 376+224: each pair sums
+  to 600 s). A 4x4 work rep (240 s) is shorter than a km, so it is a single lap. Warm-up and
+  cool-down are split the same way when they pass 1 km.
+- **The step index does not separate reps.** All reps share `wktStepIndex` 1 and all
+  recoveries share 2. A rep boundary is a RECOVERY lap between ACTIVE laps, so a rep = a
+  maximal run of consecutive ACTIVE laps with `wktStepIndex` 1, delimited by RECOVERY laps.
+  (Index 3 is skipped on both runs; the cool-down is 4.)
+- **Recovery laps match the prescription:** 120 s each on the 3x10 and 180 s each on the 4x4.
+- **Treadmill structured run:** 7 laps: WARMUP (index 0), four ACTIVE laps (index 1, cut by
+  the 1 km auto-lap, the last one partial), COOLDOWN (index 2) and the 1 s stop lap.
+
+Implication for Wave 3's work-lap detection (spec section 7: structured step first, then
+shape, then HR fallback):
+1. **Structured step first** works when `intensityType` is present: keep ACTIVE laps that
+   have a `wktStepIndex`, drop the final lap with no `wktStepIndex`, and merge consecutive
+   ACTIVE laps (with no RECOVERY lap between them) into one rep. Sum their durations to
+   compare with the prescribed step (600 s or 240 s).
+2. **Shape** is the fallback for runs with no `intensityType`. The three auto-lap runs
+   have none, and their lap list is just 1 km auto-laps, so no rep structure can be read
+   from it.
+3. **HR fallback** remains the last resort.
+
 
 ## Fixtures written
 
-All in `src/utils/garmin/__fixtures__/`, scrubbed: activity ids are 1000000001 and
-1000000002, user ids are 1, GPS and polyline fields removed, names not present, other
+All in `src/utils/garmin/__fixtures__/`, scrubbed: activity ids are 1000000001 to
+1000000004, user ids are 1, GPS and polyline fields removed, names not present, other
 measurements rounded.
 
 | File | Source | Notes |
 |---|---|---|
-| `splits-outdoor.json` | probed outdoor run (15 laps) | Real field paths. Lap 1 is set to the brief's exact values, including `averagePower: 245` and `intensityType: "ACTIVE"`, which the real payload does **not** contain (see §1). No `wktStepIndex`. `eventDTOs` emptied. |
-| `splits-treadmill.json` | **derived** from a probed 6-lap outdoor payload | No treadmill run was probed. GPS, elevation and temperature fields removed from all laps, lap 1 set to the brief's values with no `elevationGain`, `elevationLoss` or `averagePower`. Treat as a synthetic treadmill shape, not an observation. |
+| `splits-outdoor.json` | probed outdoor run (15 laps) | Real field paths. Lap 1 is set to the brief's exact values, including `averagePower: 245` and `intensityType: "ACTIVE"`, which no real payload contains for this run kind (see section 1). No `wktStepIndex`. `eventDTOs` emptied. |
+| `splits-treadmill.json` | **real** structured treadmill run (7 laps) | Real field set: no GPS, elevation or power keys. Lap 1 is pinned to the brief's values (duration 360, distance 1000, speed 2.778, HR 138/145, cadence 164) and keeps its real `intensityType` (WARMUP) and `wktStepIndex` (0). Later laps are the real laps, rounded. |
+| `splits-3x10.json` | real 3x10 run (14 laps) | Every lap kept; durations to the nearest second, HR to the nearest 5, `intensityType` and `wktStepIndex` as observed. Start times re-based. |
+| `splits-4x4.json` | real 4x4 run (13 laps) | Same treatment as the 3x10. |
 | `race-predictions.json` | real shape | Times set to the brief's values. |
 | `hr-settings.json` | the three HR endpoints | Top-level keys `heartRateZones`, `latestLactateThreshold`, `user-settings` (each the last path segment). Max HR 190, resting 50, LTHR 172 wherever those fields exist; the user-settings entry is cut down to the three HR fields (no profile PII). |
 | `workout-accepted.json` | the `SPIKE_WORKOUT` payload | Contains no ids. |
 
-Skipped: `splits-4x4.json`, `splits-3x10.json` and `splits-structured.json`, because none
-of those kinds was among the three probed activities.
+There is no separate `splits-structured.json`: the 3x10, 4x4 and treadmill fixtures are
+all structured-workout runs and cover that case.
