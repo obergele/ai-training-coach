@@ -127,4 +127,13 @@ describe('limits', () => {
         expect(out.notes.endsWith('…')).toBe(true)
         expect(TITLE_MAX).toBe(60)
     })
+
+    it('clamps a title longer than 60 characters', () => {
+        // Distances no real plan has, chosen only so the long-finish title runs past 60 characters.
+        const huge: Structure = { segments: [{ label: 'Main', steps: [{ kind: 'steady', distance_m: 1234567890123456 }, { kind: 'steady', distance_m: 987654321098765 }] }] }
+        const out = renderWorkout({ kind: 'long_finish', environment: 'outdoor', structure: huge }, zones)
+        expect(out.title).toHaveLength(TITLE_MAX)
+        expect(out.title.startsWith('Long run ')).toBe(true)
+        expect(out.title.endsWith('…')).toBe(true)
+    })
 })

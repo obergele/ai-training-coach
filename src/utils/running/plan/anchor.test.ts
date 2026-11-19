@@ -24,6 +24,13 @@ describe('chooseAnchor', () => {
         expect(chooseAnchor({ today: '2026-11-19', distance: '10k', results: [treadmillTrial, sameDay], predictor: null })?.source).toBe('manual')
     })
 
+    it('still uses a result exactly 56 days old: the window is inclusive', () => {
+        const edge = { ...manual, date: '2026-09-24' }
+        expect(chooseAnchor({ today: '2026-11-19', distance: '10k', results: [edge], predictor: PREDICTOR })).toMatchObject({
+            source: 'manual', date: '2026-09-24',
+        })
+    })
+
     it('ignores results older than 56 days and falls back to the race predictor times 1.02', () => {
         const old = { ...manual, date: '2026-09-23' }
         expect(chooseAnchor({ today: '2026-11-19', distance: '10k', results: [old], predictor: PREDICTOR })).toEqual({
