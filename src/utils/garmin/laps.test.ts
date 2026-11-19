@@ -237,4 +237,23 @@ describe.skipIf(!stackIsUp)('syncLaps', () => {
         })
         expect(await stampOf(id)).toBeNull()
     })
+
+    it('joins a token-persist failure to an earlier write failure instead of dropping either', async () => {
+        const id = await seedActivity('running', '2026-11-14T06:00:00Z')
+        // 5000 m/s overflows avg_speed_mps NUMERIC(6, 3): the real upsert fails with 22003.
+        stubSplits({ [id]: () => json({ lapDTOs: [{ lapIndex: 1, averageSpeed: 5000 }] }) })
+        const save = vi.spyOn(SupabaseTokenStore.prototype, 'save')
+            .mockRejectedValueOnce(new Error('garmin_credentials upsert failed: XX000'))
+        try {
+            expect(await syncLaps(user, userId, newClient(), { deadline: later() })).toEqual({
+                synced: 0,
+                warnings: [],
+                error: 'garmin_activity_laps upsert: 22003; garmin_credentials upsert failed: XX000',
+            })
+            expect(save).toHaveBeenCalledTimes(1)
+            expect(await stampOf(id)).toBeNull()
+        } finally {
+            save.mockRestore()
+        }
+    })
 })
