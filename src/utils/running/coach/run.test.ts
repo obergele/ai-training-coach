@@ -1,107 +1,260 @@
-import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
+import { describe, it, expect, beforeAll, beforeEach, afterAll, afterEach, vi, type MockInstance } from 'vitest'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { GarminClient } from 'garmin-auth/client'
 import { PASSWORD, checkStackIsUp, makeAdminClient, signIn } from '@/test/competition-fixtures'
+import type { fetchHrInputs } from '@/utils/garmin/hr'
 import type { syncLaps } from '@/utils/garmin/laps'
-import { LAP_SYNC_SLICE_MS, runRunningCoach } from './run'
+import { SupabaseTokenStore } from '@/utils/garmin/token-store'
+import type { RunningPlanRow } from '@/utils/running/plan/types'
+import type { applyReconcile } from './apply-reconcile'
+import { HR_FETCH_SLICE_MS, LAP_SYNC_SLICE_MS, runRunningCoach, type RunningCoachDeps } from './run'
 
 const stackIsUp = await checkStackIsUp()
 
-describe.skipIf(!stackIsUp)('runRunningCoach (Wave 1)', () => {
+const FITNESS = {
+    vdot: 45, source: 'manual', distance_m: 5000, seconds: 1308, date: '2026-11-01', confidence: 'high',
+    last_raise_on: null, last_reanchor_on: null,
+}
+
+describe.skipIf(!stackIsUp)('runRunningCoach', () => {
     const admin = makeAdminClient()
     const stamp = Date.now()
-    const email = `running-coach-${stamp}@example.test`
-    let userId = ''
-    let user: SupabaseClient
-    let plannerRunId = ''
+    const users: string[] = []
     const start = new Date('2026-11-19T07:30:00.000Z')
     const now = () => start
+    let save: MockInstance<SupabaseTokenStore['save']>
 
-    const lapsReturning = (result: Awaited<ReturnType<typeof syncLaps>>) =>
-        vi.fn<typeof syncLaps>().mockResolvedValue(result)
+    /** Deps that do nothing: no laps, no HR, nothing to review. Override one at a time. */
+    function deps(over: Partial<RunningCoachDeps> = {}): RunningCoachDeps {
+        return {
+            syncLaps: vi.fn<typeof syncLaps>().mockResolvedValue({ synced: 0, warnings: [], error: null }),
+            fetchHrInputs: vi.fn<typeof fetchHrInputs>().mockResolvedValue({ values: { max: null, lthr: null }, warnings: [] }),
+            applyReconcile: vi.fn<typeof applyReconcile>().mockResolvedValue({ status: 'nothing_to_review', applied: [], activities: [] }),
+            ...over,
+        }
+    }
+
+    async function makeUser(withPlan: boolean): Promise<{ user: SupabaseClient; userId: string; plannerRunId: string }> {
+        const email = `running-coach-${stamp}-${users.length}@example.test`
+        const created = await admin.auth.admin.createUser({ email, password: PASSWORD, email_confirm: true })
+        expect(created.error).toBeNull()
+        const userId = created.data.user!.id
+        users.push(userId)
+        const run = await admin.from('planner_runs')
+            .insert({ user_id: userId, run_date: '2026-11-19', trigger: 'manual', status: 'running' })
+            .select('id').single()
+        expect(run.error).toBeNull()
+        if (withPlan) {
+            const plan = await admin.from('running_plans').insert({
+                user_id: userId, kind: 'maintenance', start_week: '2026-11-16', fitness: FITNESS,
+                hr: { max: { value: 186, source: 'manual' } },
+            })
+            expect(plan.error).toBeNull()
+        }
+        return { user: await signIn(email), userId, plannerRunId: run.data!.id as string }
+    }
 
     async function reviewRow(id: string) {
         const { data, error } = await admin.from('running_reviews')
-            .select('user_id, planner_run_id, run_date, status, warnings, error, started_at, finished_at')
+            .select('user_id, planner_run_id, run_date, status, activities, applied, warnings, error, started_at, finished_at')
             .eq('id', id).single()
         expect(error).toBeNull()
         return data!
     }
 
+    const args = (plannerRunId: string, client: GarminClient | null) =>
+        ({ client, plannerRunId, today: '2026-11-19', timezone: 'Europe/Helsinki', now })
+
+    let noPlan: Awaited<ReturnType<typeof makeUser>>
+    let withPlan: Awaited<ReturnType<typeof makeUser>>
+
     beforeAll(async () => {
-        const created = await admin.auth.admin.createUser({ email, password: PASSWORD, email_confirm: true })
-        expect(created.error).toBeNull()
-        userId = created.data.user!.id
-        user = await signIn(email)
-        const run = await admin.from('planner_runs')
-            .insert({ user_id: userId, run_date: '2026-11-19', trigger: 'manual', status: 'running' })
-            .select('id').single()
-        expect(run.error).toBeNull()
-        plannerRunId = run.data!.id as string
+        noPlan = await makeUser(false)
+        withPlan = await makeUser(true)
+    })
+
+    beforeEach(() => {
+        save = vi.spyOn(SupabaseTokenStore.prototype, 'save').mockResolvedValue()
+    })
+
+    afterEach(() => {
+        save.mockRestore()
     })
 
     afterAll(async () => {
-        if (userId) await admin.auth.admin.deleteUser(userId)
+        for (const id of users) await admin.auth.admin.deleteUser(id)
     })
 
-    it('syncs laps within a 20-second slice and records a no_plan row', async () => {
-        const client = new GarminClient()
-        const laps = lapsReturning({ synced: 2, warnings: ['laps 7: 500'], error: null })
+    describe('without a plan', () => {
+        it('syncs laps within a 20-second slice, leaving the token save to itself, and records no_plan', async () => {
+            const client = new GarminClient()
+            const d = deps({ syncLaps: vi.fn<typeof syncLaps>().mockResolvedValue({ synced: 2, warnings: ['laps 7: 500'], error: null }) })
 
-        const result = await runRunningCoach(user, userId, { client, plannerRunId, today: '2026-11-19', now }, { syncLaps: laps })
+            const result = await runRunningCoach(noPlan.user, noPlan.userId, args(noPlan.plannerRunId, client), d)
 
-        expect(laps).toHaveBeenCalledWith(user, userId, client, { deadline: start.getTime() + LAP_SYNC_SLICE_MS, now })
-        expect(result).toMatchObject({ status: 'no_plan', summary: null, warnings: ['laps 7: 500'] })
-        expect(result.reviewId).not.toBeNull()
-        expect(await reviewRow(result.reviewId!)).toEqual({
-            user_id: userId,
-            planner_run_id: plannerRunId,
-            run_date: '2026-11-19',
-            status: 'no_plan',
-            warnings: ['laps 7: 500'],
-            error: null,
-            started_at: '2026-11-19T07:30:00+00:00',
-            finished_at: '2026-11-19T07:30:00+00:00',
+            expect(d.syncLaps).toHaveBeenCalledWith(noPlan.user, noPlan.userId, client, {
+                deadline: start.getTime() + LAP_SYNC_SLICE_MS, now: expect.any(Function), persistTokens: false,
+            })
+            // No plan is today's production path: the stage's own save must still run.
+            expect(save).toHaveBeenCalledTimes(1)
+            expect(save).toHaveBeenCalledWith(client.dumps())
+            expect(d.fetchHrInputs).not.toHaveBeenCalled()
+            expect(d.applyReconcile).not.toHaveBeenCalled()
+            expect(result).toMatchObject({ status: 'no_plan', summary: null, warnings: ['laps 7: 500'] })
+            expect(await reviewRow(result.reviewId!)).toEqual({
+                user_id: noPlan.userId,
+                planner_run_id: noPlan.plannerRunId,
+                run_date: '2026-11-19',
+                status: 'no_plan',
+                activities: [],
+                applied: [],
+                warnings: ['laps 7: 500'],
+                error: null,
+                started_at: '2026-11-19T07:30:00+00:00',
+                finished_at: '2026-11-19T07:30:00+00:00',
+            })
+        })
+
+        it('skips the lap sync without a client, says why, and saves no tokens', async () => {
+            const d = deps()
+            const result = await runRunningCoach(noPlan.user, noPlan.userId, args(noPlan.plannerRunId, null), d)
+            expect(d.syncLaps).not.toHaveBeenCalled()
+            expect(save).not.toHaveBeenCalled()
+            expect(result).toMatchObject({ status: 'no_plan', warnings: ['laps: skipped, the Garmin sync did not complete'] })
+        })
+
+        it('turns a lap sync error into a warning, not a failure', async () => {
+            const d = deps({ syncLaps: vi.fn<typeof syncLaps>().mockResolvedValue({ synced: 1, warnings: [], error: 'garmin_activity_laps upsert: XX000' }) })
+            const result = await runRunningCoach(noPlan.user, noPlan.userId, args(noPlan.plannerRunId, new GarminClient()), d)
+            expect(result).toMatchObject({ status: 'no_plan', warnings: ['laps: garmin_activity_laps upsert: XX000'] })
+        })
+
+        it('still returns a result when its own row cannot be written', async () => {
+            // A planner run id that does not exist: the insert fails on the foreign key.
+            const result = await runRunningCoach(noPlan.user, noPlan.userId, args(crypto.randomUUID(), new GarminClient()), deps())
+            expect(result).toEqual({ status: 'no_plan', reviewId: null, summary: null, warnings: [] })
+        })
+
+        it('never throws when the clock itself throws', async () => {
+            const throwingNow = () => { throw new RangeError('clock') }
+            const result = await runRunningCoach(noPlan.user, noPlan.userId, { ...args(noPlan.plannerRunId, new GarminClient()), now: throwingNow }, deps())
+            expect(result.status).toBe('no_plan')
+            expect(result.reviewId).not.toBeNull()
         })
     })
 
-    it('skips the lap sync without a client and says why', async () => {
-        const laps = lapsReturning({ synced: 0, warnings: [], error: null })
-        const result = await runRunningCoach(user, userId, { client: null, plannerRunId, today: '2026-11-19', now }, { syncLaps: laps })
-        expect(laps).not.toHaveBeenCalled()
-        expect(result).toMatchObject({ status: 'no_plan', warnings: ['laps: skipped, the Garmin sync did not complete'] })
+    describe('tokens', () => {
+        it('saves the Garmin tokens once, after the lap sync and the HR fetch', async () => {
+            const client = new GarminClient()
+            const d = deps()
+            await runRunningCoach(withPlan.user, withPlan.userId, args(withPlan.plannerRunId, client), d)
+            expect(save).toHaveBeenCalledTimes(1)
+            expect(save).toHaveBeenCalledWith(client.dumps())
+            expect(save.mock.invocationCallOrder[0]).toBeGreaterThan(vi.mocked(d.fetchHrInputs).mock.invocationCallOrder[0])
+        })
+
+        it('saves them even when a Garmin step throws', async () => {
+            const d = deps({ syncLaps: vi.fn<typeof syncLaps>().mockRejectedValue(new TypeError('boom')) })
+            const result = await runRunningCoach(withPlan.user, withPlan.userId, args(withPlan.plannerRunId, new GarminClient()), d)
+            expect(save).toHaveBeenCalledTimes(1)
+            expect(result.status).toBe('failed_retryable')
+            expect(await reviewRow(result.reviewId!)).toMatchObject({ status: 'failed_retryable', error: 'unexpected: TypeError' })
+        })
+
+        it('turns a failed save into a warning', async () => {
+            save.mockRejectedValueOnce(new Error('garmin_credentials write failed: XX000'))
+            const result = await runRunningCoach(withPlan.user, withPlan.userId, args(withPlan.plannerRunId, new GarminClient()), deps())
+            expect(result).toMatchObject({ status: 'nothing_to_review', warnings: ['tokens: garmin_credentials write failed: XX000'] })
+        })
     })
 
-    it('turns a lap sync error into a warning, not a failure', async () => {
-        const laps = lapsReturning({ synced: 1, warnings: [], error: 'garmin_activity_laps upsert: XX000' })
-        const result = await runRunningCoach(user, userId, { client: new GarminClient(), plannerRunId, today: '2026-11-19', now }, { syncLaps: laps })
-        expect(result).toMatchObject({ status: 'no_plan', warnings: ['laps: garmin_activity_laps upsert: XX000'] })
-    })
+    describe('with a plan', () => {
+        it('fetches HR into the plan without touching a manual value, and hands the plan to the reconcile', async () => {
+            const d = deps({
+                fetchHrInputs: vi.fn<typeof fetchHrInputs>().mockResolvedValue({ values: { max: 190, lthr: 172 }, warnings: [] }),
+                applyReconcile: vi.fn<typeof applyReconcile>().mockResolvedValue({
+                    status: 'done', applied: [{ step: 'unplanned', garmin_activity_id: 7 }], activities: [7],
+                }),
+            })
+            const client = new GarminClient()
+            const result = await runRunningCoach(withPlan.user, withPlan.userId, args(withPlan.plannerRunId, client), d)
 
-    it('never throws: an exception is recorded as failed_retryable', async () => {
-        const laps = vi.fn<typeof syncLaps>().mockRejectedValue(new TypeError('boom'))
-        const result = await runRunningCoach(user, userId, { client: new GarminClient(), plannerRunId, today: '2026-11-19', now }, { syncLaps: laps })
-        expect(result.status).toBe('failed_retryable')
-        const row = await reviewRow(result.reviewId!)
-        expect(row).toMatchObject({ status: 'failed_retryable', error: 'unexpected: TypeError' })
-    })
+            expect(d.fetchHrInputs).toHaveBeenCalledWith(client, { deadline: start.getTime() + LAP_SYNC_SLICE_MS + HR_FETCH_SLICE_MS, now: expect.any(Function) })
+            const hr = { max: { value: 186, source: 'manual' }, lthr: { value: 172, source: 'garmin' } }
+            const stored = await admin.from('running_plans').select('hr').eq('user_id', withPlan.userId).single()
+            expect(stored.data!.hr).toEqual(hr)
+            const call = vi.mocked(d.applyReconcile).mock.calls[0]
+            expect(call[2]).toMatchObject({ today: '2026-11-19', timezone: 'Europe/Helsinki', hrChanged: true })
+            expect((call[2].plan as RunningPlanRow).hr).toEqual(hr)
 
-    it('still returns a result when its own row cannot be written', async () => {
-        const laps = lapsReturning({ synced: 0, warnings: [], error: null })
-        // A planner run id that does not exist: the insert fails on the foreign key.
-        const result = await runRunningCoach(user, userId, {
-            client: new GarminClient(), plannerRunId: crypto.randomUUID(), today: '2026-11-19', now,
-        }, { syncLaps: laps })
-        expect(result).toEqual({ status: 'no_plan', reviewId: null, summary: null, warnings: [] })
-    })
+            expect(result).toMatchObject({ status: 'done', summary: null, warnings: [] })
+            expect(await reviewRow(result.reviewId!)).toMatchObject({
+                status: 'done', activities: [7], applied: [{ step: 'unplanned', garmin_activity_id: 7 }],
+            })
+        })
 
-    it('never throws when the clock itself throws', async () => {
-        const laps = lapsReturning({ synced: 0, warnings: [], error: null })
-        const throwingNow = () => { throw new RangeError('clock') }
-        const result = await runRunningCoach(user, userId, {
-            client: new GarminClient(), plannerRunId, today: '2026-11-19', now: throwingNow,
-        }, { syncLaps: laps })
-        expect(result.status).toBe('no_plan')
-        expect(result.reviewId).not.toBeNull()
+        it('reports no HR change once Garmin agrees with what is stored', async () => {
+            const d = deps({ fetchHrInputs: vi.fn<typeof fetchHrInputs>().mockResolvedValue({ values: { max: 190, lthr: 172 }, warnings: [] }) })
+            await runRunningCoach(withPlan.user, withPlan.userId, args(withPlan.plannerRunId, new GarminClient()), d)
+            expect(vi.mocked(d.applyReconcile).mock.calls[0][2]).toMatchObject({ hrChanged: false })
+        })
+
+        it('records nothing_to_review, and keeps an HR warning a warning', async () => {
+            const d = deps({ fetchHrInputs: vi.fn<typeof fetchHrInputs>().mockResolvedValue({ values: { max: null, lthr: null }, warnings: ['hr zones: 503'] }) })
+            const result = await runRunningCoach(withPlan.user, withPlan.userId, args(withPlan.plannerRunId, new GarminClient()), d)
+            expect(result).toMatchObject({ status: 'nothing_to_review', warnings: ['hr zones: 503'] })
+        })
+
+        it('still reconciles without a Garmin client, with no HR fetch', async () => {
+            const d = deps()
+            const result = await runRunningCoach(withPlan.user, withPlan.userId, args(withPlan.plannerRunId, null), d)
+            expect(d.fetchHrInputs).not.toHaveBeenCalled()
+            expect(d.applyReconcile).toHaveBeenCalledTimes(1)
+            expect(result.status).toBe('nothing_to_review')
+        })
+
+        it('records a failed database step by its code', async () => {
+            const d = deps({ applyReconcile: vi.fn<typeof applyReconcile>().mockRejectedValue(new Error('running_workouts upsert: 23505')) })
+            const result = await runRunningCoach(withPlan.user, withPlan.userId, args(withPlan.plannerRunId, new GarminClient()), d)
+            expect(result.status).toBe('failed_retryable')
+            expect(await reviewRow(result.reviewId!)).toMatchObject({ status: 'failed_retryable', error: 'running_workouts upsert: 23505' })
+        })
+
+        it('records anything else by its name only', async () => {
+            const d = deps({ applyReconcile: vi.fn<typeof applyReconcile>().mockRejectedValue(new Error('generated plan breaks 1 invariant(s): 3: week 2026-11-30 totals 30 km')) })
+            const result = await runRunningCoach(withPlan.user, withPlan.userId, args(withPlan.plannerRunId, new GarminClient()), d)
+            expect(await reviewRow(result.reviewId!)).toMatchObject({ status: 'failed_retryable', error: 'unexpected: Error' })
+        })
+
+        it('stores no Garmin HR when the reconcile throws, so the next morning sees the change again', async () => {
+            // Its own user: the HR fetched here must be new against what that plan stores.
+            const fresh = await makeUser(true)
+            const manualOnly = { max: { value: 186, source: 'manual' } }
+            const garminHr = () => vi.fn<typeof fetchHrInputs>().mockResolvedValue({ values: { max: 190, lthr: 172 }, warnings: [] })
+            const hrOf = async () => {
+                const { data, error } = await admin.from('running_plans').select('hr').eq('user_id', fresh.userId).single()
+                expect(error).toBeNull()
+                return data!.hr
+            }
+
+            const d = deps({
+                fetchHrInputs: garminHr(),
+                applyReconcile: vi.fn<typeof applyReconcile>().mockRejectedValue(new Error('running_workouts upsert: 23505')),
+            })
+            const result = await runRunningCoach(fresh.user, fresh.userId, args(fresh.plannerRunId, new GarminClient()), d)
+
+            expect(vi.mocked(d.applyReconcile).mock.calls[0][2]).toMatchObject({ hrChanged: true })
+            expect(result.status).toBe('failed_retryable')
+            expect(await reviewRow(result.reviewId!)).toMatchObject({ status: 'failed_retryable', error: 'running_workouts upsert: 23505' })
+            expect(await hrOf()).toEqual(manualOnly)
+            expect(save).toHaveBeenCalledTimes(1)
+
+            // The next morning detects the same change and, once the reconcile succeeds, stores it.
+            const retry = deps({ fetchHrInputs: garminHr() })
+            const second = await runRunningCoach(fresh.user, fresh.userId, args(fresh.plannerRunId, new GarminClient()), retry)
+            expect(vi.mocked(retry.applyReconcile).mock.calls[0][2]).toMatchObject({ hrChanged: true })
+            expect(second.status).toBe('nothing_to_review')
+            expect(await hrOf()).toEqual({ ...manualOnly, lthr: { value: 172, source: 'garmin' } })
+        })
     })
 })

@@ -23,6 +23,9 @@ import { SupabaseTokenStore } from './token-store'
  * - Tokens are persisted on every path out after the queue read, a throw
  *   included, because a refresh during the fetches can rotate the refresh
  *   token. A throw is rethrown after the save attempt, unmasked.
+ * - `persistTokens: false` leaves that save to a caller that makes more
+ *   Garmin calls after this one: the Running Coach stage saves once, in a
+ *   `finally` that covers all of them.
  */
 
 export const LAP_SYNC_LIMIT = 10
@@ -33,7 +36,7 @@ export async function syncLaps(
     supabase: SupabaseClient,
     userId: string,
     client: GarminClient,
-    opts: { deadline: number; now?: () => Date; limit?: number },
+    opts: { deadline: number; now?: () => Date; limit?: number; persistTokens?: boolean },
 ): Promise<LapSyncResult> {
     const now = opts.now ?? (() => new Date())
     const warnings: string[] = []
@@ -96,10 +99,12 @@ export async function syncLaps(
     }
 
     let tokenError: string | null = null
-    try {
-        await new SupabaseTokenStore(supabase, userId).save(client.dumps())
-    } catch (err) {
-        tokenError = err instanceof Error ? err.message : 'token persist failed'
+    if (opts.persistTokens !== false) {
+        try {
+            await new SupabaseTokenStore(supabase, userId).save(client.dumps())
+        } catch (err) {
+            tokenError = err instanceof Error ? err.message : 'token persist failed'
+        }
     }
     // The original error wins over a save failure; it is the one the caller can act on.
     if (thrown) throw thrown.error

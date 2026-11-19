@@ -298,7 +298,7 @@ describe.skipIf(!stackIsUp)('runMorningPlanner', () => {
         const result = await runMorningPlanner(user, userId, { trigger: 'manual' }, d)
         expect(result.status).toBe('done')
         expect(d.runningCoach).toHaveBeenCalledTimes(1)
-        expect(d.runningCoach).toHaveBeenCalledWith(user, userId, expect.objectContaining({ client, plannerRunId: result.runId }))
+        expect(d.runningCoach).toHaveBeenCalledWith(user, userId, expect.objectContaining({ client, plannerRunId: result.runId, timezone: 'Europe/Helsinki' }))
         const stageOrder = vi.mocked(d.runningCoach).mock.invocationCallOrder[0]
         const coachOrder = vi.mocked(d.coach).mock.invocationCallOrder[0]
         expect(stageOrder).toBeLessThan(coachOrder)

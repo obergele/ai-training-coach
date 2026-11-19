@@ -264,6 +264,7 @@ export async function runMorningPlanner(
                 client: sync.status === 'synced' ? sync.client : null,
                 plannerRunId: runId,
                 today: clock.today,
+                timezone,
                 now: deps.now,
             })
             .catch((err: unknown) => {
