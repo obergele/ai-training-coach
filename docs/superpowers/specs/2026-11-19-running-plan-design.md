@@ -280,7 +280,7 @@ generator deletes that slot's row, and the `planned_sessions` FK falls to NULL.
 |---|---|---|
 | `id` | uuid pk | |
 | `user_id` | uuid not null, fk auth.users cascade | |
-| `planner_run_id` | uuid, fk planner_runs `ON DELETE SET NULL` | |
+| `planner_run_id` | uuid, fk planner_runs `ON DELETE SET NULL` | A plain FK, not a composite one: a user could insert a review that names another user's run id. Accepted on 2026-11-19, because RLS still hides the other run, run ids are unguessable UUIDs, and nothing is exposed. |
 | `run_date` | date | the local date |
 | `status` | text | §11 |
 | `activities` | jsonb | the Garmin ids reviewed |
@@ -448,7 +448,9 @@ Phases are counted back from race week, which is the last taper week.
 **Every quality run** has a 2 km easy warm-up and a 1.5 km easy cool-down.
 
 **The two Norwegian sessions are the plan's tempo and interval runs:**
-- **3×10** (`tempo`): 3 × 10 min in the sub-threshold band, with a 1 min jog between reps.
+- **3×10** (`tempo`): 3 × 10 min in the sub-threshold band, with a 2 min jog between reps.
+  That matches the owner's own structured 3×10 workout (decided 2026-11-19; the classic
+  Norwegian format's 1 min was considered and not chosen).
   The intensity stays under threshold, so the session is repeatable. Staying under the
   ceiling matters more than the pace.
 - **4×4** (`intervals`): 4 × 4 min in the 4×4 band, with 3 min of easy jogging between reps.

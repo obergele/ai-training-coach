@@ -243,9 +243,9 @@ Findings:
   (Index 3 is skipped on both runs; the cool-down is 4.)
 - **Recovery laps against the spec's prescription:** the 4x4's recoveries are 180 s each,
   matching the spec's "3 min of easy jogging between reps". The 3x10's are 120 s each, but the
-  spec prescribes "a 1 min jog between reps" for the 3x10: the owner's own structured workout
-  uses 2 min. Wave 3's detection must not assume the prescribed recovery length, and whether
-  the spec's 3x10 recovery becomes 2 min is the owner's decision before Wave 2.
+  spec prescribed "a 1 min jog between reps" for the 3x10: the owner's own structured workout
+  uses 2 min. The owner decided on 2026-11-19 to keep 2 min, and the spec now prescribes it.
+  Wave 3's detection must still not assume the prescribed recovery length.
 - **Treadmill structured run:** 7 laps: WARMUP (index 0), four ACTIVE laps (index 1, cut by
   the 1 km auto-lap, the last one partial), COOLDOWN (index 2) and the 1 s stop lap.
 
