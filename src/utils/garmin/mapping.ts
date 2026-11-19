@@ -46,6 +46,28 @@ function round(value: number | null, decimals: number): number | null {
     return Math.round(value * factor) / factor
 }
 
+/*
+ * Garmin occasionally reports an impossible measurement: a 2025 lap averaged
+ * 1009 m/s. One value its column cannot hold fails the whole upsert (22003).
+ * For laps that stopped the lap sync at that run every morning; for the daily
+ * row or the activity list it would fail the whole Garmin sync. Such a value is
+ * a glitch, not a measurement: it maps to null, the row is kept, and `raw`
+ * keeps exactly what Garmin sent.
+ */
+
+/** NUMERIC(precision, scale), once rounded to `scale` decimals, holds |v| < 10^(precision - scale). */
+function fitsNumeric(value: number | null, precision: number, scale: number): number | null {
+    return value !== null && Math.abs(value) < 10 ** (precision - scale) ? value : null
+}
+
+const INTEGER_MIN = -(2 ** 31)
+const INTEGER_MAX = 2 ** 31 - 1
+
+/** INTEGER is asymmetric: -2^31 ≤ v ≤ 2^31 - 1. */
+function fitsInteger(value: number | null): number | null {
+    return value !== null && value >= INTEGER_MIN && value <= INTEGER_MAX ? value : null
+}
+
 function msToIso(value: unknown): string | null {
     const ms = num(value)
     return ms === null ? null : new Date(ms).toISOString()
@@ -63,13 +85,13 @@ function readinessScore(readiness: unknown): number | null {
     if (!Array.isArray(readiness) || readiness.length === 0) return null
     const valid = readiness.filter(entry => get(entry, ['validSleep']) === true)
     const chosen = valid.length > 0 ? valid[valid.length - 1] : readiness[0]
-    return int(get(chosen, ['score']))
+    return fitsInteger(int(get(chosen, ['score'])))
 }
 
-/** acwrPercent arrives as a percentage (95); the column stores a ratio (0.95). */
+/** acwrPercent arrives as a percentage (95); the column stores a ratio (0.95), NUMERIC(4, 2). */
 function loadRatio(device: unknown): number | null {
     const percent = num(get(device, ['acuteTrainingLoadDTO', 'acwrPercent']))
-    return percent === null ? null : round(percent / 100, 2)
+    return percent === null ? null : fitsNumeric(round(percent / 100, 2), 4, 2)
 }
 
 export function mapDailyMetrics(
@@ -95,28 +117,28 @@ export function mapDailyMetrics(
     return {
         user_id: userId,
         date,
-        resting_hr: int(get(payloads.userSummary, ['restingHeartRate'])),
-        hrv_last_night: int(get(hrvSummary, ['lastNightAvg'])),
-        hrv_weekly_avg: int(get(hrvSummary, ['weeklyAvg'])),
+        resting_hr: fitsInteger(int(get(payloads.userSummary, ['restingHeartRate']))),
+        hrv_last_night: fitsInteger(int(get(hrvSummary, ['lastNightAvg']))),
+        hrv_weekly_avg: fitsInteger(int(get(hrvSummary, ['weeklyAvg']))),
         hrv_status: str(get(hrvSummary, ['status'])),
-        sleep_score: int(get(dto, ['sleepScores', 'overall', 'value'])),
-        sleep_minutes: sleepSeconds === null ? null : Math.round(sleepSeconds / 60),
+        sleep_score: fitsInteger(int(get(dto, ['sleepScores', 'overall', 'value']))),
+        sleep_minutes: fitsInteger(sleepSeconds === null ? null : Math.round(sleepSeconds / 60)),
         sleep_start: msToIso(get(dto, ['sleepStartTimestampGMT'])),
         sleep_end: msToIso(get(dto, ['sleepEndTimestampGMT'])),
-        body_battery_wake: int(get(payloads.userSummary, ['bodyBatteryAtWakeTime'])),
-        body_battery_low: int(get(payloads.userSummary, ['bodyBatteryLowestValue'])),
-        body_battery_high: int(get(payloads.userSummary, ['bodyBatteryHighestValue'])),
-        stress_avg: int(get(payloads.userSummary, ['averageStressLevel'])),
-        steps: int(get(payloads.userSummary, ['totalSteps'])),
+        body_battery_wake: fitsInteger(int(get(payloads.userSummary, ['bodyBatteryAtWakeTime']))),
+        body_battery_low: fitsInteger(int(get(payloads.userSummary, ['bodyBatteryLowestValue']))),
+        body_battery_high: fitsInteger(int(get(payloads.userSummary, ['bodyBatteryHighestValue']))),
+        stress_avg: fitsInteger(int(get(payloads.userSummary, ['averageStressLevel']))),
+        steps: fitsInteger(int(get(payloads.userSummary, ['totalSteps']))),
         // max-metrics when Garmin fills it; this watch never does (spike note §3),
         // so the aggregated training status carries the current VO2max instead.
-        vo2max: round(
+        vo2max: fitsNumeric(round(
             num(get(payloads.maxMetrics, [0, 'generic', 'vo2MaxPreciseValue']))
                 ?? num(get(payloads.trainingStatus, ['mostRecentVO2Max', 'generic', 'vo2MaxPreciseValue'])),
             1,
-        ),
+        ), 4, 1),
         training_status: str(get(device, ['trainingStatusFeedbackPhrase'])),
-        acute_load: int(get(device, ['acuteTrainingLoadDTO', 'dailyTrainingLoadAcute'])),
+        acute_load: fitsInteger(int(get(device, ['acuteTrainingLoadDTO', 'dailyTrainingLoadAcute']))),
         load_ratio: loadRatio(device),
         training_readiness: readinessScore(payloads.readiness),
         ...mapRacePredictions(payloads.racePredictions),
@@ -151,13 +173,13 @@ export function mapActivities(userId: string, list: unknown, fetchedAt: string):
             started_at: startedAt,
             sport: str(get(item, ['activityType', 'typeKey'])),
             name: str(get(item, ['activityName'])),
-            duration_minutes: seconds === null ? null : Math.round(seconds / 60),
-            distance_km: meters === null ? null : round(meters / 1000, 2),
-            avg_hr: int(get(item, ['averageHR'])),
-            max_hr: int(get(item, ['maxHR'])),
-            aerobic_te: round(num(get(item, ['aerobicTrainingEffect'])), 1),
-            anaerobic_te: round(num(get(item, ['anaerobicTrainingEffect'])), 1),
-            training_load: load === null ? null : Math.round(load),
+            duration_minutes: fitsInteger(seconds === null ? null : Math.round(seconds / 60)),
+            distance_km: fitsNumeric(meters === null ? null : round(meters / 1000, 2), 6, 2),
+            avg_hr: fitsInteger(int(get(item, ['averageHR']))),
+            max_hr: fitsInteger(int(get(item, ['maxHR']))),
+            aerobic_te: fitsNumeric(round(num(get(item, ['aerobicTrainingEffect'])), 1), 2, 1),
+            anaerobic_te: fitsNumeric(round(num(get(item, ['anaerobicTrainingEffect'])), 1), 2, 1),
+            training_load: fitsInteger(load === null ? null : Math.round(load)),
             raw: item as Record<string, unknown>,
             fetched_at: fetchedAt,
         })
@@ -174,9 +196,9 @@ export type RacePredictionColumns = Pick<
 export function mapRacePredictions(payload: unknown): RacePredictionColumns {
     const source = Array.isArray(payload) ? payload[0] : payload
     return {
-        race_pred_5k_seconds: int(get(source, ['time5K'])),
-        race_pred_10k_seconds: int(get(source, ['time10K'])),
-        race_pred_half_seconds: int(get(source, ['timeHalfMarathon'])),
+        race_pred_5k_seconds: fitsInteger(int(get(source, ['time5K']))),
+        race_pred_10k_seconds: fitsInteger(int(get(source, ['time10K']))),
+        race_pred_half_seconds: fitsInteger(int(get(source, ['timeHalfMarathon']))),
     }
 }
 
@@ -186,30 +208,30 @@ export function mapRacePredictions(payload: unknown): RacePredictionColumns {
  * §1). A lap without an index, or a payload whose indexes repeat, falls back
  * to 1-based positions for every lap: the upsert's unique key
  * (user_id, garmin_activity_id, lap_index) must never meet the same index twice
- * in one statement.
+ * in one statement. An index INTEGER cannot hold counts as missing.
  */
 export function mapLaps(userId: string, garminActivityId: number, payload: unknown, fetchedAt: string): LapRow[] {
     const laps = get(payload, ['lapDTOs'])
     if (!Array.isArray(laps)) return []
-    const indexes = laps.map(lap => int(get(lap, ['lapIndex'])))
+    const indexes = laps.map(lap => fitsInteger(int(get(lap, ['lapIndex']))))
     const usable = indexes.every(index => index !== null) && new Set(indexes).size === indexes.length
     return laps.map((lap, position) => ({
         user_id: userId,
         garmin_activity_id: garminActivityId,
         lap_index: usable ? (indexes[position] as number) : position + 1,
         started_at: gmtToIso(get(lap, ['startTimeGMT'])),
-        duration_seconds: round(num(get(lap, ['duration'])), 1),
-        moving_seconds: round(num(get(lap, ['movingDuration'])), 1),
-        distance_m: round(num(get(lap, ['distance'])), 1),
-        avg_speed_mps: round(num(get(lap, ['averageSpeed'])), 3),
-        avg_hr: int(get(lap, ['averageHR'])),
-        max_hr: int(get(lap, ['maxHR'])),
-        avg_cadence: int(get(lap, ['averageRunCadence'])),
-        elevation_gain_m: round(num(get(lap, ['elevationGain'])), 1),
-        elevation_loss_m: round(num(get(lap, ['elevationLoss'])), 1),
-        avg_power: int(get(lap, ['averagePower'])),
+        duration_seconds: fitsNumeric(round(num(get(lap, ['duration'])), 1), 8, 1),
+        moving_seconds: fitsNumeric(round(num(get(lap, ['movingDuration'])), 1), 8, 1),
+        distance_m: fitsNumeric(round(num(get(lap, ['distance'])), 1), 8, 1),
+        avg_speed_mps: fitsNumeric(round(num(get(lap, ['averageSpeed'])), 3), 6, 3),
+        avg_hr: fitsInteger(int(get(lap, ['averageHR']))),
+        max_hr: fitsInteger(int(get(lap, ['maxHR']))),
+        avg_cadence: fitsInteger(int(get(lap, ['averageRunCadence']))),
+        elevation_gain_m: fitsNumeric(round(num(get(lap, ['elevationGain'])), 1), 6, 1),
+        elevation_loss_m: fitsNumeric(round(num(get(lap, ['elevationLoss'])), 1), 6, 1),
+        avg_power: fitsInteger(int(get(lap, ['averagePower']))),
         intensity_type: str(get(lap, ['intensityType'])),
-        wkt_step_index: int(get(lap, ['wktStepIndex'])),
+        wkt_step_index: fitsInteger(int(get(lap, ['wktStepIndex']))),
         raw: (lap !== null && typeof lap === 'object' ? lap : {}) as Record<string, unknown>,
         fetched_at: fetchedAt,
     }))

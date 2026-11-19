@@ -238,17 +238,40 @@ describe.skipIf(!stackIsUp)('syncLaps', () => {
         expect(await stampOf(id)).toBeNull()
     })
 
+    it('syncs a run whose lap carries a value no column can hold, storing that value as null', async () => {
+        const id = await seedActivity('running', '2026-11-15T06:00:00Z')
+        stubSplits({
+            [id]: () => json({ lapDTOs: [
+                { lapIndex: 1, distance: 1000, averageSpeed: 3.03 },
+                { lapIndex: 2, distance: 1000, averageSpeed: 1009.082 },
+            ] }),
+        })
+        expect(await syncLaps(user, userId, newClient(), { deadline: later() })).toEqual({ synced: 1, warnings: [], error: null })
+        expect(await stampOf(id)).not.toBeNull()
+        const { data } = await admin.from('garmin_activity_laps').select('lap_index, avg_speed_mps')
+            .eq('user_id', userId).eq('garmin_activity_id', id).order('lap_index')
+        expect(data).toEqual([{ lap_index: 1, avg_speed_mps: 3.03 }, { lap_index: 2, avg_speed_mps: null }])
+    })
+
     it('joins a token-persist failure to an earlier write failure instead of dropping either', async () => {
         const id = await seedActivity('running', '2026-11-14T06:00:00Z')
-        // 5000 m/s overflows avg_speed_mps NUMERIC(6, 3): the real upsert fails with 22003.
-        stubSplits({ [id]: () => json({ lapDTOs: [{ lapIndex: 1, averageSpeed: 5000 }] }) })
+        // The activity disappears between the queue read and the upsert, so the lap
+        // upsert fails on the composite foreign key (23503).
+        vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+            const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url)
+            if (url.hostname.endsWith('garmin.com')) {
+                await admin.from('garmin_activities').delete().eq('user_id', userId).eq('garmin_activity_id', id)
+                return json(splitsOutdoor)
+            }
+            return realFetch(input, init)
+        })
         const save = vi.spyOn(SupabaseTokenStore.prototype, 'save')
             .mockRejectedValueOnce(new Error('garmin_credentials upsert failed: XX000'))
         try {
             expect(await syncLaps(user, userId, newClient(), { deadline: later() })).toEqual({
                 synced: 0,
                 warnings: [],
-                error: 'garmin_activity_laps upsert: 22003; garmin_credentials upsert failed: XX000',
+                error: 'garmin_activity_laps upsert: 23503; garmin_credentials upsert failed: XX000',
             })
             expect(save).toHaveBeenCalledTimes(1)
             expect(await stampOf(id)).toBeNull()
