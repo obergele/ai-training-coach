@@ -155,6 +155,17 @@ describe('reconcile', () => {
         expect(out.fitnessChanged).toBe(false)
     })
 
+    it('never detrains a run that re-anchors, even after a gap of 10 days or more (D6)', () => {
+        const trial = workout('tt', '2026-11-23', 1, 'time_trial', 8.5)
+        const laps = [lap(1, 2000, 700, 'WARMUP', 0), ...[2, 3, 4, 5, 6].map(i => lap(i, 1000, 270, 'ACTIVE', 1)), lap(7, 1500, 540, 'COOLDOWN', 2), lap(8, 3, 2, 'ACTIVE', null)]
+        // 13 days since the previous run, and the anchor is older still: a detraining gap.
+        const out = reconcile(input({ workouts: [trial], activities: [run(8, '2026-11-25', 8.5, { laps })], runDates: ['2026-11-12', '2026-11-25'] }))
+        expect(out.applied.filter(s => s.step === 'reanchor' || s.step === 'detraining')).toEqual([
+            { step: 'reanchor', garmin_activity_id: 8, source: 'time_trial', vdot_from: 45, vdot_to: 43.4 },
+        ])
+        expect(out.fitness).toMatchObject({ vdot: 43.4, date: '2026-11-25', last_detrain_on: null })
+    })
+
     it('lowers VDOT once for a gap of 10 days or more, on the first run after it', () => {
         const out = reconcile(input({
             activities: [run(3, '2026-11-24', 6.4), run(4, '2026-11-25', 6.5)],
