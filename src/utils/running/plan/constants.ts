@@ -80,15 +80,15 @@ export const WARMUP_M = 2000
 export const COOLDOWN_M = 1500
 export const TEMPO_RECOVER_S = 120
 export const INTERVALS_RECOVER_S = 180
-/** ง6.6: an interval rep is 4 minutes. */
+/** ยง6.6: an interval rep is 4 minutes. */
 export const INTERVAL_REP_S = 240
-/** ง6.6: jog between half-marathon race-pace reps, 3 minutes. */
+/** ยง6.6: jog between half-marathon race-pace reps, 3 minutes. */
 export const HALF_RACE_PACE_RECOVER_S = 180
-/** ง6.6: jog between 10K, 5K and taper race-pace reps, 2 minutes. */
+/** ยง6.6: jog between 10K, 5K and taper race-pace reps, 2 minutes. */
 export const SHORT_RACE_PACE_RECOVER_S = 120
-/** ง6.6: race-pace rep lengths in metres. */
+/** ยง6.6: race-pace rep lengths in metres. */
 export const RACE_PACE_REP_M = { half3k: 3000, half5k: 5000, tenK1500: 1500, tenK2k: 2000, fiveK800: 800, fiveK1k: 1000, taper1k: 1000 } as const
-/** ง6.6: long-finish goal-pace kilometres in peak (half only): 3, then 5. */
+/** ยง6.6: long-finish goal-pace kilometres in peak (half only): 3, then 5. */
 export const LONG_FINISH_STEPS_KM: readonly number[] = [3, 5]
 export const STRIDE_S = 20
 /** Plan decision D7: 6 strides (the top of 4โ€“6), 4 in race week; 40 s easy between. */
