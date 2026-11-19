@@ -24,7 +24,7 @@ export type ApplyReconcileOptions = {
     plan: RunningPlanRow
     today: string
     timezone: string
-    /** The stage stored new Garmin HR values: regenerate from next Monday even with nothing else new. */
+    /** The stage fetched changed Garmin HR values; it stores them after this returns. Regenerate from next Monday even with nothing else new. */
     hrChanged: boolean
     now: () => Date
 }

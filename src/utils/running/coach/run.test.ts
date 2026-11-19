@@ -140,6 +140,7 @@ describe.skipIf(!stackIsUp)('runRunningCoach', () => {
             const result = await runRunningCoach(noPlan.user, noPlan.userId, { ...args(noPlan.plannerRunId, new GarminClient()), now: throwingNow }, deps())
             expect(result.status).toBe('no_plan')
             expect(result.reviewId).not.toBeNull()
+            expect(save).toHaveBeenCalledTimes(1)
         })
     })
 
@@ -194,6 +195,11 @@ describe.skipIf(!stackIsUp)('runRunningCoach', () => {
         })
 
         it('reports no HR change once Garmin agrees with what is stored', async () => {
+            // Stored exactly as Garmin will return it, so this test does not lean on the one before.
+            const seeded = await admin.from('running_plans')
+                .update({ hr: { max: { value: 190, source: 'garmin' }, lthr: { value: 172, source: 'garmin' } } })
+                .eq('user_id', withPlan.userId)
+            expect(seeded.error).toBeNull()
             const d = deps({ fetchHrInputs: vi.fn<typeof fetchHrInputs>().mockResolvedValue({ values: { max: 190, lthr: 172 }, warnings: [] }) })
             await runRunningCoach(withPlan.user, withPlan.userId, args(withPlan.plannerRunId, new GarminClient()), d)
             expect(vi.mocked(d.applyReconcile).mock.calls[0][2]).toMatchObject({ hrChanged: false })
@@ -255,6 +261,41 @@ describe.skipIf(!stackIsUp)('runRunningCoach', () => {
             expect(vi.mocked(retry.applyReconcile).mock.calls[0][2]).toMatchObject({ hrChanged: true })
             expect(second.status).toBe('nothing_to_review')
             expect(await hrOf()).toEqual({ ...manualOnly, lthr: { value: 172, source: 'garmin' } })
+        })
+
+        it("keeps the reconcile's status when the HR write then fails, and says so in a warning", async () => {
+            // Its own user, so the fetched HR is a change and the stage attempts the write.
+            const fresh = await makeUser(true)
+            // The stage's running_plans update is turned into a real CHECK violation (23514); every other query passes through.
+            const realFrom = fresh.user.from.bind(fresh.user)
+            let hrWrites = 0
+            const from = vi.spyOn(fresh.user, 'from').mockImplementation((table: string) => {
+                const builder = realFrom(table)
+                if (table === 'running_plans') {
+                    const realUpdate = builder.update.bind(builder)
+                    vi.spyOn(builder, 'update').mockImplementation(() => {
+                        hrWrites += 1
+                        return realUpdate({ kind: 'not_a_kind' })
+                    })
+                }
+                return builder
+            })
+            try {
+                const d = deps({
+                    fetchHrInputs: vi.fn<typeof fetchHrInputs>().mockResolvedValue({ values: { max: 190, lthr: 172 }, warnings: [] }),
+                    applyReconcile: vi.fn<typeof applyReconcile>().mockResolvedValue({ status: 'done', applied: [], activities: [] }),
+                })
+                const result = await runRunningCoach(fresh.user, fresh.userId, args(fresh.plannerRunId, new GarminClient()), d)
+
+                expect(hrWrites).toBe(1)
+                expect(result.status).toBe('done')
+                expect(result.warnings).toContain('hr: running_plans update: 23514')
+                expect(await reviewRow(result.reviewId!)).toMatchObject({
+                    status: 'done', error: null, warnings: ['hr: running_plans update: 23514'],
+                })
+            } finally {
+                from.mockRestore()
+            }
         })
     })
 })
