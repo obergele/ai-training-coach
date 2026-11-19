@@ -48,7 +48,7 @@ export type AppliedStep =
     | { step: 'unplanned'; garmin_activity_id: number }
     | { step: 'missed'; workout_id: string }
     | { step: 'reanchor'; garmin_activity_id: number; source: 'time_trial' | 'race'; vdot_from: number; vdot_to: number }
-    | { step: 'reanchor_skipped'; garmin_activity_id: number; reason: 'no 5 km of laps' | 'no result' | 'newer anchor' | 'implausibly slow' }
+    | { step: 'reanchor_skipped'; garmin_activity_id: number; reason: 'no 5 km of laps' | 'no result' | 'newer anchor' | 'implausibly slow' | 'already anchored' }
     | { step: 'detraining'; garmin_activity_id: number; gap_days: number; factor: number; vdot_from: number; vdot_to: number }
     | { step: 'maintenance'; reason: 'race_completed' | 'race_missed'; start_week: string }
     | { step: 'regenerate'; from_week: string }
@@ -224,7 +224,8 @@ function trialVdot(activity: ReconcileActivity): number | null {
 }
 
 function peakLongKm(workouts: readonly RunningWorkoutRow[], plan: ReconcileInput['plan']): number {
-    const longs = workouts.filter(w => w.slot === 2 && (w.kind === 'long' || w.kind === 'long_finish'))
+    // A retry sees the maintenance rows a crashed attempt wrote; they are not the race plan's peak.
+    const longs = workouts.filter(w => w.slot === 2 && (w.kind === 'long' || w.kind === 'long_finish') && !w.phase.startsWith('maintenance'))
     const peak = longs.filter(w => w.phase === 'peak')
     const pool = peak.length > 0 ? peak : longs
     if (pool.length > 0) return Math.max(...pool.map(w => w.distance_km))
@@ -273,12 +274,19 @@ export function reconcile(input: ReconcileInput): ReconcileOutcome {
             applied.push({ step: 'reanchor_skipped', garmin_activity_id: activity.garmin_activity_id, reason: workout.kind === 'race' ? 'no result' : 'no 5 km of laps' })
             continue
         }
+        const anchor = anchorFromResult({ source: workout.kind, ...result, date: activity.date, environment: treadmill ? 'treadmill' : 'outdoor' })
+        // A retry replays a result a crashed attempt already stored: it is the anchor, so leave the fitness
+        // alone (re-anchoring would undo a detraining written after it and regenerate over the after-race block).
+        if (fitness.source === anchor.source && fitness.date === anchor.date && fitness.distance_m === anchor.distance_m && fitness.seconds === anchor.seconds) {
+            applied.push({ step: 'reanchor_skipped', garmin_activity_id: activity.garmin_activity_id, reason: 'already anchored' })
+            reanchored.add(activity.garmin_activity_id)
+            continue
+        }
         // §6.2: the most recent result wins, and a manual one wins a same-date tie (D6).
         if (activity.date < fitness.date || (activity.date === fitness.date && fitness.source === 'manual')) {
             applied.push({ step: 'reanchor_skipped', garmin_activity_id: activity.garmin_activity_id, reason: 'newer anchor' })
             continue
         }
-        const anchor = anchorFromResult({ source: workout.kind, ...result, date: activity.date, environment: treadmill ? 'treadmill' : 'outdoor' })
         if (workout.kind === 'time_trial' && anchor.vdot < TIME_TRIAL_MIN_VDOT_FRACTION * fitness.vdot) {
             applied.push({ step: 'reanchor_skipped', garmin_activity_id: activity.garmin_activity_id, reason: 'implausibly slow' })
             continue

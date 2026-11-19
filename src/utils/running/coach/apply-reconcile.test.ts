@@ -144,6 +144,30 @@ describe.skipIf(!stackIsUp)('applyReconcile', () => {
         expect(rows.filter(w => w.week_start === '2026-11-30').map(w => w.kind)).toEqual(['recovery', 'recovery'])
     })
 
+    it('a retry after a crash before the stamp replays nothing: the after-race block and the anchor survive', async () => {
+        const { user, userId, plan } = await withPlan({ kind: 'race', distance: '5k', goal_seconds: 1400, race_date: '2026-11-29', start_week: '2026-11-23' })
+        await regeneratePlan(user, userId, plan, { fromWeek: '2026-11-23', today: '2026-11-23', timezone: TZ, now: at('2026-11-23T06:00:00Z') })
+        const run = await seedRun(userId, '2026-11-29T08:00:00Z', 5, [{ distance_m: 5000, duration_seconds: 1350 }])
+        const first = await applyReconcile(user, userId, { plan, today: '2026-11-29', timezone: TZ, hrChanged: false, now: at('2026-11-29T12:00:00Z') })
+        expect(first.applied).toContainEqual({ step: 'maintenance', reason: 'race_completed', start_week: '2026-12-07' })
+
+        const snapshot = async () => (await loadWorkouts(user, userId, plan.id))
+            .map(w => ({ id: w.id, week_start: w.week_start, slot: w.slot, kind: w.kind, distance_km: w.distance_km, status: w.status }))
+        const rowsBefore = await snapshot()
+        const stored = await planRow(userId)
+        // The crash: everything was written, the stamp was not.
+        const unstamp = await admin.from('garmin_activities').update({ reviewed_at: null }).eq('user_id', userId).eq('garmin_activity_id', run)
+        expect(unstamp.error).toBeNull()
+        expect(await reviewedAt(userId, run)).toBeNull()
+
+        const retry = await applyReconcile(user, userId, { plan: stored, today: '2026-11-29', timezone: TZ, hrChanged: false, now: at('2026-11-29T13:00:00Z') })
+        expect(await snapshot()).toEqual(rowsBefore)
+        expect(retry.applied).toContainEqual({ step: 'reanchor_skipped', garmin_activity_id: run, reason: 'already anchored' })
+        expect(retry.applied.some(s => s.step === 'maintenance')).toBe(false)
+        expect((await planRow(userId)).fitness).toEqual(stored.fitness)
+        expect(await reviewedAt(userId, run)).toBe('2026-11-29T13:00:00+00:00')
+    })
+
     it('adds a maintenance block when fewer than two weeks of planned workouts remain', async () => {
         const { user, userId, plan } = await withPlan({ kind: 'maintenance', start_week: '2026-11-02' })
         await regeneratePlan(user, userId, plan, { fromWeek: '2026-11-02', today: '2026-11-02', timezone: TZ, now: at('2026-11-02T06:00:00Z') })

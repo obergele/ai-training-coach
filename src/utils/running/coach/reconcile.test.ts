@@ -299,6 +299,53 @@ describe('reconcile', () => {
         })
     })
 
+    describe('fix round 1 of task 15: a retry replays what a crashed attempt stored', () => {
+        const trial = workout('tt', '2026-11-23', 1, 'time_trial', 8.5)
+        const trialLaps = [lap(1, 2000, 700, 'WARMUP', 0), ...[2, 3, 4, 5, 6].map(i => lap(i, 1000, 270, 'ACTIVE', 1)), lap(7, 1500, 540, 'COOLDOWN', 2)]
+        const stored: Fitness = {
+            vdot: 43.4, source: 'time_trial', distance_m: 5000, seconds: 1350, date: '2026-11-25', confidence: 'high',
+            last_raise_on: null, last_reanchor_on: '2026-11-26', last_detrain_on: null,
+        }
+        const done: RunningWorkoutRow = { ...trial, status: 'completed', garmin_activity_id: 8 }
+
+        it('treats a result equal to the stored anchor as already anchored: no fitness change, no regeneration, no detraining', () => {
+            const plan = { kind: 'race' as const, distance: 'half' as const, race_date: '2027-04-11', fitness: stored }
+            const out = reconcile(input({ plan, workouts: [done], activities: [run(8, '2026-11-25', 8.5, { laps: trialLaps })], runDates: ['2026-11-22', '2026-11-25'] }))
+            expect(out.applied).toContainEqual({ step: 'reanchor_skipped', garmin_activity_id: 8, reason: 'already anchored' })
+            expect(out.applied.filter(s => s.step === 'reanchor' || s.step === 'detraining')).toEqual([])
+            expect(out).toMatchObject({ fitness: stored, fitnessChanged: false, regenerateFrom: null, reviewed: [8] })
+        })
+
+        it('keeps the detrained VDOT when a trial and a later detrained run are retried after the fitness was written', () => {
+            // First attempt: trial on 25 Nov re-anchored to 43.4; the run on 10 Dec, 15 days later, detrained it to 42.5.
+            const detrained: Fitness = { ...stored, vdot: 42.5, last_detrain_on: '2026-12-10', last_reanchor_on: '2026-12-11' }
+            const plan = { kind: 'race' as const, distance: 'half' as const, race_date: '2027-04-11', fitness: detrained }
+            const out = reconcile(input({
+                today: '2026-12-11', plan, workouts: [done],
+                activities: [run(8, '2026-11-25', 8.5, { laps: trialLaps }), run(9, '2026-12-10', 6)],
+                runDates: ['2026-11-22', '2026-11-25', '2026-12-10'],
+            }))
+            expect(out.fitness).toEqual(detrained)
+            expect(out.fitnessChanged).toBe(false)
+            expect(out.regenerateFrom).toBeNull()
+            expect(out.applied.filter(s => s.step === 'reanchor' || s.step === 'detraining')).toEqual([])
+        })
+
+        it('ignores maintenance rows when it finds the peak long run', () => {
+            const plan = { kind: 'race' as const, distance: '10k' as const, race_date: '2026-11-29', fitness: FITNESS }
+            const rows: RunningWorkoutRow[] = [
+                { ...workout('race', '2026-11-23', 1, 'race', 10, 'taper'), status: 'completed', garmin_activity_id: 10 },
+                workout('l1', '2026-11-09', 2, 'long', 11, 'build'),
+                workout('m1', '2026-12-07', 2, 'long', 6.5, 'maintenance_distance'),
+                workout('m2', '2026-12-14', 2, 'long', 20, 'maintenance_pace'),
+            ]
+            const out = reconcile(input({ today: '2026-12-02', plan, workouts: rows, activities: [run(10, '2026-11-29', 10, { laps: [lap(1, 10000, 2700)] })], runDates: ['2026-11-29'] }))
+            expect(out.transition?.peak_long_km).toBe(11)
+            const none = reconcile(input({ today: '2026-12-02', plan, workouts: [rows[0], rows[2], rows[3]] }))
+            expect(none.transition?.peak_long_km).toBe(14)
+        })
+    })
+
     it('has nothing to do without new runs or ended weeks', () => {
         const out = reconcile(input({ today: '2026-11-18', workouts: WORKOUTS.slice(0, 3) }))
         expect(out).toMatchObject({ applied: [], reviewed: [], missed: [], regenerateFrom: null })
