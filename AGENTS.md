@@ -57,8 +57,9 @@ src/
 │   └── utils.ts               # cn() helper via tailwind-merge/clsx
 ├── middleware.ts               # Supabase session refresh middleware
 └── utils/
-    ├── garmin/                # Garmin Connect sync: token store, client helpers, mappers
+    ├── garmin/                # Garmin Connect sync: token store, client helpers, mappers, lap sync
     ├── planner/agent/          # Morning Coach: brief, prompt, Claude call, validator, diff, run
+    ├── running/coach/          # Running Coach stage of the morning job (running plan spec)
     └── supabase/
         ├── client.ts           # Browser Supabase client (createBrowserClient)
         ├── middleware.ts       # Session update helper for Next.js middleware
