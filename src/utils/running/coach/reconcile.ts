@@ -1,9 +1,12 @@
 import { isTreadmillSport } from '@/utils/garmin/sports'
 import type { LapRow } from '@/utils/garmin/types'
 import { anchorFromResult } from '@/utils/running/plan/anchor'
-import { PEAK_LONG_KM, TIME_TRIAL_DISTANCE_TOLERANCE, TIME_TRIAL_M, TIME_TRIAL_MIN_VDOT_FRACTION } from '@/utils/running/plan/constants'
+import {
+    MISSED_GRACE_DAYS, PEAK_LONG_KM, RACE_DISTANCE_M, RACE_DISTANCE_TOLERANCE, TIME_TRIAL_DISTANCE_TOLERANCE, TIME_TRIAL_M,
+    TIME_TRIAL_MIN_VDOT_FRACTION,
+} from '@/utils/running/plan/constants'
 import { addDays, addWeeks, daysBetween, nextMonday, weekStartOf } from '@/utils/running/plan/season'
-import type { Fitness, RunningPlanRow, RunningWorkoutRow, WorkoutActual } from '@/utils/running/plan/types'
+import type { Fitness, RaceDistance, RunningPlanRow, RunningWorkoutRow, WorkoutActual } from '@/utils/running/plan/types'
 import { detrainingFactor, isDetrainingGap, roundVdot } from '@/utils/running/plan/vdot'
 
 /**
@@ -38,6 +41,8 @@ export type ReconcileInput = {
     activities: readonly ReconcileActivity[]
     /** The local date of every running activity on record, for detraining gaps. */
     runDates: readonly string[]
+    /** The local date of every running activity whose laps have not synced yet: its week is never marked missed (final review F2). */
+    pendingDates: readonly string[]
 }
 
 /** How a run found its workout: a planned session's link, the week fallback, or a row that already carried the run (a retry). */
@@ -96,7 +101,9 @@ function closest(candidates: readonly RunningWorkoutRow[], km: number): RunningW
 /**
  * 1. Match: the session-linked workout on the run's date, else the unmatched
  * planned workout of the same week with the closest distance, else unplanned.
- * Runs are taken oldest first, so an earlier run claims its workout first.
+ * In the week fallback an eligible race or time trial comes before a closer
+ * distance: `eligible` has already proven the run reads as one (final review
+ * F1). Runs are taken oldest first, so an earlier run claims its workout first.
  */
 export function matchActivities(
     activities: readonly ReconcileActivity[],
@@ -128,7 +135,8 @@ export function matchActivities(
         let pick = closest(linked, km)
         let via: 'session' | 'week' = 'session'
         if (!pick) {
-            pick = closest([...open.values()].filter(w => w.week_start === weekStartOf(activity.date) && eligible(activity, w, 'week')), km)
+            const week = [...open.values()].filter(w => w.week_start === weekStartOf(activity.date) && eligible(activity, w, 'week'))
+            pick = closest(week.filter(w => w.kind === 'race' || w.kind === 'time_trial'), km) ?? closest(week, km)
             via = 'week'
         }
         if (!pick) {
@@ -141,10 +149,16 @@ export function matchActivities(
     return { matches, unplanned }
 }
 
-/** 2. Missed: a planned workout whose week ended before today and that nothing matched. Never moved. */
-export function missedWorkouts(workouts: readonly RunningWorkoutRow[], matched: ReadonlySet<string>, today: string): string[] {
+/**
+ * 2. Missed: a planned workout that nothing matched, once its week ended
+ * MISSED_GRACE_DAYS ago, and never while a run of its week is still waiting
+ * for its laps (`pendingDates`). Missed is irreversible for a race, so a
+ * failed activities or lap fetch must not decide it (final review F2). Never moved.
+ */
+export function missedWorkouts(workouts: readonly RunningWorkoutRow[], matched: ReadonlySet<string>, today: string, pendingDates: readonly string[]): string[] {
+    const pendingWeeks = new Set(pendingDates.map(weekStartOf))
     return workouts
-        .filter(w => w.status === 'planned' && !matched.has(w.id) && addDays(w.week_start, 7) <= today)
+        .filter(w => w.status === 'planned' && !matched.has(w.id) && addDays(w.week_start, 7 + MISSED_GRACE_DAYS) <= today && !pendingWeeks.has(w.week_start))
         .map(w => w.id)
 }
 
@@ -192,17 +206,53 @@ export function timeTrialResult(laps: readonly ReconcileLap[], treadmill: boolea
     return best
 }
 
-/** 3. A race's result: the whole activity. */
-export function raceResult(activity: ReconcileActivity): Result | null {
-    if (activity.laps.length > 0) return { distance_m: Math.round(sum(activity.laps, 'distance_m')), seconds: Math.round(sum(activity.laps, 'duration_seconds')) }
-    if (activity.distance_km !== null && activity.duration_minutes !== null) return { distance_m: activity.distance_km * 1000, seconds: activity.duration_minutes * 60 }
-    return null
+/**
+ * 3. A race's result: the whole activity's elapsed time, scored at the race's
+ * official distance, because races are measured courses and GPS reads 1–3%
+ * long. No result without a positive time, or when the watch distance is more
+ * than RACE_DISTANCE_TOLERANCE off the official one (final review F1).
+ */
+export function raceResult(activity: ReconcileActivity, distance: RaceDistance): Result | null {
+    const official = RACE_DISTANCE_M[distance]
+    const watch = activity.laps.length > 0
+        ? { metres: sum(activity.laps, 'distance_m'), seconds: Math.round(sum(activity.laps, 'duration_seconds')) }
+        : activity.distance_km !== null && activity.duration_minutes !== null
+            ? { metres: activity.distance_km * 1000, seconds: activity.duration_minutes * 60 }
+            : null
+    // Written as !(x ok) so a NaN fails too.
+    if (!watch || !(watch.seconds > 0) || !Number.isFinite(watch.seconds)) return null
+    if (!(Math.abs(watch.metres - official) <= official * RACE_DISTANCE_TOLERANCE)) return null
+    return { distance_m: official, seconds: watch.seconds }
 }
 
 /**
- * 4. The days without running before `date`, counted from the later of the
- * previous run, the anchor's date and the last detraining. Null when that
- * start is not before `date`.
+ * The race's distance. The plan's while it is a race plan; after the
+ * transition (a retry replaying the race) the plan has none, so the official
+ * distance nearest the race row's.
+ */
+function raceDistanceOf(plan: ReconcileInput['plan'], race: RunningWorkoutRow): RaceDistance {
+    if (plan.distance) return plan.distance
+    const off = (d: RaceDistance) => Math.abs(RACE_DISTANCE_M[d] - race.distance_km * 1000)
+    return (Object.keys(RACE_DISTANCE_M) as RaceDistance[]).sort((a, b) => off(a) - off(b))[0]
+}
+
+/**
+ * The race-day run that can be the race: the one closest to the race distance,
+ * ties to the lower id. A warm-up or a cool-down on race day cannot (final
+ * review F1). Null on any other day, or without a race-day run.
+ */
+function raceDayRun(runs: readonly ReconcileActivity[], plan: ReconcileInput['plan']): number | null {
+    if (!plan.race_date || !plan.distance) return null
+    const official = RACE_DISTANCE_M[plan.distance]
+    const off = (r: ReconcileActivity) => Math.abs((r.distance_km ?? 0) * 1000 - official)
+    const pick = runs.filter(r => r.date === plan.race_date).sort((a, b) => off(a) - off(b) || a.garmin_activity_id - b.garmin_activity_id)[0]
+    return pick?.garmin_activity_id ?? null
+}
+
+/**
+ * 4. The days from the latest of the previous run's date, the anchor's date
+ * and the last detraining, to `date`: a run the day before counts 1. Null
+ * when that start is not before `date`.
  */
 export function gapBefore(date: string, runDates: readonly string[], fitness: Fitness): number | null {
     const previous = runDates.filter(d => d < date).sort().at(-1) ?? null
@@ -239,16 +289,19 @@ export function reconcile(input: ReconcileInput): ReconcileOutcome {
     const byActivity = new Map(runs.map(a => [a.garmin_activity_id, a]))
 
     // 1. Match. The guards keep a run from taking a workout it cannot be: one promised to another
-    // day's session (D14: a link beats a closer distance), the race on any day but race day, or a
-    // trial it did not run like one.
+    // day's session (D14: a link beats a closer distance), the race on any day but race day or by
+    // any race-day run but the one closest to the race distance, or a trial it did not run like one.
     const linkDates = new Map<string, string[]>()
     for (const s of input.sessions) linkDates.set(s.running_workout_id, [...(linkDates.get(s.running_workout_id) ?? []), s.planned_date])
+    // A run a row already carries (a retry) is that row's match, never the race-day pick.
+    const carried = new Set(input.workouts.filter(w => w.status !== 'planned').map(w => w.garmin_activity_id).filter((id): id is number => id !== null && id !== undefined))
+    const raceRun = raceDayRun(runs.filter(r => !carried.has(r.garmin_activity_id)), input.plan)
     const eligible = (run: ReconcileActivity, workout: RunningWorkoutRow, via: 'session' | 'week'): boolean => {
         if (via === 'week' && (linkDates.get(workout.id) ?? []).some(d => d !== run.date)) return false
-        if (workout.kind === 'race') return run.date === input.plan.race_date
+        if (workout.kind === 'race') return run.garmin_activity_id === raceRun
         if (workout.kind === 'time_trial' && via === 'week') {
             const vdot = trialVdot(run)
-            return vdot !== null && vdot >= TIME_TRIAL_MIN_VDOT_FRACTION * input.plan.fitness.vdot
+            return vdot !== null && Number.isFinite(vdot) && vdot >= TIME_TRIAL_MIN_VDOT_FRACTION * input.plan.fitness.vdot
         }
         return true
     }
@@ -257,7 +310,7 @@ export function reconcile(input: ReconcileInput): ReconcileOutcome {
     for (const id of unplanned) applied.push({ step: 'unplanned', garmin_activity_id: id })
 
     // 2. Missed.
-    const missed = missedWorkouts(input.workouts, new Set(matches.map(m => m.workout_id)), input.today)
+    const missed = missedWorkouts(input.workouts, new Set(matches.map(m => m.workout_id)), input.today, input.pendingDates)
     for (const id of missed) applied.push({ step: 'missed', workout_id: id })
 
     // 3. Results: a completed time trial or race re-anchors VDOT; the latest wins.
@@ -269,12 +322,17 @@ export function reconcile(input: ReconcileInput): ReconcileOutcome {
         if (workout.kind !== 'time_trial' && workout.kind !== 'race') continue
         const activity = byActivity.get(m.garmin_activity_id)!
         const treadmill = isTreadmillSport(activity.sport)
-        const result = workout.kind === 'race' ? raceResult(activity) : timeTrialResult(activity.laps, treadmill)
+        const result = workout.kind === 'race' ? raceResult(activity, raceDistanceOf(input.plan, workout)) : timeTrialResult(activity.laps, treadmill)
         if (!result) {
             applied.push({ step: 'reanchor_skipped', garmin_activity_id: activity.garmin_activity_id, reason: workout.kind === 'race' ? 'no result' : 'no 5 km of laps' })
             continue
         }
         const anchor = anchorFromResult({ source: workout.kind, ...result, date: activity.date, environment: treadmill ? 'treadmill' : 'outdoor' })
+        // A 0 s time scores an infinite VDOT, which every comparison below would wave through (final review F1).
+        if (!Number.isFinite(anchor.vdot)) {
+            applied.push({ step: 'reanchor_skipped', garmin_activity_id: activity.garmin_activity_id, reason: 'no result' })
+            continue
+        }
         // A retry replays a result a crashed attempt already stored: it is the anchor, so leave the fitness
         // alone (re-anchoring would undo a detraining written after it and regenerate over the after-race block).
         if (fitness.source === anchor.source && fitness.date === anchor.date && fitness.distance_m === anchor.distance_m && fitness.seconds === anchor.seconds) {
@@ -287,7 +345,7 @@ export function reconcile(input: ReconcileInput): ReconcileOutcome {
             applied.push({ step: 'reanchor_skipped', garmin_activity_id: activity.garmin_activity_id, reason: 'newer anchor' })
             continue
         }
-        if (workout.kind === 'time_trial' && anchor.vdot < TIME_TRIAL_MIN_VDOT_FRACTION * fitness.vdot) {
+        if (workout.kind === 'time_trial' && !(anchor.vdot >= TIME_TRIAL_MIN_VDOT_FRACTION * fitness.vdot)) {
             applied.push({ step: 'reanchor_skipped', garmin_activity_id: activity.garmin_activity_id, reason: 'implausibly slow' })
             continue
         }

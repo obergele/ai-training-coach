@@ -74,6 +74,8 @@ describe.skipIf(!stackIsUp)('regeneratePlan', () => {
     })
 
     it('keeps ids, never touches a completed row, and deletes the weeks a moved race no longer has', async () => {
+        // Its own initial plan, so the test runs alone too; after the test above this rewrites the same rows.
+        await regeneratePlan(user, userId, plan, { fromWeek: '2026-11-23', today: TODAY, timezone: TZ, now })
         const before = await loadWorkouts(user, userId, plan.id)
         const done = before.find(r => r.week_start === '2026-11-23' && r.slot === 1)!
         const marked = await admin.from('running_workouts').update({ status: 'completed', notes: 'ran it' }).eq('id', done.id)
@@ -92,5 +94,41 @@ describe.skipIf(!stackIsUp)('regeneratePlan', () => {
         expect(kept.id).toBe(before.find(r => r.week_start === '2026-11-30' && r.slot === 2)!.id)
         expect(after.filter(r => r.week_start >= '2027-04-05')).toEqual([])
         expect(after.find(r => r.kind === 'race')).toMatchObject({ week_start: '2027-03-22', slot: 1 })
+    })
+})
+
+describe.skipIf(!stackIsUp)('loadGenerationInputs after a race', () => {
+    const admin = makeAdminClient()
+    const stamp = Date.now()
+    let userId = ''
+
+    afterAll(async () => {
+        if (userId) await admin.auth.admin.deleteUser(userId)
+    })
+
+    it('leaves a run matched to a race out of the longest run, and only out of that', async () => {
+        const email = `running-plan-race-${stamp}@example.test`
+        const created = await admin.auth.admin.createUser({ email, password: PASSWORD, email_confirm: true })
+        expect(created.error).toBeNull()
+        userId = created.data.user!.id
+        const user = await signIn(email)
+        const plan = await admin.from('running_plans').insert({ user_id: userId, kind: 'maintenance', start_week: '2026-11-23', fitness: FITNESS }).select('id').single()
+        expect(plan.error).toBeNull()
+
+        // The race 10 days ago, a 14 km long run 12 days ago.
+        const raceId = stamp * 10 + 1
+        for (const [id, started_at, distance_km] of [[raceId, '2026-11-09T08:00:00Z', 21.1], [raceId + 1, '2026-11-07T08:00:00Z', 14]] as const) {
+            const { error } = await admin.from('garmin_activities').insert({ user_id: userId, garmin_activity_id: id, sport: 'running', started_at, distance_km })
+            expect(error).toBeNull()
+        }
+        const race = await admin.from('running_workouts').insert({
+            user_id: userId, plan_id: plan.data!.id, week_start: '2026-11-09', slot: 1, phase: 'taper', environment: 'outdoor',
+            kind: 'race', intensity: 'hard', distance_km: 21.1, est_minutes: 100, structure: { segments: [] }, title: 'Race', notes: '',
+            status: 'completed', garmin_activity_id: raceId,
+        })
+        expect(race.error).toBeNull()
+
+        // The weekly volume still counts the race: (21.1 + 14) / 4 = 8.8.
+        expect((await loadGenerationInputs(user, userId, TODAY, TZ)).volume).toEqual({ recent_weekly_km: 8.8, longest_30d_km: 14 })
     })
 })

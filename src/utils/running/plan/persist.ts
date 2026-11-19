@@ -4,7 +4,7 @@ import { RUNNING_SPORTS } from '@/utils/garmin/sports'
 import { RECENT_WEEKS, RESTING_HR_DAYS } from './constants'
 import { generatePlan, type GenerateInput } from './generate'
 import { addDays, weekStartOf } from './season'
-import type { PlanWorkout, RunningPlanRow, RunningWorkoutRow, WorkoutDraft } from './types'
+import type { PlanWorkout, RunningPlanRow, RunningWorkoutRow, VolumeInputs, WorkoutDraft } from './types'
 import { volumeInputs } from './volume'
 import { effectiveHr, medianRestingHr, type LastTimePaces } from './zones'
 
@@ -60,15 +60,30 @@ export async function loadGenerationInputs(supabase: SupabaseClient, userId: str
     const earliest = addDays(weekStartOf(today), -7 * (RECENT_WEEKS + 1))
     const runs = await supabase
         .from('garmin_activities')
-        .select('started_at, distance_km')
+        .select('garmin_activity_id, started_at, distance_km')
         .eq('user_id', userId)
         .in('sport', [...RUNNING_SPORTS])
         .gte('started_at', `${earliest}T00:00:00Z`)
     if (runs.error) throw new Error(`garmin_activities read: ${runs.error.code}`)
-    const volume = volumeInputs(
-        (runs.data ?? []).map(r => ({ date: formatInTimeZone(r.started_at as string, timezone, 'yyyy-MM-dd'), km: Number(r.distance_km ?? 0) })),
-        today,
-    )
+    // A race is never a training long run (§6.9): every run matched to a race row is left out of
+    // longest_30d_km, and only out of that; the weekly volume still counts it (final review F3).
+    const races = await supabase
+        .from('running_workouts')
+        .select('garmin_activity_id')
+        .eq('user_id', userId)
+        .eq('kind', 'race')
+        .not('garmin_activity_id', 'is', null)
+    if (races.error) throw new Error(`running_workouts races: ${races.error.code}`)
+    const raceIds = new Set((races.data ?? []).map(r => Number(r.garmin_activity_id)))
+    const all = (runs.data ?? []).map(r => ({
+        id: Number(r.garmin_activity_id),
+        date: formatInTimeZone(r.started_at as string, timezone, 'yyyy-MM-dd'),
+        km: Number(r.distance_km ?? 0),
+    }))
+    const volume: VolumeInputs = {
+        recent_weekly_km: volumeInputs(all, today).recent_weekly_km,
+        longest_30d_km: volumeInputs(all.filter(r => !raceIds.has(r.id)), today).longest_30d_km,
+    }
     const metrics = await supabase
         .from('garmin_daily_metrics')
         .select('resting_hr')

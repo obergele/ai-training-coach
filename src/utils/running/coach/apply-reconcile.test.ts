@@ -52,6 +52,17 @@ describe.skipIf(!stackIsUp)('applyReconcile', () => {
         return id
     }
 
+    /** A running activity the lap sync has not reached yet (a failed lap fetch leaves it so). */
+    async function seedUnsyncedRun(userId: string, startedAt: string, km: number): Promise<number> {
+        const id = nextId++
+        const activity = await admin.from('garmin_activities').insert({
+            user_id: userId, garmin_activity_id: id, started_at: startedAt, sport: 'running',
+            distance_km: km, duration_minutes: Math.round(km * 6), avg_hr: 150,
+        })
+        expect(activity.error).toBeNull()
+        return id
+    }
+
     async function reviewedAt(userId: string, id: number): Promise<string | null> {
         const { data } = await admin.from('garmin_activities').select('reviewed_at').eq('user_id', userId).eq('garmin_activity_id', id).single()
         return (data?.reviewed_at as string | null) ?? null
@@ -85,6 +96,27 @@ describe.skipIf(!stackIsUp)('applyReconcile', () => {
 
         const second = await applyReconcile(user, userId, { plan, today: '2026-11-26', timezone: TZ, hrChanged: false, now: at('2026-11-26T07:00:00Z') })
         expect(second).toEqual({ status: 'nothing_to_review', applied: [], activities: [] })
+    })
+
+    it('marks nothing missed in a week whose run is still waiting for its laps, and does once they arrive', async () => {
+        const { user, userId, plan } = await withPlan({ kind: 'race', distance: 'half', goal_seconds: 6000, race_date: '2027-04-11', start_week: '2026-11-16', fitness: { ...FITNESS, date: '2026-11-15' } })
+        await regeneratePlan(user, userId, plan, { fromWeek: '2026-11-16', today: '2026-11-16', timezone: TZ, now: at('2026-11-16T06:00:00Z') })
+        const week = (await loadWorkouts(user, userId, plan.id)).filter(w => w.week_start === '2026-11-16')
+        const long = week.find(w => w.slot === 2)!
+        const run = await seedUnsyncedRun(userId, '2026-11-18T06:00:00Z', long.distance_km)
+
+        const waiting = await applyReconcile(user, userId, { plan, today: '2026-11-26', timezone: TZ, hrChanged: false, now: at('2026-11-26T06:00:00Z') })
+        expect(waiting).toEqual({ status: 'nothing_to_review', applied: [], activities: [] })
+        expect((await loadWorkouts(user, userId, plan.id)).filter(w => w.week_start === '2026-11-16').map(w => w.status)).toEqual(['planned', 'planned', 'planned'])
+
+        const synced = await admin.from('garmin_activities').update({ laps_synced_at: '2026-11-27T05:00:00Z' }).eq('user_id', userId).eq('garmin_activity_id', run)
+        expect(synced.error).toBeNull()
+        const arrived = await applyReconcile(user, userId, { plan, today: '2026-11-27', timezone: TZ, hrChanged: false, now: at('2026-11-27T06:00:00Z') })
+        expect(arrived.applied).toEqual([
+            { step: 'match', garmin_activity_id: run, workout_id: long.id, via: 'week' },
+            { step: 'missed', workout_id: week.find(w => w.slot === 1)!.id },
+            { step: 'missed', workout_id: week.find(w => w.slot === 3)!.id },
+        ])
     })
 
     it('re-anchors on a time trial found through its planned session, and regenerates from next Monday', async () => {

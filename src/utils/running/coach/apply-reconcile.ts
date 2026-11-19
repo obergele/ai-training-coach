@@ -105,6 +105,18 @@ export async function applyReconcile(supabase: SupabaseClient, userId: string, o
         .not('running_workout_id', 'is', null)
     if (sessions.error) throw new Error(`planned_sessions read: ${sessions.error.code}`)
 
+    // Runs still waiting for their laps: their weeks are not marked missed yet (final review F2). From the
+    // oldest week a workout could be missed in, with a day to spare for the timezone.
+    const windowStart = workouts.filter(w => w.status === 'planned').map(w => w.week_start).sort()[0] ?? plan.start_week
+    const unsynced = await supabase
+        .from('garmin_activities')
+        .select('started_at')
+        .eq('user_id', userId)
+        .in('sport', [...RUNNING_SPORTS])
+        .is('laps_synced_at', null)
+        .gte('started_at', `${addDays(windowStart, -1)}T00:00:00Z`)
+    if (unsynced.error) throw new Error(`garmin_activities unsynced: ${unsynced.error.code}`)
+
     const outcome = reconcile({
         today: opts.today,
         plan,
@@ -112,6 +124,7 @@ export async function applyReconcile(supabase: SupabaseClient, userId: string, o
         sessions: (sessions.data ?? []).map(s => ({ planned_date: s.planned_date as string, running_workout_id: s.running_workout_id as string })),
         activities,
         runDates: (history.data ?? []).map(h => localDate(h.started_at as string)),
+        pendingDates: (unsynced.data ?? []).map(a => localDate(a.started_at as string)),
     })
     const applied = [...outcome.applied]
 

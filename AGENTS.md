@@ -295,8 +295,8 @@ This app was single-user until 2026-08. Every one of these was true by
 accident before there was a second account; they are now load-bearing.
 
 1. **Every user-owned table has RLS enabled, and an ownership policy for every
-   statement its owner may issue**, keyed on `auth.uid() = user_id`. Sixteen
-   of the seventeen have all four (SELECT/INSERT/UPDATE/DELETE). `public.profiles` is
+   statement its owner may issue**, keyed on `auth.uid() = user_id`. Eighteen
+   of the nineteen have all four (SELECT/INSERT/UPDATE/DELETE). `public.profiles` is
    the one documented divergence, twice over: it keys on `id`, not `user_id`
    (its primary key is the `auth.users` id), and it has three policies —
    `20260819000000_profiles.sql` omits DELETE deliberately, because the profile

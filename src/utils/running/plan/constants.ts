@@ -19,6 +19,8 @@ export const START_THIS_WEEK_LAST_ISO_DAY = 3
 export const ANCHOR_MAX_AGE_DAYS = 56
 export const RACE_PREDICTOR_FACTOR = 1.02
 export const RACE_DISTANCE_M: Record<RaceDistance, number> = { '5k': 5000, '10k': 10000, half: 21097.5 }
+/** Plan decision (final review): a race result counts only when the watch distance is within this fraction of the official distance; it is then scored at the official distance. */
+export const RACE_DISTANCE_TOLERANCE = 0.1
 /** Daniels–Gilbert: VO2 = −4.60 + 0.182258·v + 0.000104·v² (v in m/min). */
 export const VO2_INTERCEPT = -4.6
 export const VO2_LINEAR = 0.182258
@@ -152,3 +154,7 @@ export const MAINTENANCE_EASY_MAX_KM = 10
 export const AFTER_RACE_LONG_FACTOR = 0.7
 export const MAINTENANCE_HORIZON_WEEKS = 4
 export const MAINTENANCE_EXTEND_BELOW_WEEKS = 2
+
+// ── §7.2 The Running Coach's code steps ──────────────────────────────────
+/** Plan decision (final review): a failed activities fetch must not make a missed race irreversible. A planned workout is marked missed only this many days after its week ends. */
+export const MISSED_GRACE_DAYS = 2
