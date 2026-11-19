@@ -1,4 +1,4 @@
-import type { ActivityRow, DailyMetricsRow } from './types'
+import type { ActivityRow, DailyMetricsRow, LapRow } from './types'
 
 /**
  * Pure Garmin JSON → row mappers. No I/O. The paths below are the ones the
@@ -15,6 +15,7 @@ export type DailyPayloads = {
     trainingStatus?: unknown
     maxMetrics?: unknown
     userSummary?: unknown
+    racePredictions?: unknown
 }
 
 function get(source: unknown, path: readonly (string | number)[]): unknown {
@@ -89,6 +90,7 @@ export function mapDailyMetrics(
     if (payloads.trainingStatus !== undefined) raw.training_status = payloads.trainingStatus
     if (payloads.maxMetrics !== undefined) raw.max_metrics = payloads.maxMetrics
     if (payloads.userSummary !== undefined) raw.user_summary = payloads.userSummary
+    if (payloads.racePredictions !== undefined) raw.race_predictions = payloads.racePredictions
 
     return {
         user_id: userId,
@@ -117,16 +119,18 @@ export function mapDailyMetrics(
         acute_load: int(get(device, ['acuteTrainingLoadDTO', 'dailyTrainingLoadAcute'])),
         load_ratio: loadRatio(device),
         training_readiness: readinessScore(payloads.readiness),
+        ...mapRacePredictions(payloads.racePredictions),
         raw,
         fetched_at: fetchedAt,
     }
 }
 
-/** "2026-09-27 05:12:34" (GMT) → ISO. Anything else → null, and the activity is skipped. */
+/** "2026-09-27 05:12:34" or "2026-11-10T06:00:00.0" (GMT, with or without a Z) → ISO. Anything else → null. */
 function gmtToIso(value: unknown): string | null {
     const text = str(value)
     if (!text) return null
-    const iso = `${text.replace(' ', 'T')}Z`
+    const normalised = text.replace(' ', 'T')
+    const iso = normalised.endsWith('Z') ? normalised : `${normalised}Z`
     const ms = Date.parse(iso)
     return Number.isFinite(ms) ? new Date(ms).toISOString() : null
 }
@@ -161,6 +165,56 @@ export function mapActivities(userId: string, list: unknown, fetchedAt: string):
     return rows
 }
 
+export type RacePredictionColumns = Pick<
+    DailyMetricsRow,
+    'race_pred_5k_seconds' | 'race_pred_10k_seconds' | 'race_pred_half_seconds'
+>
+
+/** Garmin's latest race predictions → three whole-second columns (running plan spec §4.3). */
+export function mapRacePredictions(payload: unknown): RacePredictionColumns {
+    const source = Array.isArray(payload) ? payload[0] : payload
+    return {
+        race_pred_5k_seconds: int(get(source, ['time5K'])),
+        race_pred_10k_seconds: int(get(source, ['time10K'])),
+        race_pred_half_seconds: int(get(source, ['timeHalfMarathon'])),
+    }
+}
+
+/**
+ * Garmin's splits payload → one row per lap (running plan spec §4.2). Paths
+ * pinned by the spike (docs/superpowers/spikes/2026-11-19-running-plan-garmin.md
+ * §1). A lap without an index, or a payload whose indexes repeat, falls back
+ * to 1-based positions for every lap: the upsert's unique key
+ * (user_id, garmin_activity_id, lap_index) must never meet the same index twice
+ * in one statement.
+ */
+export function mapLaps(userId: string, garminActivityId: number, payload: unknown, fetchedAt: string): LapRow[] {
+    const laps = get(payload, ['lapDTOs'])
+    if (!Array.isArray(laps)) return []
+    const indexes = laps.map(lap => int(get(lap, ['lapIndex'])))
+    const usable = indexes.every(index => index !== null) && new Set(indexes).size === indexes.length
+    return laps.map((lap, position) => ({
+        user_id: userId,
+        garmin_activity_id: garminActivityId,
+        lap_index: usable ? (indexes[position] as number) : position + 1,
+        started_at: gmtToIso(get(lap, ['startTimeGMT'])),
+        duration_seconds: round(num(get(lap, ['duration'])), 1),
+        moving_seconds: round(num(get(lap, ['movingDuration'])), 1),
+        distance_m: round(num(get(lap, ['distance'])), 1),
+        avg_speed_mps: round(num(get(lap, ['averageSpeed'])), 3),
+        avg_hr: int(get(lap, ['averageHR'])),
+        max_hr: int(get(lap, ['maxHR'])),
+        avg_cadence: int(get(lap, ['averageRunCadence'])),
+        elevation_gain_m: round(num(get(lap, ['elevationGain'])), 1),
+        elevation_loss_m: round(num(get(lap, ['elevationLoss'])), 1),
+        avg_power: int(get(lap, ['averagePower'])),
+        intensity_type: str(get(lap, ['intensityType'])),
+        wkt_step_index: int(get(lap, ['wktStepIndex'])),
+        raw: (lap !== null && typeof lap === 'object' ? lap : {}) as Record<string, unknown>,
+        fetched_at: fetchedAt,
+    }))
+}
+
 /** Which `garmin_daily_metrics` columns only a given endpoint's payload feeds. */
 const COLUMNS_BY_ENDPOINT: Record<keyof DailyPayloads, (keyof DailyMetricsRow)[]> = {
     sleep: ['sleep_score', 'sleep_minutes', 'sleep_start', 'sleep_end'],
@@ -169,6 +223,7 @@ const COLUMNS_BY_ENDPOINT: Record<keyof DailyPayloads, (keyof DailyMetricsRow)[]
     trainingStatus: ['training_status', 'acute_load', 'load_ratio'],
     maxMetrics: [],
     userSummary: ['resting_hr', 'body_battery_wake', 'body_battery_low', 'body_battery_high', 'stress_avg', 'steps'],
+    racePredictions: ['race_pred_5k_seconds', 'race_pred_10k_seconds', 'race_pred_half_seconds'],
 }
 
 /**
@@ -184,13 +239,18 @@ const COLUMNS_BY_ENDPOINT: Record<keyof DailyPayloads, (keyof DailyMetricsRow)[]
  * `vo2max` reads both `maxMetrics` and `trainingStatus` (mapDailyMetrics'
  * fallback), so either failing taints it. `raw` mixes every endpoint's
  * payload, so any failure at all taints it.
+ *
+ * `notFetched` names endpoints this sync deliberately skipped — the race
+ * predictor on yesterday's row (running plan spec §4.3). Their columns are
+ * dropped for the same reason, but nothing failed, so `raw` is kept.
  */
 export function withoutFailedEndpoints(
     row: DailyMetricsRow,
     failed: ReadonlySet<keyof DailyPayloads>,
+    notFetched: ReadonlySet<keyof DailyPayloads> = new Set(),
 ): Partial<DailyMetricsRow> {
     const dropped = new Set<keyof DailyMetricsRow>()
-    for (const endpoint of failed) {
+    for (const endpoint of [...failed, ...notFetched]) {
         for (const column of COLUMNS_BY_ENDPOINT[endpoint]) dropped.add(column)
     }
     if (failed.has('maxMetrics') || failed.has('trainingStatus')) dropped.add('vo2max')

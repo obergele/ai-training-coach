@@ -6,7 +6,10 @@ import trainingStatus from './__fixtures__/training-status.json'
 import maxMetrics from './__fixtures__/max-metrics.json'
 import userSummary from './__fixtures__/user-summary.json'
 import activities from './__fixtures__/activities.json'
-import { mapActivities, mapDailyMetrics, withoutFailedEndpoints, type DailyPayloads } from './mapping'
+import splitsOutdoor from './__fixtures__/splits-outdoor.json'
+import splitsTreadmill from './__fixtures__/splits-treadmill.json'
+import racePredictions from './__fixtures__/race-predictions.json'
+import { mapActivities, mapDailyMetrics, mapLaps, mapRacePredictions, withoutFailedEndpoints, type DailyPayloads } from './mapping'
 
 const FETCHED = '2026-09-29T06:00:00.000Z'
 
@@ -155,5 +158,121 @@ describe('mapActivities', () => {
     it('skips entries without an activityId or start time, and non-arrays', () => {
         expect(mapActivities('user-1', [{ activityName: 'ghost' }], FETCHED)).toEqual([])
         expect(mapActivities('user-1', { not: 'a list' }, FETCHED)).toEqual([])
+    })
+})
+
+describe('mapLaps', () => {
+    const outdoor = mapLaps('user-1', 4242, splitsOutdoor, FETCHED)
+    const treadmill = mapLaps('user-1', 4343, splitsTreadmill, FETCHED)
+
+    it('maps every lap of the payload', () => {
+        expect(outdoor.length).toBe((splitsOutdoor as { lapDTOs: unknown[] }).lapDTOs.length)
+        expect(outdoor.length).toBeGreaterThanOrEqual(3)
+    })
+
+    it('reads an outdoor lap\'s fields at the pinned paths', () => {
+        expect(outdoor[0]).toMatchObject({
+            user_id: 'user-1',
+            garmin_activity_id: 4242,
+            lap_index: 1,
+            started_at: '2026-11-10T06:00:00.000Z',
+            duration_seconds: 330,
+            moving_seconds: 328,
+            distance_m: 1000,
+            avg_speed_mps: 3.03,
+            avg_hr: 142,
+            max_hr: 151,
+            avg_cadence: 168,
+            elevation_gain_m: 4,
+            elevation_loss_m: 3,
+            avg_power: 245,
+            intensity_type: 'ACTIVE',
+            wkt_step_index: null,
+            fetched_at: FETCHED,
+        })
+    })
+
+    it('maps a treadmill lap\'s missing elevation and power to null', () => {
+        expect(treadmill[0]).toMatchObject({
+            lap_index: 1,
+            distance_m: 1000,
+            avg_speed_mps: 2.778,
+            avg_hr: 138,
+            avg_cadence: 164,
+            elevation_gain_m: null,
+            elevation_loss_m: null,
+            avg_power: null,
+        })
+    })
+
+    it('keeps the raw lap', () => {
+        expect(outdoor[0].raw).toEqual((splitsOutdoor as { lapDTOs: Record<string, unknown>[] }).lapDTOs[0])
+    })
+
+    it('returns nothing for a payload without laps', () => {
+        expect(mapLaps('user-1', 1, { lapDTOs: [] }, FETCHED)).toEqual([])
+        expect(mapLaps('user-1', 1, null, FETCHED)).toEqual([])
+        expect(mapLaps('user-1', 1, { something: 'else' }, FETCHED)).toEqual([])
+    })
+
+    it('falls back to 1-based positions when lap indexes are missing or repeat', () => {
+        const missing = mapLaps('user-1', 1, { lapDTOs: [{ distance: 1000 }, { distance: 1000 }] }, FETCHED)
+        expect(missing.map(lap => lap.lap_index)).toEqual([1, 2])
+        const repeated = mapLaps('user-1', 1, { lapDTOs: [{ lapIndex: 1 }, { lapIndex: 1 }, { lapIndex: 2 }] }, FETCHED)
+        expect(repeated.map(lap => lap.lap_index)).toEqual([1, 2, 3])
+    })
+
+    it('reads wktStepIndex when the run came from a structured workout', () => {
+        const [lap] = mapLaps('user-1', 1, { lapDTOs: [{ lapIndex: 1, wktStepIndex: 2, intensityType: 'INTERVAL' }] }, FETCHED)
+        expect(lap.wkt_step_index).toBe(2)
+        expect(lap.intensity_type).toBe('INTERVAL')
+    })
+
+    it('accepts a start time that already ends in Z', () => {
+        const [lap] = mapLaps('user-1', 1, { lapDTOs: [{ lapIndex: 1, startTimeGMT: '2026-11-10T06:00:00.0Z' }] }, FETCHED)
+        expect(lap.started_at).toBe('2026-11-10T06:00:00.000Z')
+    })
+})
+
+describe('mapRacePredictions', () => {
+    it('reads the 5K, 10K and half predictions in seconds', () => {
+        expect(mapRacePredictions(racePredictions)).toEqual({
+            race_pred_5k_seconds: 1500,
+            race_pred_10k_seconds: 3150,
+            race_pred_half_seconds: 7020,
+        })
+    })
+
+    it('accepts the payload as an array and as nothing', () => {
+        expect(mapRacePredictions([{ time5K: 1490 }])).toEqual({
+            race_pred_5k_seconds: 1490, race_pred_10k_seconds: null, race_pred_half_seconds: null,
+        })
+        expect(mapRacePredictions(undefined)).toEqual({
+            race_pred_5k_seconds: null, race_pred_10k_seconds: null, race_pred_half_seconds: null,
+        })
+    })
+
+    it('lands on the daily row and its raw block', () => {
+        const row = mapDailyMetrics('user-1', '2026-09-29', { racePredictions }, FETCHED)
+        expect(row.race_pred_half_seconds).toBe(7020)
+        expect(row.raw.race_predictions).toEqual(racePredictions)
+    })
+})
+
+describe('withoutFailedEndpoints with endpoints that were not fetched', () => {
+    const row = mapDailyMetrics('user-1', '2026-09-28', { sleep, hrv, readiness, trainingStatus, maxMetrics, userSummary }, FETCHED)
+
+    it('drops a not-fetched endpoint\'s columns but keeps raw', () => {
+        const payload = withoutFailedEndpoints(row, new Set<keyof DailyPayloads>(), new Set<keyof DailyPayloads>(['racePredictions']))
+        expect(payload).not.toHaveProperty('race_pred_5k_seconds')
+        expect(payload).not.toHaveProperty('race_pred_half_seconds')
+        expect(payload).toHaveProperty('raw')
+        expect(payload).toHaveProperty('sleep_score')
+    })
+
+    it('still drops raw when an endpoint failed', () => {
+        const payload = withoutFailedEndpoints(row, new Set<keyof DailyPayloads>(['racePredictions']))
+        expect(payload).not.toHaveProperty('race_pred_10k_seconds')
+        expect(payload).not.toHaveProperty('raw')
     })
 })

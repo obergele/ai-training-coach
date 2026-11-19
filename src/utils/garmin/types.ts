@@ -47,6 +47,9 @@ export type DailyMetricsRow = {
     acute_load: number | null
     load_ratio: number | null
     training_readiness: number | null
+    race_pred_5k_seconds: number | null
+    race_pred_10k_seconds: number | null
+    race_pred_half_seconds: number | null
     raw: Record<string, unknown>
     fetched_at: string
 }
@@ -65,6 +68,28 @@ export type ActivityRow = {
     aerobic_te: number | null
     anaerobic_te: number | null
     training_load: number | null
+    raw: Record<string, unknown>
+    fetched_at: string
+}
+
+/** One garmin_activity_laps row as the lap sync writes it (running plan spec §5.1). */
+export type LapRow = {
+    user_id: string
+    garmin_activity_id: number
+    lap_index: number
+    started_at: string | null
+    duration_seconds: number | null
+    moving_seconds: number | null
+    distance_m: number | null
+    avg_speed_mps: number | null
+    avg_hr: number | null
+    max_hr: number | null
+    avg_cadence: number | null
+    elevation_gain_m: number | null
+    elevation_loss_m: number | null
+    avg_power: number | null
+    intensity_type: string | null
+    wkt_step_index: number | null
     raw: Record<string, unknown>
     fetched_at: string
 }
