@@ -241,10 +241,16 @@ so the manual inputs survive.
 | `manual_result` | jsonb | `{ distance_m, seconds, date }` or NULL |
 | `hr` | jsonb not null default `'{}'` | `{ max, rest, lthr }`, each `{ value, source: 'garmin' \| 'manual' }` |
 | `send_to_watch` | boolean not null default false | Wave 4 |
+| `start_week` | date not null | The Monday the plan's phases, cutback rhythm and maintenance blocks count from (§6.5, §6.7, §6.9). Added by the Wave 2a plan (its decision D2). |
 | `generated_at`, `created_at`, `updated_at` | timestamptz | |
 
 A CHECK constraint ties the columns to the kind: `race` requires `distance`, `goal_seconds` and
 `race_date`, and `maintenance` requires all three to be NULL.
+
+The keys between the running tables are composite, `(user_id, …)`, as `garmin_activity_laps`'
+is: `running_workouts.plan_id` references `running_plans (user_id, id)`, and
+`planned_sessions.running_workout_id` references `running_workouts (user_id, id)`. One user's
+rows can then never attach to another user's plan or workout (Wave 2a plan, decision D3).
 
 **`running_workouts`**: the prescription, unique on `(user_id, week_start, slot)`.
 
@@ -556,6 +562,9 @@ structure = {
 
 `renderWorkout(workout, zones)` is pure. It produces `title` (at most 60 characters) and
 `notes` (at most 400). For example:
+
+The bpm figures in this example are illustrative. They do not come from §6.4's reference
+inputs, which give a 153 bpm easy cap and a 170–180 bpm 4×4 band.
 
 - Title: "4×4 min".
 - Notes, outdoors: "2 km easy (≤ 152 bpm). 4 × 4 min at 171–180 bpm, 3 min easy jog.
