@@ -14,7 +14,7 @@ import type { PlanWeek, RaceDistance } from './types'
 export type MainSetId =
     | 'tempo_3x6' | 'tempo_3x8' | 'tempo_3x10' | 'tempo_2x10'
     | 'intervals_3x4' | 'intervals_4x4'
-    | 'rp_half_2x3k' | 'rp_half_3x3k' | 'rp_half_2x5k'
+    | 'rp_half_2x3k' | 'rp_half_3x3k'
     | 'rp_10k_5x1500' | 'rp_10k_4x2k'
     | 'rp_5k_6x800' | 'rp_5k_5x1k'
     | 'rp_taper_3x1k'
@@ -41,7 +41,6 @@ export const MAIN_SETS: Record<MainSetId, MainSet> = {
     intervals_4x4: intervals(4),
     rp_half_2x3k: racePace(2, RACE_PACE_REP_M.half3k, HALF_RACE_PACE_RECOVER_S),
     rp_half_3x3k: racePace(3, RACE_PACE_REP_M.half3k, HALF_RACE_PACE_RECOVER_S),
-    rp_half_2x5k: racePace(2, RACE_PACE_REP_M.half5k, HALF_RACE_PACE_RECOVER_S),
     rp_10k_5x1500: racePace(5, RACE_PACE_REP_M.tenK1500, SHORT_RACE_PACE_RECOVER_S),
     rp_10k_4x2k: racePace(4, RACE_PACE_REP_M.tenK2k, SHORT_RACE_PACE_RECOVER_S),
     rp_5k_6x800: racePace(6, RACE_PACE_REP_M.fiveK800, SHORT_RACE_PACE_RECOVER_S),
@@ -51,8 +50,13 @@ export const MAIN_SETS: Record<MainSetId, MainSet> = {
 
 export const BASE_TEMPO_STEPS: readonly MainSetId[] = ['tempo_3x6', 'tempo_3x8', 'tempo_3x10']
 export const BASE_INTERVALS_STEPS: readonly MainSetId[] = ['intervals_3x4', 'intervals_4x4']
+/**
+ * Peak alternates race pace with another session, so its four weeks hold two
+ * race-pace weeks: each progression has two steps. The half's stops at 3×3 km
+ * (owner decision 2026-11-20: no 2×5 km step, and no third race-pace week).
+ */
 export const PEAK_RACE_PACE_STEPS: Record<RaceDistance, readonly MainSetId[]> = {
-    half: ['rp_half_2x3k', 'rp_half_3x3k', 'rp_half_2x5k'],
+    half: ['rp_half_2x3k', 'rp_half_3x3k'],
     '10k': ['rp_10k_5x1500', 'rp_10k_4x2k'],
     '5k': ['rp_5k_6x800', 'rp_5k_5x1k'],
 }

@@ -33,6 +33,16 @@ describe('the catalogue respects the caps per session', () => {
         expect(Math.max(...LONG_FINISH_KM) * 1000).toBeLessThanOrEqual(GOAL_PACE_MAX_M.half)
     })
 
+    it('gives each peak two race-pace steps, so the half stops at 3×3 km (no 2×5 km)', () => {
+        expect(PEAK_RACE_PACE_STEPS).toEqual({
+            half: ['rp_half_2x3k', 'rp_half_3x3k'],
+            '10k': ['rp_10k_5x1500', 'rp_10k_4x2k'],
+            '5k': ['rp_5k_6x800', 'rp_5k_5x1k'],
+        })
+        expect(MAIN_SETS.rp_half_3x3k).toEqual({ kind: 'race_pace', reps: 3, work_m: 3000, recover_s: 180 })
+        expect(GOAL_PACE_MAX_M.half).toBe(9000)
+    })
+
     it('jogs 2 min between 3×10 reps and 3 min between 4×4 reps', () => {
         expect(MAIN_SETS.tempo_3x10).toEqual({ kind: 'tempo', reps: 3, work_s: 600, recover_s: 120 })
         expect(MAIN_SETS.intervals_4x4).toEqual({ kind: 'intervals', reps: 4, work_s: 240, recover_s: 180 })

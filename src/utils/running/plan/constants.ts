@@ -89,7 +89,7 @@ export const HALF_RACE_PACE_RECOVER_S = 180
 /** §6.6: jog between 10K, 5K and taper race-pace reps, 2 minutes. */
 export const SHORT_RACE_PACE_RECOVER_S = 120
 /** §6.6: race-pace rep lengths in metres. */
-export const RACE_PACE_REP_M = { half3k: 3000, half5k: 5000, tenK1500: 1500, tenK2k: 2000, fiveK800: 800, fiveK1k: 1000, taper1k: 1000 } as const
+export const RACE_PACE_REP_M = { half3k: 3000, tenK1500: 1500, tenK2k: 2000, fiveK800: 800, fiveK1k: 1000, taper1k: 1000 } as const
 /** §6.6: long-finish goal-pace kilometres in peak (half only): 3, then 5. */
 export const LONG_FINISH_STEPS_KM: readonly number[] = [3, 5]
 export const STRIDE_S = 20
@@ -107,7 +107,8 @@ export const TIME_TRIAL_ANCHOR_AGE_DAYS = 56
 /** Caps per session. */
 export const SUB_THRESHOLD_MAX_S = 30 * 60
 export const FOUR_BY_FOUR_BAND_MAX_S = 18 * 60
-export const GOAL_PACE_MAX_M: Record<RaceDistance, number> = { half: 10000, '10k': 8000, '5k': 5000 }
+/** §6.6: each distance's last peak race-pace step (3×3 km, 4×2 km, 5×1 km). */
+export const GOAL_PACE_MAX_M: Record<RaceDistance, number> = { half: 9000, '10k': 8000, '5k': 5000 }
 /** Race week, in minutes, [low, high]. */
 export const RACE_WEEK_EASY_STRIDES_MIN = [25, 30] as const
 export const RACE_WEEK_EASY_MIN = [20, 30] as const
