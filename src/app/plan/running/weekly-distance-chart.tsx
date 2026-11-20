@@ -54,11 +54,12 @@ export function WeeklyDistanceChart({ series, onSelectWeek }: { series: readonly
     const race = series.find(w => w.marker === 'race')
     return (
         <figure className="space-y-2">
+            <p className="text-xs text-muted-foreground">Kilometres per week</p>
             <div className="h-48 w-full" aria-hidden="true">
                 <ResponsiveContainer width="100%" height="100%">
                     <BarChart
                         data={data}
-                        margin={{ top: 16, right: 4, left: -16, bottom: 0 }}
+                        margin={{ top: 16, right: 4, left: 0, bottom: 0 }}
                         barCategoryGap={2}
                         onClick={state => {
                             if (typeof state?.activeLabel === 'string') onSelectWeek(state.activeLabel)
@@ -68,7 +69,7 @@ export function WeeklyDistanceChart({ series, onSelectWeek }: { series: readonly
                             <ReferenceArea key={r.from} x1={r.from} x2={r.to} fill="var(--muted)" fillOpacity={1} strokeOpacity={0} />
                         ))}
                         <XAxis dataKey="week_start" tickFormatter={(w: string) => format(parseISO(w), 'd MMM')} fontSize={11} tickLine={false} axisLine={false} minTickGap={16} />
-                        <YAxis fontSize={11} tickLine={false} axisLine={false} width={44} allowDecimals={false} unit=" km" />
+                        <YAxis fontSize={11} tickLine={false} axisLine={false} width={32} allowDecimals={false} />
                         <Tooltip
                             cursor={{ fill: 'var(--accent)' }}
                             content={({ active, payload }) => (active && payload?.length ? <WeekTooltip week={payload[0].payload as ChartDatum} /> : null)}

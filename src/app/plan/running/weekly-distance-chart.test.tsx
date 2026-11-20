@@ -42,6 +42,14 @@ describe('WeeklyDistanceChart (§9.3)', () => {
         expect(legend).toHaveTextContent('Treadmill season')
     })
 
+    it('names the unit once in a visible line and keeps it off the y-axis tick labels, so they fit a 32 px axis', () => {
+        const { container } = render(<WeeklyDistanceChart series={SERIES} onSelectWeek={() => {}} />)
+        expect(screen.getByText('Kilometres per week').closest('[aria-hidden="true"]')).toBeNull()
+        const ticks = [...container.querySelectorAll('.recharts-yAxis-tick-labels text')].map(t => t.textContent)
+        expect(ticks.length).toBeGreaterThan(0)
+        expect(ticks.every(t => /^\d+$/.test(t ?? ''))).toBe(true)
+    })
+
     it('draws nothing for an empty series', () => {
         const { container } = render(<WeeklyDistanceChart series={[]} onSelectWeek={() => {}} />)
         expect(container).toBeEmptyDOMElement()
