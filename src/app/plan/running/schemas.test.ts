@@ -26,6 +26,11 @@ describe('goalSchema', () => {
         expect(errorsOf(goalSchema(TODAY).safeParse({ ...ok, race_date: '' }))).toEqual({ race_date: 'Pick a date.' })
     })
 
+    it('refuses an impossible calendar date that has the right shape', () => {
+        expect(errorsOf(goalSchema(TODAY).safeParse({ ...ok, race_date: '2027-02-30' }))).toEqual({ race_date: 'Pick a date.' })
+        expect(errorsOf(goalSchema(TODAY).safeParse({ ...ok, race_date: '2027-13-45' }))).toEqual({ race_date: 'Pick a date.' })
+    })
+
     it('refuses a distance the plan does not train for', () => {
         expect(goalSchema(TODAY).safeParse({ ...ok, distance: 'marathon' }).success).toBe(false)
     })
@@ -50,6 +55,10 @@ describe('resultSchema (B12)', () => {
         expect(resultSchema(TODAY).safeParse({ ...ok, date: '2026-11-19' }).success).toBe(false)
         expect(resultSchema(TODAY).safeParse({ ...ok, date: '2025-11-18', seconds: 1500 }).success).toBe(true)
         expect(errorsOf(resultSchema(TODAY).safeParse({ ...ok, date: '2025-11-17' }))).toEqual({ date: 'Pick a date in the past year.' })
+    })
+
+    it('refuses an impossible calendar date, not just a malformed one', () => {
+        expect(errorsOf(resultSchema(TODAY).safeParse({ ...ok, date: '2026-02-30' }))).toEqual({ date: 'Pick a date.' })
     })
 
     it('refuses under 1 km and over a marathon', () => {

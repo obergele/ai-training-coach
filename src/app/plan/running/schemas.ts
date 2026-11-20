@@ -1,3 +1,4 @@
+import { format, isValid, parseISO } from 'date-fns'
 import { z } from 'zod'
 import { VDOT_MAX, VDOT_MIN } from '@/utils/running/plan/constants'
 import { addDays } from '@/utils/running/plan/season'
@@ -18,7 +19,14 @@ export const RACE_DAY_MAX_DAYS = 364
 export const RESULT_MAX_AGE_DAYS = 365
 export const HR_LIMITS = { max: [100, 230], rest: [30, 100], lthr: [100, 220] } as const
 
-const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Pick a date.')
+/** A yyyy-MM-dd string that is a real calendar date: the shape, then a round trip, so 2027-02-30 is refused. */
+const isoDate = z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, 'Pick a date.')
+    .refine(d => {
+        const parsed = parseISO(d)
+        return isValid(parsed) && format(parsed, 'yyyy-MM-dd') === d
+    }, 'Pick a date.')
 
 export function resultSchema(today: string) {
     return z
