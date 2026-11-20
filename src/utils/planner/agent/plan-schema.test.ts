@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest'
 import { z } from 'zod'
 import { PLAN_JSON_SCHEMA } from './plan-schema'
 import { INTENSITIES, agentPlanSchema } from './types'
+import { agentPlan, proposed } from './__fixtures__/fixtures'
 
 type JsonSchema = {
     type?: string
@@ -10,16 +11,18 @@ type JsonSchema = {
     additionalProperties?: boolean
     items?: JsonSchema
     enum?: readonly string[]
+    anyOf?: readonly JsonSchema[]
     description?: string
 }
 
 const schema = PLAN_JSON_SCHEMA as unknown as JsonSchema
-const ALLOWED_KEYWORDS = new Set(['type', 'properties', 'required', 'additionalProperties', 'items', 'enum', 'description'])
+const ALLOWED_KEYWORDS = new Set(['type', 'properties', 'required', 'additionalProperties', 'items', 'enum', 'anyOf', 'description'])
 
 function walk(node: JsonSchema, visit: (node: JsonSchema, path: string) => void, path = '$') {
     visit(node, path)
     for (const [key, child] of Object.entries(node.properties ?? {})) walk(child, visit, `${path}.${key}`)
     if (node.items) walk(node.items, visit, `${path}[]`)
+    node.anyOf?.forEach((child, index) => walk(child, visit, `${path}|${index}`))
 }
 
 /** The keys a zod object declares, for comparing against the hand-written schema. */
@@ -54,6 +57,13 @@ describe('PLAN_JSON_SCHEMA', () => {
         })
     })
 
+    it('asks for running_workout_id as a string or null through anyOf (running plan spec §8, plan decision C14)', () => {
+        expect(schema.properties!.plan.items!.properties!.running_workout_id).toEqual({
+            anyOf: [{ type: 'string' }, { type: 'null' }],
+            description: 'the workout_id from running.prescribed for a run; null for every other session',
+        })
+    })
+
     it('closes every object and uses only keywords structured outputs honours', () => {
         walk(schema, (node, path) => {
             for (const key of Object.keys(node)) expect(ALLOWED_KEYWORDS.has(key), `${path}.${key}`).toBe(true)
@@ -61,5 +71,19 @@ describe('PLAN_JSON_SCHEMA', () => {
             if (node.description !== undefined) expect(node.description, path).not.toMatch(/[{}]/)
         })
         expect(schema.description).toBeUndefined()
+    })
+})
+
+describe('agentPlanSchema', () => {
+    it('reads a plan stored before Wave 2c, with no running_workout_id, as null (plan decision C14)', () => {
+        const stored = {
+            ...agentPlan(),
+            plan: [{ date: '2026-10-07', activity_type_id: 'run', start_time: '07:00', duration_minutes: 45, title: 'Easy run', intensity: 'easy', notes: 'Zone 2.' }],
+        }
+        expect(agentPlanSchema.parse(stored).plan[0].running_workout_id).toBeNull()
+    })
+
+    it('keeps the running_workout_id the model returned', () => {
+        expect(agentPlanSchema.parse(agentPlan([proposed({ running_workout_id: 'w-1' })])).plan[0].running_workout_id).toBe('w-1')
     })
 })

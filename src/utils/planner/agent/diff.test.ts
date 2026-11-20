@@ -135,6 +135,7 @@ describe('diffPlan', () => {
                 title: entry.title ?? '',
                 intensity: entry.intensity ?? 'easy',
                 notes: entry.notes ?? '',
+                running_workout_id: null,
             }))
         expect(proposal).toHaveLength(2)
 

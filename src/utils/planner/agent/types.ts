@@ -57,6 +57,13 @@ export const agentPlanSchema = z.object({
             title: z.string().describe(`at most ${TEXT_LIMITS.title} characters`),
             intensity: z.enum(INTENSITIES),
             notes: z.string().describe(`the actual workout, at most ${TEXT_LIMITS.notes} characters`),
+            // Running plan spec §8. Plan decision C14: an output stored before Wave 2c has no
+            // such key, and reads as null, so the Coach card still parses it.
+            running_workout_id: z
+                .string()
+                .nullable()
+                .default(null)
+                .describe('the workout_id from running.prescribed for a run; null for every other session'),
         }),
     ),
     today: z.object({
@@ -78,7 +85,7 @@ export type ProposedSession = AgentPlan['plan'][number]
 // ---------------------------------------------------------------------------
 
 export const PLAN_ROW_COLUMNS =
-    'id, activity_type_id, planned_date, planned_time, duration_minutes, title, notes, intensity, source, status, google_event_id, updated_at, google_synced_at'
+    'id, activity_type_id, planned_date, planned_time, duration_minutes, title, notes, intensity, source, status, google_event_id, updated_at, google_synced_at, running_workout_id'
 
 export type PlanRow = {
     id: string
@@ -96,6 +103,8 @@ export type PlanRow = {
     google_event_id: string | null
     updated_at: string
     google_synced_at: string | null
+    /** The running workout this session places (running plan spec §8), or null. */
+    running_workout_id: string | null
 }
 
 /** A row to insert; user_id is added by the writer from the session. */

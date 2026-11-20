@@ -27,6 +27,7 @@ export function planRow(overrides: Partial<PlanRow> = {}): PlanRow {
         google_event_id: null,
         updated_at: '2026-10-05T05:00:00+00:00',
         google_synced_at: null,
+        running_workout_id: null,
         ...overrides,
     }
 }
@@ -40,6 +41,7 @@ export function proposed(overrides: Partial<ProposedSession> = {}): ProposedSess
         title: 'Easy run',
         intensity: 'easy',
         notes: 'Zone 2, conversational.',
+        running_workout_id: null,
         ...overrides,
     }
 }

@@ -24,7 +24,7 @@ describe.skipIf(!stackIsUp)('runMorningPlanner', () => {
     let tennisId = ''
 
     const plan = (): AgentPlan => ({
-        plan: [{ date: '2026-10-07', activity_type_id: runId, start_time: '07:00', duration_minutes: 45, title: 'Easy run', intensity: 'easy', notes: 'Zone 2.' }],
+        plan: [{ date: '2026-10-07', activity_type_id: runId, start_time: '07:00', duration_minutes: 45, title: 'Easy run', intensity: 'easy', notes: 'Zone 2.', running_workout_id: null }],
         today: { headline: 'Easy day', guidance: 'HRV is low; tennis tonight is enough.' },
         push: { title: 'Easy day', body: 'Tennis tonight, easy run tomorrow.' },
         changes: 'Moved intervals to Friday.',
