@@ -15,11 +15,23 @@ describe('ThisWeek (§9.2 item 4)', () => {
             row({ id: 'b', slot: 2, title: 'Long run 14 km', distance: '14 km', target: '≤ 152 bpm', scheduled: 'Sat 28 Nov' }),
             row({ id: 'c', slot: 3, title: 'Easy 6 km + strides', status: 'missed' }),
         ]} />)
-        expect(screen.getAllByText('Not scheduled yet')).toHaveLength(2)
+        expect(screen.queryByText('Not scheduled yet')).toBeNull()
         expect(screen.getByText('Sat 28 Nov')).toBeInTheDocument()
         expect(screen.getByText('14 km · ≤ 152 bpm')).toBeInTheDocument()
         expect(screen.getByText('Done: 9.6 km · 5:02/km · 158 bpm')).toBeInTheDocument()
         expect(screen.getByText('Missed', { ignore: '.sr-only' })).toBeInTheDocument()
+    })
+
+    it('says "Not scheduled yet" only of a planned run with no session (Wave 2c plan decision C15)', () => {
+        render(<ThisWeek startsOn={null} workouts={[
+            row({ id: 'a', status: 'planned' }),
+            row({ id: 'b', slot: 2, status: 'completed', actual: '14.1 km · 5:44/km · 146 bpm' }),
+            row({ id: 'c', slot: 3, status: 'completed', actual: '6 km · 5:50/km · 144 bpm', scheduled: 'Thu 26 Nov' }),
+        ]} />)
+        const [planned, doneEarly, done] = screen.getAllByRole('listitem')
+        expect(within(planned).getByText('Not scheduled yet')).toBeInTheDocument()
+        expect(within(doneEarly).queryByText('Not scheduled yet')).toBeNull()
+        expect(within(done).getByText('Thu 26 Nov')).toBeInTheDocument()
     })
 
     it("gives each row's status icon a text equivalent, said once", () => {

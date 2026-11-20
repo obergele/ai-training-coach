@@ -9,7 +9,7 @@ const STATUS = { completed: 'Done', missed: 'Missed', planned: 'Planned' } as co
 /**
  * This week (running plan spec §9.2 item 4): one row per workout with its
  * scheduled day, title, distance, key target and status; tapping a row shows
- * its notes. Until Wave 2c no run is scheduled, so each reads "Not scheduled yet".
+ * its notes. A planned run with no session yet reads "Not scheduled yet"; a done or missed run whose session is gone shows no day (Wave 2c plan decision C15).
  */
 export function ThisWeek({ workouts, startsOn }: { workouts: WorkoutView[]; startsOn: string | null }) {
     return (
@@ -21,6 +21,7 @@ export function ThisWeek({ workouts, startsOn }: { workouts: WorkoutView[]; star
                 <ul className="divide-y rounded-lg border">
                     {workouts.map(w => {
                         const Icon = ICON[w.status]
+                        const day = w.scheduled ?? (w.status === 'planned' ? 'Not scheduled yet' : null)
                         return (
                             <li key={w.id}>
                                 <details>
@@ -28,7 +29,7 @@ export function ThisWeek({ workouts, startsOn }: { workouts: WorkoutView[]; star
                                         <Icon className={cn('mt-1 h-4 w-4 shrink-0', w.status === 'missed' ? 'text-destructive' : 'text-muted-foreground')} aria-hidden />
                                         <span className="sr-only">{STATUS[w.status]}</span>
                                         <span className="min-w-0 flex-1 space-y-0.5">
-                                            <span className="block text-xs text-muted-foreground">{w.scheduled ?? 'Not scheduled yet'}</span>
+                                            {day && <span className="block text-xs text-muted-foreground">{day}</span>}
                                             <span className="block font-medium leading-snug">{w.title}</span>
                                             <span className="block text-sm text-muted-foreground">{[w.distance, w.target].filter(Boolean).join(' · ')}</span>
                                             {w.actual && <span className="block text-sm">Done: {w.actual}</span>}

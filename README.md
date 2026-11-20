@@ -8,8 +8,8 @@ A mobile-first sports tracking web application built with Next.js (App Router), 
 - **History Tracking:** View your past sessions grouped by ISO week with expandable/collapsible headers (state persisted in your browser!).
 - **Analytics Dashboard:** Review weekly and monthly totals, activity breakdown charts, and a rolling 7/28-day load line chart.
 - **Mobile-first UI:** Sleek, bottom-navigation design tailored for mobile browsers.
-- **Morning Coach (owner):** every morning after the watch syncs, rewrites the next seven days of the plan from Garmin readiness with Claude, keeps Google Calendar in step, and sends a push with the day's focus. **Re-plan now** on `/plan` runs it on demand.
-- **Running plan (owner):** a 5K, 10K or half-marathon plan built from a goal time, a race day and current fitness, or a maintenance plan between races. The Running tab on `/plan` shows the goal check, this week's runs and a weekly-distance chart. Treadmill runs from December to February, outdoor runs the rest of the year.
+- **Morning Coach (owner):** every morning after the watch syncs, rewrites the next seven days of the plan from Garmin readiness with Claude, places the running plan's runs on days (softening one to an easy run on a poor-readiness morning), keeps Google Calendar in step, and sends a push with the day's focus. **Re-plan now** on `/plan` runs it on demand.
+- **Running plan (owner):** a 5K, 10K or half-marathon plan built from a goal time, a race day and current fitness, or a maintenance plan between races. The Running tab on `/plan` shows the goal check, this week's runs and a weekly-distance chart. Treadmill runs from December to February, outdoor runs the rest of the year. The Morning Coach schedules each run; the Running tab shows the day it is on.
 
 ## Requirements
 - Node.js 18+
