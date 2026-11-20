@@ -140,6 +140,7 @@ export function baseInputs(overrides: Partial<BriefInputs> = {}): BriefInputs {
             { id: RUN, name: 'Run', category: 'RUN' },
             { id: GYM, name: 'Gym', category: 'GYM' },
         ],
+        running: null,
         ...overrides,
     }
 }

@@ -6,6 +6,7 @@ import { fetchNaiveBusyIntervals } from '@/utils/google/naive-time'
 import { parseTrainingProfile } from '@/utils/planner/profile'
 import type { BusyInterval } from '@/utils/planner/schedule'
 import { windowDates } from './window'
+import { loadRunningInput } from './running-inputs'
 import { PLAN_ROW_COLUMNS, type BriefInputs, type GymLogInput, type PlanRow, type PlannerClock } from './types'
 
 /**
@@ -18,9 +19,20 @@ import { PLAN_ROW_COLUMNS, type BriefInputs, type GymLogInput, type PlanRow, typ
  * number today, and the brief's golden shape should not depend on that.
  */
 
-export type PlannerContext = { inputs: BriefInputs; google: GoogleAccess['status']; warnings: string[] }
+export type PlannerContext = {
+    inputs: BriefInputs
+    google: GoogleAccess['status']
+    warnings: string[]
+    /** Planned sessions before today that hold a run still planned (running plan Wave 2c, plan decision C3). */
+    earlierRunRows: PlanRow[]
+}
 export type LoadResult = { ok: true; context: PlannerContext } | { ok: false; error: string }
-export type LoadDeps = { getGoogleAccess: typeof getGoogleAccess; fetchNaiveBusyIntervals: typeof fetchNaiveBusyIntervals }
+export type LoadDeps = {
+    getGoogleAccess: typeof getGoogleAccess
+    fetchNaiveBusyIntervals: typeof fetchNaiveBusyIntervals
+    /** Defaults to the real read; a test swaps it. */
+    loadRunningInput?: typeof loadRunningInput
+}
 
 const DEFAULT_DEPS: LoadDeps = { getGoogleAccess, fetchNaiveBusyIntervals }
 const HISTORY_DAYS = 14
@@ -45,7 +57,7 @@ export async function loadPlannerContext(
     const historyFromInstant = fromZonedTime(`${historyFrom}T00:00:00`, clock.timezone).toISOString()
     const yesterday = format(addDays(today, -1), 'yyyy-MM-dd')
 
-    const [settings, metrics, activities, sessions, gym, weights, planRows, ownEvents, types] = await Promise.all([
+    const [settings, metrics, activities, sessions, gym, weights, planRows, ownEvents, types, running] = await Promise.all([
         supabase
             .from('planner_settings')
             .select('timezone, coach_notes, weekly_targets, commitments, timeframe_start, timeframe_end')
@@ -93,6 +105,8 @@ export async function loadPlannerContext(
             .not('google_event_id', 'is', null)
             .gte('planned_date', yesterday),
         supabase.from('activity_types').select('id, name, category').eq('user_id', userId),
+        // The running plan never fails the load (running plan spec §3.3): a failed read is a warning.
+        (deps.loadRunningInput ?? loadRunningInput)(supabase, userId, clock),
     ])
 
     const reads = {
@@ -118,6 +132,7 @@ export async function loadPlannerContext(
             : null,
     )
     if (warning) warnings.push(warning)
+    if (running.warning) warnings.push(running.warning)
 
     const gymLogs: GymLogInput[] = (gym.data ?? []).flatMap(row => {
         const exercise = Array.isArray(row.gym_exercises) ? row.gym_exercises[0] : row.gym_exercises
@@ -150,6 +165,7 @@ export async function loadPlannerContext(
         context: {
             google: access.status,
             warnings,
+            earlierRunRows: running.earlierRunRows,
             inputs: {
                 clock,
                 profile,
@@ -181,6 +197,7 @@ export async function loadPlannerContext(
                 busy,
                 ownEventIds: (ownEvents.data ?? []).map(r => r.google_event_id as string),
                 activityTypes: (types.data ?? []).map(t => ({ id: t.id, name: t.name, category: t.category })),
+                running: running.running,
             },
         },
     }

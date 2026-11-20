@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import type { Commitment, TrainingProfile, WeeklyTarget } from '@/utils/planner/profile'
 import type { BusyInterval } from '@/utils/planner/schedule'
+import type { Environment, Phase, Slot, Structure, WorkoutKind, WorkoutStatus } from '@/utils/running/plan/types'
 
 /**
  * The Morning Coach's shared contracts (spec §5-§8). Frozen by Wave 2's seed
@@ -159,6 +160,37 @@ export type PlannerClock = {
 }
 
 // ---------------------------------------------------------------------------
+// The running plan (running plan spec §8). The loader reads the workouts; the
+// brief turns the placeable ones into `prescribed`; code stamps each placed
+// run's title, notes and length from its workout after validation.
+// ---------------------------------------------------------------------------
+
+/** One running_workouts row, as the Morning Coach reads it. */
+export type RunWorkoutInput = {
+    id: string
+    /** The Monday of its week, yyyy-MM-dd. */
+    week_start: string
+    slot: Slot
+    phase: Phase
+    environment: Environment
+    kind: WorkoutKind
+    intensity: Intensity
+    est_minutes: number
+    title: string
+    notes: string
+    structure: Structure
+    status: WorkoutStatus
+}
+
+export type RunningInput = {
+    race_date: string | null
+    /** Every workout, any status, of the weeks the window touches. */
+    workouts: RunWorkoutInput[]
+    /** Today's latest running_reviews.summary, or null (plan decision C12). */
+    lastReview: string | null
+}
+
+// ---------------------------------------------------------------------------
 // The brief (spec §6.2): its inputs, as the loader fetches them, and the JSON
 // the model reads.
 // ---------------------------------------------------------------------------
@@ -238,6 +270,8 @@ export type BriefInputs = {
     /** Calendar event ids the user's own planned_sessions rows hold, any status (deviation D7). */
     ownEventIds: string[]
     activityTypes: ActivityTypeInput[]
+    /** Null when there is no running plan, or it could not be read (running plan spec §3.3, plan decision C2). */
+    running: RunningInput | null
 }
 
 export type BriefReadiness = MetricsInput
