@@ -87,7 +87,6 @@ export async function loadRestingMedian(supabase: SupabaseClient, userId: string
 }
 
 /** The generator's inputs from the database: recent volume and the resting-HR median. */
-/** The generator's inputs from the database: recent volume and the resting-HR median. */
 export async function loadGenerationInputs(supabase: SupabaseClient, userId: string, today: string, timezone: string) {
     // Five weeks before this Monday covers both the four complete weeks and the
     // last 30 days, with a day to spare for the timezone; volumeInputs filters exactly.
