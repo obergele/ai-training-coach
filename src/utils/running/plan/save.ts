@@ -9,8 +9,8 @@ import { weekStartOf, weeksBetween } from './season'
 import type { Fitness, ManualResult, PlanKind, RaceDistance, RunningPlanRow } from './types'
 
 /**
- * The Running tab's saves against the database (running plan spec §9.2;
- * Wave 2b B5–B11). The Server Actions validate, then call these. Every write
+ * The Running tab's saves against the database (running plan spec Â§9.2;
+ * Wave 2b B5â€“B11). The Server Actions validate, then call these. Every write
  * names user_id and runs under the caller's session. A database error throws
  * Error('<table> <step>: <code>'); a PlanInvariantError from the generator
  * passes through. A refusal the owner can act on is returned, not thrown.
@@ -98,15 +98,25 @@ async function writePlan(
         : await initialFitness(supabase, userId, ctx.today, goal.distance, result)
     if (!anchor) return { error: NEEDS_RESULT }
 
-    const plan = await upsertPlan(supabase, userId, { kind, ...goal, start_week: start, ...anchor }, stamp.toISOString())
+    // Creation stamps the backlog first and removes the plan row again if the first generation
+    // fails, so a retry starts from scratch instead of finding a half-made plan.
     if (!current) await stampHistoryReviewed(supabase, userId, start, ctx.timezone, stamp.toISOString())
+    const plan = await upsertPlan(supabase, userId, { kind, ...goal, start_week: start, ...anchor }, stamp.toISOString())
     if (current && current.kind !== kind) await clearPlannedFrom(supabase, userId, plan.id, start)
-    await regeneratePlan(supabase, userId, plan, { fromWeek: from, today: ctx.today, timezone: ctx.timezone, now: () => stamp })
+    try {
+        await regeneratePlan(supabase, userId, plan, { fromWeek: from, today: ctx.today, timezone: ctx.timezone, now: () => stamp })
+    } catch (err) {
+        if (!current) {
+            // Its workouts cascade. A failed cleanup must not hide the original error.
+            await supabase.from('running_plans').delete().eq('user_id', userId).eq('id', plan.id)
+        }
+        throw err
+    }
     return { ok: true, plan }
 }
 
 /**
- * Save goal (§9.2): a race plan for this distance, goal time and race day.
+ * Save goal (Â§9.2): a race plan for this distance, goal time and race day.
  * `input.result` is read only when the plan is created; afterwards the
  * fitness inputs own it (B8).
  */
@@ -117,7 +127,7 @@ export async function saveGoal(supabase: SupabaseClient, userId: string, input: 
     return warning ? { ok: true, warning } : { ok: true }
 }
 
-/** No race / Start maintenance plan (§9.2). Already a maintenance plan: nothing to do. */
+/** No race / Start maintenance plan (Â§9.2). Already a maintenance plan: nothing to do. */
 export async function startMaintenancePlan(supabase: SupabaseClient, userId: string, input: MaintenanceInput, ctx: SaveContext): Promise<SaveOutcome> {
     const current = await loadPlan(supabase, userId)
     if (current?.kind === 'maintenance') return { ok: true }
@@ -125,7 +135,7 @@ export async function startMaintenancePlan(supabase: SupabaseClient, userId: str
     return 'error' in out ? out : { ok: true }
 }
 
-/** Edit fitness inputs (§9.2): the result and the three HR values, then a regeneration from the first open week (B7–B9). */
+/** Edit fitness inputs (Â§9.2): the result and the three HR values, then a regeneration from the first open week (B7â€“B9). */
 export async function saveFitness(supabase: SupabaseClient, userId: string, input: FitnessInput, ctx: SaveContext): Promise<SaveOutcome> {
     const stamp = (ctx.now ?? (() => new Date()))()
     const current = await loadPlan(supabase, userId)

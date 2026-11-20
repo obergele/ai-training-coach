@@ -60,7 +60,7 @@ export async function loadPlan(supabase: SupabaseClient, userId: string): Promis
     return (data as RunningPlanRow | null) ?? null
 }
 
-/** The latest garmin_daily_metrics row that carries a race prediction (ง6.2), or null. */
+/** The latest garmin_daily_metrics row that carries a race prediction (ยง6.2), or null. */
 export async function loadPredictor(supabase: SupabaseClient, userId: string): Promise<PredictorRow | null> {
     const { data, error } = await supabase
         .from('garmin_daily_metrics')
@@ -74,7 +74,7 @@ export async function loadPredictor(supabase: SupabaseClient, userId: string): P
     return (data as PredictorRow | null) ?? null
 }
 
-/** The median of the last seven days' resting HR (ง4.4), or null. */
+/** The median of the last seven days' resting HR (ยง4.4), or null. */
 export async function loadRestingMedian(supabase: SupabaseClient, userId: string, today: string): Promise<number | null> {
     const { data, error } = await supabase
         .from('garmin_daily_metrics')
@@ -86,6 +86,7 @@ export async function loadRestingMedian(supabase: SupabaseClient, userId: string
     return medianRestingHr((data ?? []).map(m => (m.resting_hr as number | null) ?? null))
 }
 
+/** The generator's inputs from the database: recent volume and the resting-HR median. */
 /** The generator's inputs from the database: recent volume and the resting-HR median. */
 export async function loadGenerationInputs(supabase: SupabaseClient, userId: string, today: string, timezone: string) {
     // Five weeks before this Monday covers both the four complete weeks and the

@@ -1,19 +1,29 @@
 import { describe, it, expect, afterAll } from 'vitest'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { PASSWORD, checkStackIsUp, makeAdminClient, signIn } from '@/test/competition-fixtures'
+import { PlanInvariantError } from './generate'
 import { loadWorkouts } from './persist'
-import { NEEDS_RESULT, NO_PLAN, saveFitness, saveGoal, startMaintenancePlan, type SaveContext } from './save'
+import { NEEDS_RESULT, NO_PLAN, saveErrorCode, saveFitness, saveGoal, startMaintenancePlan, type SaveContext } from './save'
 import type { Fitness, ManualResult, RunningPlanRow } from './types'
 
 const stackIsUp = await checkStackIsUp()
 
-// Wednesday 18 November 2026, 10:00 in Helsinki: the plan starts this week (§6.1).
+// Wednesday 18 November 2026, 10:00 in Helsinki: the plan starts this week (Â§6.1).
 const CTX: SaveContext = { today: '2026-11-18', timezone: 'Europe/Helsinki', now: () => new Date('2026-11-18T08:00:00Z') }
 const RESULT: ManualResult = { distance_m: 5000, seconds: 1340, date: '2026-11-08' }
 const FITNESS: Fitness = {
     vdot: 45, source: 'manual', distance_m: 5000, seconds: 1308, date: '2026-11-10', confidence: 'high',
     last_raise_on: null, last_reanchor_on: null, last_detrain_on: null,
 }
+
+describe('saveErrorCode', () => {
+    it('passes a database step through and reduces anything else to its name', () => {
+        expect(saveErrorCode(new Error('running_plans upsert: 23505'))).toBe('running_plans upsert: 23505')
+        expect(saveErrorCode(new Error('boom with spaces and a payload {"hr":190}'))).toBe('unexpected: Error')
+        expect(saveErrorCode(new PlanInvariantError(['x']))).toBe('unexpected: PlanInvariantError')
+        expect(saveErrorCode('nope')).toBe('unexpected: unknown')
+    })
+})
 
 describe.skipIf(!stackIsUp)('saving the Running tab', () => {
     const admin = makeAdminClient()
@@ -94,7 +104,7 @@ describe.skipIf(!stackIsUp)('saving the Running tab', () => {
         })
     })
 
-    it('a goal change keeps the start and the fitness, regenerates from the first open week, refuses an earlier race day; "No race" then restarts as maintenance (B5–B7, B10)', async () => {
+    it('a goal change keeps the start and the fitness, regenerates from the first open week, refuses an earlier race day; "No race" then restarts as maintenance (B5â€“B7, B10)', async () => {
         const { user, userId } = await makeUser()
         expect(await saveGoal(user, userId, { distance: 'half', goal_seconds: 6300, race_date: '2027-04-11', result: RESULT }, CTX)).toEqual({ ok: true })
         const plan = (await planRow(userId))!
@@ -106,7 +116,7 @@ describe.skipIf(!stackIsUp)('saving the Running tab', () => {
         const restOfThisWeek = rows.filter(r => r.week_start === '2026-11-16' && r.slot !== 1).map(r => [r.id, r.distance_km, r.title])
 
         // The goal changes: a later race, a faster time.
-        expect(await saveGoal(user, userId, { distance: 'half', goal_seconds: 6000, race_date: '2027-05-09', result: null }, CTX)).toEqual({ ok: true })
+        expect(await saveGoal(user, userId, { distance: 'half', goal_seconds: 6000, race_date: '2027-05-09', result: { distance_m: 10000, seconds: 2700, date: '2026-11-15' } }, CTX)).toEqual({ ok: true })
         expect(await planRow(userId)).toMatchObject({ goal_seconds: 6000, race_date: '2027-05-09', start_week: '2026-11-16', fitness: plan.fitness })
         const after = await loadWorkouts(user, userId, plan.id)
         expect(after.find(r => r.id === monday.id)).toMatchObject({ status: 'completed', garmin_activity_id: run })
@@ -125,6 +135,9 @@ describe.skipIf(!stackIsUp)('saving the Running tab', () => {
         const future = (await loadWorkouts(user, userId, plan.id)).filter(r => r.week_start >= '2026-11-23')
         expect([...new Set(future.map(r => r.week_start))]).toEqual(['2026-11-23', '2026-11-30', '2026-12-07', '2026-12-14'])
         expect(future.every(r => r.phase.startsWith('maintenance'))).toBe(true)
+
+        // A change of kind stamps nothing (B11): the run before the new start is still unreviewed.
+        expect(await reviewedAt(userId, run)).toBeNull()
 
         // Again: nothing to do.
         expect(await startMaintenancePlan(user, userId, { result: null }, { ...CTX, now: () => new Date('2026-11-18T09:00:00Z') })).toEqual({ ok: true })
