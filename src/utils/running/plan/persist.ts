@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { formatInTimeZone } from 'date-fns-tz'
 import { RUNNING_SPORTS } from '@/utils/garmin/sports'
+import type { PredictorRow } from './anchor'
 import { RECENT_WEEKS, RESTING_HR_DAYS } from './constants'
 import { generatePlan, type GenerateInput } from './generate'
 import { addDays, weekStartOf } from './season'
@@ -53,6 +54,38 @@ export async function loadWorkouts(supabase: SupabaseClient, userId: string, pla
     return (data ?? []).map(r => toWorkoutRow(r as Record<string, unknown>))
 }
 
+export async function loadPlan(supabase: SupabaseClient, userId: string): Promise<RunningPlanRow | null> {
+    const { data, error } = await supabase.from('running_plans').select('*').eq('user_id', userId).maybeSingle()
+    if (error) throw new Error(`running_plans read: ${error.code}`)
+    return (data as RunningPlanRow | null) ?? null
+}
+
+/** The latest garmin_daily_metrics row that carries a race prediction (§6.2), or null. */
+export async function loadPredictor(supabase: SupabaseClient, userId: string): Promise<PredictorRow | null> {
+    const { data, error } = await supabase
+        .from('garmin_daily_metrics')
+        .select('date, race_pred_5k_seconds, race_pred_10k_seconds, race_pred_half_seconds')
+        .eq('user_id', userId)
+        .or('race_pred_5k_seconds.not.is.null,race_pred_10k_seconds.not.is.null,race_pred_half_seconds.not.is.null')
+        .order('date', { ascending: false })
+        .limit(1)
+        .maybeSingle()
+    if (error) throw new Error(`garmin_daily_metrics predictor: ${error.code}`)
+    return (data as PredictorRow | null) ?? null
+}
+
+/** The median of the last seven days' resting HR (§4.4), or null. */
+export async function loadRestingMedian(supabase: SupabaseClient, userId: string, today: string): Promise<number | null> {
+    const { data, error } = await supabase
+        .from('garmin_daily_metrics')
+        .select('resting_hr')
+        .eq('user_id', userId)
+        .gte('date', addDays(today, -(RESTING_HR_DAYS - 1)))
+        .lte('date', today)
+    if (error) throw new Error(`garmin_daily_metrics read: ${error.code}`)
+    return medianRestingHr((data ?? []).map(m => (m.resting_hr as number | null) ?? null))
+}
+
 /** The generator's inputs from the database: recent volume and the resting-HR median. */
 export async function loadGenerationInputs(supabase: SupabaseClient, userId: string, today: string, timezone: string) {
     // Five weeks before this Monday covers both the four complete weeks and the
@@ -84,14 +117,7 @@ export async function loadGenerationInputs(supabase: SupabaseClient, userId: str
         recent_weekly_km: volumeInputs(all, today).recent_weekly_km,
         longest_30d_km: volumeInputs(all.filter(r => !raceIds.has(r.id)), today).longest_30d_km,
     }
-    const metrics = await supabase
-        .from('garmin_daily_metrics')
-        .select('resting_hr')
-        .eq('user_id', userId)
-        .gte('date', addDays(today, -(RESTING_HR_DAYS - 1)))
-        .lte('date', today)
-    if (metrics.error) throw new Error(`garmin_daily_metrics read: ${metrics.error.code}`)
-    const restingMedian = medianRestingHr((metrics.data ?? []).map(m => (m.resting_hr as number | null) ?? null))
+    const restingMedian = await loadRestingMedian(supabase, userId, today)
     return { volume, restingMedian }
 }
 
