@@ -1,8 +1,9 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { fromZonedTime } from 'date-fns-tz'
 import { RUNNING_SPORTS } from '@/utils/garmin/sports'
+import { raceRowOf } from '@/utils/running/coach/reconcile'
 import { applyManualHr } from './hr-inputs'
-import { firstOpenWeek, raceDateProblem, resolveFitness, startWeekFor } from './lifecycle'
+import { firstOpenWeek, raceDateProblem, resolveFitness, startWeekFor, unresolvedRaceProblem } from './lifecycle'
 import { loadPlan, loadPredictor, loadWorkouts, regeneratePlan } from './persist'
 import { shortPlanWarning } from './phases'
 import { weekStartOf, weeksBetween } from './season'
@@ -32,6 +33,21 @@ export function saveErrorCode(err: unknown): string {
 }
 
 type PlanFields = Pick<RunningPlanRow, 'kind' | 'distance' | 'goal_seconds' | 'race_date' | 'start_week' | 'fitness' | 'manual_result'>
+
+/** The fields writePlan writes, as the plan holds them: what a failed save restores. */
+const planFieldsOf = (p: RunningPlanRow): PlanFields => ({
+    kind: p.kind, distance: p.distance, goal_seconds: p.goal_seconds, race_date: p.race_date, start_week: p.start_week, fitness: p.fitness, manual_result: p.manual_result,
+})
+
+/**
+ * A write that undoes a save whose regeneration failed (final review FIX 1,
+ * FIX 7). Its own failure is logged by code only and never hides the original
+ * error, which the caller rethrows.
+ */
+async function undo(step: string, write: PromiseLike<{ error: { code: string } | null }>): Promise<void> {
+    const { error } = await write
+    if (error) console.error(`${step} failed:`, error.code)
+}
 
 async function upsertPlan(supabase: SupabaseClient, userId: string, fields: PlanFields, stamp: string): Promise<RunningPlanRow> {
     const { data, error } = await supabase
@@ -87,6 +103,10 @@ async function writePlan(
     const workouts = current ? await loadWorkouts(supabase, userId, current.id) : []
     const start = startWeekFor(current, kind, workouts, ctx.today)
     const from = firstOpenWeek(workouts, ctx.today, start)
+    const unresolved = unresolvedRaceProblem({
+        current, raceRow: current ? raceRowOf(workouts, current) : undefined, today: ctx.today, from, changingRace: kind === 'race',
+    })
+    if (unresolved) return { error: unresolved }
     if (goal.race_date) {
         const problem = raceDateProblem(goal.race_date, from)
         if (problem) return { error: problem }
@@ -99,16 +119,20 @@ async function writePlan(
     if (!anchor) return { error: NEEDS_RESULT }
 
     // Creation stamps the backlog first and removes the plan row again if the first generation
-    // fails, so a retry starts from scratch instead of finding a half-made plan.
+    // fails, so a retry starts from scratch instead of finding a half-made plan. A change to an
+    // existing plan puts its row back instead, so the next save sees the old kind and goal; the
+    // planned rows a change of kind cleared stay gone, and that next save regenerates them.
     if (!current) await stampHistoryReviewed(supabase, userId, start, ctx.timezone, stamp.toISOString())
     const plan = await upsertPlan(supabase, userId, { kind, ...goal, start_week: start, ...anchor }, stamp.toISOString())
-    if (current && current.kind !== kind) await clearPlannedFrom(supabase, userId, plan.id, start)
     try {
+        if (current && current.kind !== kind) await clearPlannedFrom(supabase, userId, plan.id, start)
         await regeneratePlan(supabase, userId, plan, { fromWeek: from, today: ctx.today, timezone: ctx.timezone, now: () => stamp })
     } catch (err) {
-        if (!current) {
-            // Its workouts cascade. A failed cleanup must not hide the original error.
-            await supabase.from('running_plans').delete().eq('user_id', userId).eq('id', plan.id)
+        if (current) {
+            await undo('running_plans restore', supabase.from('running_plans').update(planFieldsOf(current)).eq('user_id', userId).eq('id', current.id))
+        } else {
+            // Its workouts cascade.
+            await undo('running_plans cleanup', supabase.from('running_plans').delete().eq('user_id', userId).eq('id', plan.id))
         }
         throw err
     }
@@ -150,16 +174,23 @@ export async function saveFitness(supabase: SupabaseClient, userId: string, inpu
     })
     if (!fitness) return { error: NEEDS_RESULT }
     const hr = applyManualHr(current.hr, { max: input.max_hr, rest: input.rest_hr, lthr: input.lthr })
+    const workouts = await loadWorkouts(supabase, userId, current.id)
     const { error } = await supabase
         .from('running_plans')
         .update({ fitness, manual_result: input.result, hr, updated_at: stamp.toISOString() })
         .eq('user_id', userId)
         .eq('id', current.id)
     if (error) throw new Error(`running_plans update: ${error.code}`)
-    const workouts = await loadWorkouts(supabase, userId, current.id)
     const plan: RunningPlanRow = { ...current, fitness, manual_result: input.result, hr }
-    await regeneratePlan(supabase, userId, plan, {
-        fromWeek: firstOpenWeek(workouts, ctx.today, current.start_week), today: ctx.today, timezone: ctx.timezone, now: () => stamp,
-    })
+    try {
+        await regeneratePlan(supabase, userId, plan, {
+            fromWeek: firstOpenWeek(workouts, ctx.today, current.start_week), today: ctx.today, timezone: ctx.timezone, now: () => stamp,
+        })
+    } catch (err) {
+        // The inputs go back to the ones the plan's workouts were generated from.
+        const restored = { fitness: current.fitness, manual_result: current.manual_result, hr: current.hr }
+        await undo('running_plans restore', supabase.from('running_plans').update(restored).eq('user_id', userId).eq('id', current.id))
+        throw err
+    }
     return { ok: true }
 }

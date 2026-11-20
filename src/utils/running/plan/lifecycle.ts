@@ -50,6 +50,35 @@ export function raceDateProblem(raceDate: string, firstOpen: string): string | n
     return `Pick a race day on or after ${format(parseISO(firstOpen), 'EEE d MMM')}: the plan can only change from that week.`
 }
 
+/**
+ * Null when a save may replace the current plan's race; otherwise why not
+ * (final review FIX 1). Only a race plan whose race row is still planned
+ * matters. From race day on, until the morning review records the race,
+ * neither a new goal nor No race may replace it: either loses its result.
+ * Before race day, once race week holds a completed or missed run, the race
+ * row lies before the first open week, so a new goal would leave it beside
+ * the new race (invariant 4); No race stays open, because a maintenance
+ * generation counts no race.
+ */
+export function unresolvedRaceProblem(input: {
+    current: { kind: PlanKind; race_date: string | null } | null
+    raceRow: LockRow | undefined
+    today: string
+    from: string
+    /** True for Save goal, false for No race. */
+    changingRace: boolean
+}): string | null {
+    const { current, raceRow } = input
+    if (current?.kind !== 'race' || !current.race_date || raceRow?.status !== 'planned') return null
+    if (current.race_date <= input.today) {
+        return `Your race on ${format(parseISO(current.race_date), 'EEE d MMM')} hasn't been recorded yet. Set your next goal once the morning review has recorded it.`
+    }
+    if (input.changingRace && raceRow.week_start < input.from) {
+        return "Your race week has started, so the race can't change now. Tap No race first, then save your new goal."
+    }
+    return null
+}
+
 const sameResult = (a: ManualResult | null, b: ManualResult | null) =>
     a === b || (a !== null && b !== null && a.distance_m === b.distance_m && a.seconds === b.seconds && a.date === b.date)
 

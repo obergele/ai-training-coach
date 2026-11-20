@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import type { PredictorRow } from './anchor'
-import { firstOpenWeek, raceDateProblem, resolveFitness, startWeekFor, type LockRow } from './lifecycle'
+import { firstOpenWeek, raceDateProblem, resolveFitness, startWeekFor, unresolvedRaceProblem, type LockRow } from './lifecycle'
 import type { Fitness, ManualResult, WorkoutStatus } from './types'
 
 // Wednesday 18 November 2026: this week is the week of Monday 16 November.
@@ -47,6 +47,50 @@ describe('raceDateProblem (B7)', () => {
 
     it('names the first week a race can go in', () => {
         expect(raceDateProblem('2026-11-21', '2026-11-23')).toBe('Pick a race day on or after Mon 23 Nov: the plan can only change from that week.')
+    })
+})
+
+describe('unresolvedRaceProblem (final review FIX 1)', () => {
+    // A 10K on Sunday 29 November: race week is the week of Monday 23 November.
+    const racePlan = { kind: 'race' as const, race_date: '2026-11-29' }
+    const raceRow = row('2026-11-23', 'planned')
+    const base = { current: racePlan, raceRow, today: '2026-11-18', from: '2026-11-16' }
+    const UNRECORDED = "Your race on Sun 29 Nov hasn't been recorded yet. Set your next goal once the morning review has recorded it."
+    const WEEK_STARTED = "Your race week has started, so the race can't change now. Tap No race first, then save your new goal."
+
+    it('has nothing to say without a plan, on a maintenance plan, or once the race row is completed or missed', () => {
+        for (const changingRace of [true, false]) {
+            expect(unresolvedRaceProblem({ ...base, current: null, raceRow: undefined, changingRace })).toBeNull()
+            expect(unresolvedRaceProblem({ ...base, current: { kind: 'maintenance', race_date: null }, raceRow: undefined, changingRace })).toBeNull()
+            expect(unresolvedRaceProblem({ ...base, today: '2026-11-30', from: '2026-11-30', raceRow: row('2026-11-23', 'completed'), changingRace })).toBeNull()
+            expect(unresolvedRaceProblem({ ...base, today: '2026-11-30', from: '2026-11-30', raceRow: row('2026-11-23', 'missed'), changingRace })).toBeNull()
+        }
+    })
+
+    it('refuses a new goal and No race on race day', () => {
+        const raceDay = { ...base, today: '2026-11-29', from: '2026-11-30' }
+        expect(unresolvedRaceProblem({ ...raceDay, changingRace: true })).toBe(UNRECORDED)
+        expect(unresolvedRaceProblem({ ...raceDay, changingRace: false })).toBe(UNRECORDED)
+        // Nothing done in race week yet: the race row is still in the open week, and race day still holds.
+        expect(unresolvedRaceProblem({ ...raceDay, from: '2026-11-23', changingRace: true })).toBe(UNRECORDED)
+    })
+
+    it('refuses both after race day while the race row is still planned', () => {
+        const after = { ...base, today: '2026-12-01', from: '2026-11-30' }
+        expect(unresolvedRaceProblem({ ...after, changingRace: true })).toBe(UNRECORDED)
+        expect(unresolvedRaceProblem({ ...after, changingRace: false })).toBe(UNRECORDED)
+    })
+
+    it('refuses a new goal, but allows No race, once race week holds a done run and the race is still ahead', () => {
+        const started = { ...base, today: '2026-11-25', from: '2026-11-30' }
+        expect(unresolvedRaceProblem({ ...started, changingRace: true })).toBe(WEEK_STARTED)
+        expect(unresolvedRaceProblem({ ...started, changingRace: false })).toBeNull()
+    })
+
+    it('has nothing to say in an ordinary week, race week included while nothing in it is done', () => {
+        expect(unresolvedRaceProblem({ ...base, changingRace: true })).toBeNull()
+        expect(unresolvedRaceProblem({ ...base, today: '2026-11-25', from: '2026-11-23', changingRace: true })).toBeNull()
+        expect(unresolvedRaceProblem({ ...base, changingRace: false })).toBeNull()
     })
 })
 

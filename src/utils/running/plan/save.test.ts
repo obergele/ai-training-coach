@@ -144,6 +144,33 @@ describe.skipIf(!stackIsUp)('saving the Running tab', () => {
         expect((await planRow(userId))!.generated_at).toBe(maintenance.generated_at)
     })
 
+    it('refuses a new goal once race week has started, and both saves from race day until the race is recorded, writing nothing (final review FIX 1)', async () => {
+        const { user, userId } = await makeUser()
+        expect(await saveGoal(user, userId, { distance: '10k', goal_seconds: 2700, race_date: '2026-11-29', result: RESULT }, CTX)).toMatchObject({ ok: true })
+        const plan = (await planRow(userId))!
+        const tuesday = (await loadWorkouts(user, userId, plan.id)).find(r => r.week_start === '2026-11-23' && r.kind !== 'race')!
+        const run = await seedRun(userId, '2026-11-24T05:00:00Z', 6)
+        const done = await admin.from('running_workouts').update({ status: 'completed', garmin_activity_id: run }).eq('id', tuesday.id)
+        expect(done.error).toBeNull()
+        const moved = { distance: '10k' as const, goal_seconds: 2700, race_date: '2026-12-13', result: null }
+
+        const wednesday = { ...CTX, today: '2026-11-25', now: () => new Date('2026-11-25T08:00:00Z') }
+        expect(await saveGoal(user, userId, moved, wednesday)).toEqual({
+            error: "Your race week has started, so the race can't change now. Tap No race first, then save your new goal.",
+        })
+        const unrecorded = { error: "Your race on Sun 29 Nov hasn't been recorded yet. Set your next goal once the morning review has recorded it." }
+        for (const today of ['2026-11-29', '2026-11-30']) {
+            const ctx = { ...CTX, today, now: () => new Date(`${today}T08:00:00Z`) }
+            expect(await saveGoal(user, userId, moved, ctx)).toEqual(unrecorded)
+            expect(await startMaintenancePlan(user, userId, { result: null }, ctx)).toEqual(unrecorded)
+        }
+        expect(await planRow(userId)).toEqual(plan)
+
+        // No race stays open while the race is still ahead: the maintenance generation counts no race.
+        expect(await startMaintenancePlan(user, userId, { result: null }, wednesday)).toEqual({ ok: true })
+        expect(await planRow(userId)).toMatchObject({ kind: 'maintenance', start_week: '2026-11-30' })
+    })
+
     it("starts a second race after a completed one, keeping the old race as history (B5)", async () => {
         const { user, userId } = await makeUser()
         const raced = await seedRun(userId, '2026-10-11T07:00:00Z', 10)
