@@ -9,9 +9,10 @@ const TRIGGER = 'h-auto min-h-11 rounded-full px-4 text-sm font-medium'
 /**
  * The plan page's two views (running plan spec §9.1, decision 12; Wave 2b
  * B14): Radix tabs, styled as the Arena's pill in theme tokens. A change
- * rewrites ?tab= with replaceState, keeping every other parameter, so it is
- * never a navigation. Both panels stay mounted (forceMount, hidden by class),
- * so the WeeklyPlanner's unsaved edits survive a look at the Running tab.
+ * rewrites ?tab= with replaceState, keeping every other parameter and the
+ * #hash, so it is never a navigation. Both panels stay mounted (forceMount,
+ * hidden by class), so the WeeklyPlanner's unsaved edits survive a look at
+ * the Running tab.
  */
 export function PlanTabs({ initialTab, overall, running }: { initialTab: PlanTab; overall: ReactNode; running: ReactNode }) {
     const [tab, setTab] = useState<PlanTab>(initialTab)
@@ -21,7 +22,7 @@ export function PlanTabs({ initialTab, overall, running }: { initialTab: PlanTab
         setTab(next)
         const params = new URLSearchParams(window.location.search)
         params.set('tab', next)
-        window.history.replaceState(null, '', `${window.location.pathname}?${params.toString()}`)
+        window.history.replaceState(null, '', `${window.location.pathname}?${params.toString()}${window.location.hash}`)
     }
 
     return (
