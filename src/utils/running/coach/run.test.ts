@@ -297,5 +297,29 @@ describe.skipIf(!stackIsUp)('runRunningCoach', () => {
                 from.mockRestore()
             }
         })
+
+        it('merges Garmin HR onto a fresh read, so a manual value saved during the run survives (B9)', async () => {
+            const fresh = await makeUser(true)
+            const d = deps({
+                fetchHrInputs: vi.fn<typeof fetchHrInputs>().mockResolvedValue({ values: { max: 190, lthr: 172 }, warnings: [] }),
+                // The Running tab saves a manual resting HR while the stage sits between its read and its write.
+                applyReconcile: vi.fn<typeof applyReconcile>().mockImplementation(async () => {
+                    const { error } = await admin.from('running_plans')
+                        .update({ hr: { max: { value: 186, source: 'manual' }, rest: { value: 52, source: 'manual' } } })
+                        .eq('user_id', fresh.userId)
+                    expect(error).toBeNull()
+                    return { status: 'done', applied: [], activities: [] }
+                }),
+            })
+            const result = await runRunningCoach(fresh.user, fresh.userId, args(fresh.plannerRunId, new GarminClient()), d)
+
+            expect(result).toMatchObject({ status: 'done', warnings: [] })
+            const { data } = await admin.from('running_plans').select('hr').eq('user_id', fresh.userId).single()
+            expect(data!.hr).toEqual({
+                max: { value: 186, source: 'manual' },
+                rest: { value: 52, source: 'manual' },
+                lthr: { value: 172, source: 'garmin' },
+            })
+        })
     })
 })
