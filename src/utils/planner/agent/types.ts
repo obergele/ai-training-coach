@@ -119,6 +119,8 @@ export type NewPlanRow = {
     notes: string | null
     intensity: Intensity | null
     source: 'agent' | 'commitment'
+    /** Set only on a run the coach placed (running plan spec §8). */
+    running_workout_id?: string
 }
 
 export type SessionPatch = {
@@ -127,6 +129,9 @@ export type SessionPatch = {
     title: string
     notes: string
     intensity: Intensity
+    /** Set only when a run moves (plan decisions C3, C9); an update never changes running_workout_id. */
+    planned_date?: string
+    activity_type_id?: string
 }
 
 /** diffPlan's verdict. Row ids only; the writer looks rows up again. */
