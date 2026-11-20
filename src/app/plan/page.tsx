@@ -14,6 +14,7 @@ import { PlanTabs } from './plan-tabs'
 import { parsePlanTab } from './plan-tab'
 import { RunningTab } from './running/running-tab'
 import { saveFitnessInputs, saveRunningGoal, startMaintenance } from './running/actions'
+import { saveErrorCode } from '@/utils/running/plan/save'
 import { loadRunningView } from '@/utils/running/tab/load'
 import type { RunningView } from '@/utils/running/tab/view'
 
@@ -87,8 +88,7 @@ export default async function PlanPage({ searchParams }: { searchParams: Promise
     try {
         runningView = await loadRunningView(supabase, userId, todayStr, timezone)
     } catch (err) {
-        const code = err instanceof Error && /^[a-z_]+ [a-z_ ]+: [0-9A-Za-z_]+$/.test(err.message) ? err.message : 'unexpected'
-        console.error('Running tab load failed:', code)
+        console.error('Running tab load failed:', saveErrorCode(err))
     }
 
     return (
