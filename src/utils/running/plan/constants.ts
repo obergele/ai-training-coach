@@ -159,3 +159,8 @@ export const MAINTENANCE_EXTEND_BELOW_WEEKS = 2
 // ── §7.2 The Running Coach's code steps ──────────────────────────────────
 /** Plan decision (final review): a failed activities fetch must not make a missed race irreversible. A planned workout is marked missed only this many days after its week ends. */
 export const MISSED_GRACE_DAYS = 2
+
+// ── Wave 2b: the Running tab's inputs ────────────────────────────────────
+/** Plan decision B12: a result outside this VDOT range is refused, so no 0, NaN or absurd anchor reaches the model. Daniels' tables span 30–85; 20 leaves room for a beginner. */
+export const VDOT_MIN = 20
+export const VDOT_MAX = 85
