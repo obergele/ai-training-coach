@@ -16,7 +16,7 @@ import {
     type VolumeMetric,
 } from '@/utils/gym/stats'
 import { GymStatsChart } from './gym-stats-chart'
-import { SegmentedControl } from './segmented-control'
+import { SegmentedControl } from '@/components/segmented-control'
 
 type View = 'repmax' | 'volume'
 
