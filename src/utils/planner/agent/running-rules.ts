@@ -35,12 +35,12 @@ export function runViolations(plan: AgentPlan, brief: Brief): string[] {
             }
             return
         }
-        count.set(id, (count.get(id) ?? 0) + 1)
         const run = prescribed.get(id)
         if (!run) {
             violations.push(`${label(index)}: running_workout_id ${id} is not one of running.prescribed.`)
             return
         }
+        count.set(id, (count.get(id) ?? 0) + 1)
         if (session.activity_type_id !== run.activity_type_id) {
             violations.push(`${label(index)}: run ${id} must use activity_type_id ${run.activity_type_id}.`)
         }

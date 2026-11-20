@@ -102,6 +102,7 @@ function closest(candidates: readonly RunningWorkoutRow[], km: number): RunningW
 /**
  * 1. Match: the session-linked workout on the run's date, else the unmatched
  * planned workout of the same week with the closest distance, else unplanned.
+ * The caller's `eligible` keeps a workout whose session is dated after the run out of the week fallback (Wave 2c C11).
  * In the week fallback an eligible race or time trial comes before a closer
  * distance: `eligible` has already proven the run reads as one (final review
  * F1). Runs are taken oldest first, so an earlier run claims its workout first.

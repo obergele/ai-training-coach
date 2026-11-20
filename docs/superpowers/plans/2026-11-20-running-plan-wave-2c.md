@@ -123,8 +123,8 @@ numbers.
   is matched by that id, never by date + type + ordinal. If it is proposed unchanged it is kept;
   otherwise it is updated, with `planned_date` and `activity_type_id` in the patch. An update never
   changes `running_workout_id`. A run session in the window whose run is not proposed is cancelled.
-  That happens when the run was done early, when the coach left it out, or when it is no longer
-  prescribed (C2). Unlinked rows and unlinked proposals keep the date + type + ordinal path. While
+  That happens when the coach left the run out, when it is no longer
+  prescribed (C2), or when the run was done earlier the same day than its session. A run done on an earlier day than its session does not match that workout (C11), so its session stays. Unlinked rows and unlinked proposals keep the date + type + ordinal path. While
   a plan exists, no RUN or TREADMILL proposal is unlinked, so a manual run row is cancelled and the
   coach's linked run replaces it. The WeeklyPlanner's manual save still replaces the whole plan
   from today. The next morning re-links the runs.
@@ -156,8 +156,8 @@ numbers.
   claude-api reference lists `anyOf` and the `null` type among the keywords structured outputs
   honours, and lists no type arrays.
 - **C15 — "Not scheduled yet" is for planned runs only.** On the Running tab, a done or missed run
-  with no planned session shows no day line. After C9 a run done early has its session cancelled,
-  and reading "Not scheduled yet" under a ✓ would be wrong. It is the only change to the tab.
+  with no planned session shows no day line. A run done earlier the same day than its session has that session cancelled (C9), and a run the coach left out may still be run and matched;
+  reading "Not scheduled yet" under a ✓ would be wrong. It is the only change to the tab.
 - **C16 — A save on the Running tab reaches the sessions at the next Morning Coach run.** A
   regeneration keeps workout ids, so links survive. Each morning stamps the runs again, and the
   diff updates any session whose title, notes or length changed. A slot the regeneration deletes

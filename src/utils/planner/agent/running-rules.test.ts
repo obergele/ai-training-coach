@@ -22,6 +22,13 @@ function violationsOf(plan: ProposedSession[], brief = runBrief): string[] {
 }
 
 describe('runViolations (running plan spec §8)', () => {
+    it('counts only prescribed runs towards placing a run twice (roborev 314)', () => {
+        expect(violationsOf([tempo({ running_workout_id: 'w-easy' }), tempo({ running_workout_id: 'w-easy', date: '2026-10-09' })])).toEqual([
+            'plan[0] (2026-10-08 07:00): running_workout_id w-easy is not one of running.prescribed.',
+            'plan[1] (2026-10-09 07:00): running_workout_id w-easy is not one of running.prescribed.',
+        ])
+    })
+
     it('accepts every prescribed run placed as prescribed, through the whole validator', () => {
         expect(validateAgentPlan(agentPlan([tempo(), long(), intervals()]), runBrief)).toEqual({ ok: true })
     })

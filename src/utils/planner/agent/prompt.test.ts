@@ -23,6 +23,10 @@ describe('SYSTEM_PROMPT', () => {
         expect(SYSTEM_PROMPT).toContain('Space the runs out')
         expect(SYSTEM_PROMPT).toContain('the long run (slot 2) on a day with room for it')
         expect(SYSTEM_PROMPT).toContain('The app writes each run\'s title and notes')
+        expect(SYSTEM_PROMPT).toContain('It is never softened.')
+        expect(SYSTEM_PROMPT).toContain('may instead wait for a later morning; leaving it out then needs no reason')
+        expect(SYSTEM_PROMPT).toContain('with the same intensity and duration_minutes; the title and notes you give do not matter')
+        expect(SYSTEM_PROMPT).toContain('A run is matched differently: see Running plan.')
     })
 
     it('carries nothing that varies per run (it is the cacheable prefix)', () => {
