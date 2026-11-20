@@ -99,6 +99,19 @@ describe.skipIf(!stackIsUp)('loadPlannerContext', () => {
         expect(inputs.busy).toEqual([])
         expect(inputs.activityTypes.map(t => t.name).sort()).toEqual(['Run', 'Tennis'])
         expect(notConnected.fetchNaiveBusyIntervals).not.toHaveBeenCalled()
+        // No running_plans row: no running block and no earlier run sessions (running plan Wave 2c, C2).
+        expect(inputs.running).toBeNull()
+        expect(result.context.earlierRunRows).toEqual([])
+    })
+
+    it('plans on when the running plan cannot be read, with a warning (running plan spec §3.3)', async () => {
+        const result = await loadPlannerContext(user, userId, CLOCK, {
+            ...notConnected,
+            loadRunningInput: async () => ({ running: null, earlierRunRows: [], warning: 'running plan not read (running_plans read: 42501): runs planned from the weekly targets' }),
+        })
+        expect(result.ok).toBe(true)
+        expect(result.ok && result.context.inputs.running).toBeNull()
+        expect(result.ok && result.context.warnings).toContain('running plan not read (running_plans read: 42501): runs planned from the weekly targets')
     })
 
     it('reads the calendar for the window when Google is connected', async () => {

@@ -316,9 +316,33 @@ describe('reconcile', () => {
             expect(raceDay.matches.find(m => m.garmin_activity_id === 4)?.workout_id).toBe('race')
         })
 
-        it('does not let an earlier run take a workout linked to a session on a later date', () => {
-            const out = reconcile(input({ today: '2026-11-27', activities: [run(3, '2026-11-24', 9.7)], sessions: [{ planned_date: '2026-11-26', running_workout_id: 'w4' }], runDates: ['2026-11-22', '2026-11-24'] }))
-            expect(out.matches.map(m => m.workout_id)).toEqual(['w6'])
+        it('lets a run done a day early take its later-scheduled workout when it covers it (owner decision C18)', () => {
+            const out = reconcile(input({ today: '2026-11-27', activities: [run(3, '2026-11-25', 12.8)], sessions: [{ planned_date: '2026-11-26', running_workout_id: 'w5' }], runDates: ['2026-11-22', '2026-11-25'] }))
+            expect(out.matches.map(m => m.workout_id)).toEqual(['w5'])
+            expect(out.applied).toContainEqual({ step: 'match', garmin_activity_id: 3, workout_id: 'w5', via: 'week' })
+        })
+
+        it('never lets an extra short run take a workout scheduled later in its week (C18)', () => {
+            const later = [
+                { planned_date: '2026-11-25', running_workout_id: 'w4' },
+                { planned_date: '2026-11-28', running_workout_id: 'w5' },
+                { planned_date: '2026-11-27', running_workout_id: 'w6' },
+            ]
+            const out = reconcile(input({ today: '2026-11-27', activities: [run(3, '2026-11-24', 4)], sessions: later, runDates: ['2026-11-22', '2026-11-24'] }))
+            expect(out.matches).toEqual([])
+            expect(out.applied).toContainEqual({ step: 'unplanned', garmin_activity_id: 3 })
+        })
+
+        it('gives an early run short of 80% of its later workout another workout instead (C18)', () => {
+            // 10 km is 77% of the 13 km long run scheduled tomorrow: the closest workout it may take is the 9.7 km one.
+            const out = reconcile(input({ today: '2026-11-27', activities: [run(3, '2026-11-25', 10)], sessions: [{ planned_date: '2026-11-26', running_workout_id: 'w5' }], runDates: ['2026-11-22', '2026-11-25'] }))
+            expect(out.matches.map(m => m.workout_id)).toEqual(['w4'])
+        })
+
+        it('lets a later run take a workout whose session passed without it (Wave 2c plan decision C11)', () => {
+            const out = reconcile(input({ today: '2026-11-27', activities: [run(3, '2026-11-26', 9.7)], sessions: [{ planned_date: '2026-11-24', running_workout_id: 'w4' }], runDates: ['2026-11-22', '2026-11-26'] }))
+            expect(out.matches.map(m => m.workout_id)).toEqual(['w4'])
+            expect(out.applied).toContainEqual({ step: 'match', garmin_activity_id: 3, workout_id: 'w4', via: 'week' })
         })
 
         it('does not give an easy run in a trial week the time trial through the fallback', () => {

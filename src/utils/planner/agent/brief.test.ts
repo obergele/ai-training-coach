@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { buildBrief } from './brief'
-import { CLOCK, RUN, baseInputs, planRow } from './__fixtures__/fixtures'
+import { CLOCK, GYM, RUN, baseInputs, planRow, runningInput } from './__fixtures__/fixtures'
 
 describe('buildBrief', () => {
     it('matches the golden file (a changed brief shape is a visible diff in review)', async () => {
@@ -87,5 +87,30 @@ describe('buildBrief', () => {
     it('falls back to "Unknown" for a session whose type is gone', () => {
         const brief = buildBrief(baseInputs({ activityTypes: [{ id: RUN, name: 'Run', category: 'RUN' }] }))
         expect(brief.app_sessions[0].activity).toBe('Unknown')
+    })
+
+    it('matches the running golden file: the runs a plan prescribes, and no run targets (running plan spec §8)', async () => {
+        await expect(JSON.stringify(buildBrief(baseInputs({ running: runningInput() })), null, 2) + '\n').toMatchFileSnapshot('./__fixtures__/brief-running.golden.json')
+    })
+
+    it('keeps the RUN weekly target without a running plan and drops it with one', () => {
+        expect(buildBrief(baseInputs()).profile.weekly_targets).toEqual([{ activity_type_id: RUN, per_week: 3 }, { activity_type_id: GYM, per_week: 1 }])
+        expect(buildBrief(baseInputs({ running: runningInput() })).profile.weekly_targets).toEqual([{ activity_type_id: GYM, per_week: 1 }])
+    })
+
+    it('has no running block without a running plan', () => {
+        expect(buildBrief(baseInputs()).running).toBeNull()
+    })
+
+    it("names each saved run's workout, and leaves a started run out of prescribed (plan decision C4)", () => {
+        const brief = buildBrief(baseInputs({
+            running: runningInput(),
+            planRows: [
+                planRow({ id: 'run-now', planned_date: CLOCK.today, planned_time: '09:30:00', running_workout_id: 'w-tempo' }),
+                planRow({ id: 'run-later', planned_date: '2026-10-10', planned_time: '08:00:00', running_workout_id: 'w-long' }),
+            ],
+        }))
+        expect(brief.current_plan.map(r => [r.id, r.started, r.running_workout_id])).toEqual([['run-now', true, 'w-tempo'], ['run-later', false, 'w-long']])
+        expect(brief.running!.prescribed.map(p => p.workout_id)).toEqual(['w-long', 'w-intervals'])
     })
 })

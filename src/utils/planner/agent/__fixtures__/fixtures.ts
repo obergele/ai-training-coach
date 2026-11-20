@@ -1,4 +1,4 @@
-import type { AgentPlan, BriefInputs, MetricsInput, PlanRow, PlannerClock, ProposedSession } from '../types'
+import type { AgentPlan, BriefInputs, MetricsInput, PlanRow, PlannerClock, ProposedSession, RunWorkoutInput, RunningInput } from '../types'
 
 /**
  * Shared Track A test data. Tuesday 6 October 2026, 09:00 in Helsinki
@@ -9,6 +9,7 @@ import type { AgentPlan, BriefInputs, MetricsInput, PlanRow, PlannerClock, Propo
 export const RUN = '00000000-0000-4000-8000-0000000000a1'
 export const GYM = '00000000-0000-4000-8000-0000000000a2'
 export const TENNIS = '00000000-0000-4000-8000-0000000000a3'
+export const TREADMILL = '00000000-0000-4000-8000-0000000000a4'
 
 export const CLOCK: PlannerClock = { today: '2026-10-06', localTime: '09:00', timezone: 'Europe/Helsinki' }
 
@@ -27,6 +28,7 @@ export function planRow(overrides: Partial<PlanRow> = {}): PlanRow {
         google_event_id: null,
         updated_at: '2026-10-05T05:00:00+00:00',
         google_synced_at: null,
+        running_workout_id: null,
         ...overrides,
     }
 }
@@ -40,6 +42,7 @@ export function proposed(overrides: Partial<ProposedSession> = {}): ProposedSess
         title: 'Easy run',
         intensity: 'easy',
         notes: 'Zone 2, conversational.',
+        running_workout_id: null,
         ...overrides,
     }
 }
@@ -138,6 +141,52 @@ export function baseInputs(overrides: Partial<BriefInputs> = {}): BriefInputs {
             { id: RUN, name: 'Run', category: 'RUN' },
             { id: GYM, name: 'Gym', category: 'GYM' },
         ],
+        running: null,
+        ...overrides,
+    }
+}
+
+/** The long run of the week of Monday 5 October, as the generator writes one (running plan spec §6.8). */
+export function runWorkout(overrides: Partial<RunWorkoutInput> = {}): RunWorkoutInput {
+    return {
+        id: 'w-long',
+        week_start: '2026-10-05',
+        slot: 2,
+        phase: 'base',
+        environment: 'outdoor',
+        kind: 'long',
+        intensity: 'easy',
+        est_minutes: 75,
+        title: 'Long run 12 km',
+        notes: '12 km easy at 5:30–6:12/km (≤ 150 bpm).',
+        structure: { segments: [{ label: 'Main', steps: [{ kind: 'steady', distance_m: 12000, hr_max: 150, pace_s_per_km: [330, 372] }] }] },
+        status: 'planned',
+        ...overrides,
+    }
+}
+
+const warmUp = { label: 'Warm-up' as const, steps: [{ kind: 'warmup' as const, distance_m: 2000, hr_max: 150 }] }
+const coolDown = { label: 'Cool-down' as const, steps: [{ kind: 'cooldown' as const, distance_m: 1500, hr_max: 150 }] }
+
+/** This week's 3×10, long run and (done) easy run, and next week's 4×4. */
+export function runningInput(overrides: Partial<RunningInput> = {}): RunningInput {
+    return {
+        race_date: null,
+        workouts: [
+            runWorkout({
+                id: 'w-tempo', slot: 1, kind: 'tempo', intensity: 'moderate', est_minutes: 55, title: '3×10 min',
+                notes: '2 km easy (≤ 150 bpm). 3 × 10 min at 158–166 bpm, 2 min easy jog. 1.5 km easy. Guide pace: 4:41/km.',
+                structure: { segments: [warmUp, { label: 'Main', repeat: 3, steps: [{ kind: 'work', seconds: 600, hr_range: [158, 166], pace_s_per_km: [281, 281] }, { kind: 'recover', seconds: 120 }] }, coolDown] },
+            }),
+            runWorkout(),
+            runWorkout({ id: 'w-easy', slot: 3, kind: 'easy_strides', est_minutes: 45, title: 'Easy 7 km + strides', status: 'completed' }),
+            runWorkout({
+                id: 'w-intervals', week_start: '2026-10-12', slot: 1, kind: 'intervals', intensity: 'hard', est_minutes: 50, title: '4×4 min',
+                notes: '2 km easy (≤ 150 bpm). 4 × 4 min at 170–179 bpm, 3 min easy jog. 1.5 km easy.',
+                structure: { segments: [warmUp, { label: 'Main', repeat: 4, steps: [{ kind: 'work', seconds: 240, hr_range: [170, 179], pace_s_per_km: [263, 263] }, { kind: 'recover', seconds: 180 }] }, coolDown] },
+            }),
+        ],
+        lastReview: 'The long run held its HR cap; nothing to change.',
         ...overrides,
     }
 }

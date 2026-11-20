@@ -1,6 +1,7 @@
 import { addDays, format, getDay, parseISO } from 'date-fns'
 import { formatInTimeZone } from 'date-fns-tz'
 import { WEEKDAY_LABELS } from '@/utils/planner/profile'
+import { buildRunningBrief, withoutRunTargets } from './running-brief'
 import { hhmm, isFrozen, windowDates } from './window'
 import type { Brief, BriefInputs, GymLogInput } from './types'
 
@@ -62,6 +63,26 @@ export function buildBrief(inputs: BriefInputs): Brief {
         gymByDate.set(date, exercises)
     }
 
+    const currentPlan = inputs.planRows
+        .filter(r => r.status === 'planned' && r.planned_date >= first && r.planned_date <= last)
+        .sort(byString(r => `${r.planned_date} ${r.planned_time ?? '99'} ${r.id}`))
+        .map(r => ({
+            id: r.id,
+            date: r.planned_date,
+            start_time: r.planned_time === null ? null : hhmm(r.planned_time),
+            duration_minutes: r.duration_minutes,
+            activity_type_id: r.activity_type_id,
+            title: r.title,
+            notes: r.notes,
+            intensity: r.intensity,
+            source: r.source,
+            locked: r.source === 'commitment',
+            started: isFrozen(r, clock),
+            running_workout_id: r.running_workout_id,
+        }))
+    // Plan decision C4: a run a started session holds is the app's to keep, never the coach's to place again.
+    const heldByStarted = new Set(currentPlan.flatMap(r => (r.started && r.running_workout_id !== null ? [r.running_workout_id] : [])))
+
     return {
         today: {
             date: clock.today,
@@ -70,7 +91,7 @@ export function buildBrief(inputs: BriefInputs): Brief {
             timezone: clock.timezone,
         },
         profile: {
-            weekly_targets: inputs.profile.weekly_targets,
+            weekly_targets: inputs.running === null ? inputs.profile.weekly_targets : withoutRunTargets(inputs.profile.weekly_targets, inputs.activityTypes),
             commitments: inputs.profile.commitments,
             coach_notes: inputs.profile.coach_notes,
             timeframe: inputs.timeframe,
@@ -137,22 +158,10 @@ export function buildBrief(inputs: BriefInputs): Brief {
                 muscle_mass_kg: w.muscle_mass_kg,
                 body_fat_mass_kg: w.body_fat_mass_kg,
             })),
-        current_plan: inputs.planRows
-            .filter(r => r.status === 'planned' && r.planned_date >= first && r.planned_date <= last)
-            .sort(byString(r => `${r.planned_date} ${r.planned_time ?? '99'} ${r.id}`))
-            .map(r => ({
-                id: r.id,
-                date: r.planned_date,
-                start_time: r.planned_time === null ? null : hhmm(r.planned_time),
-                duration_minutes: r.duration_minutes,
-                activity_type_id: r.activity_type_id,
-                title: r.title,
-                notes: r.notes,
-                intensity: r.intensity,
-                source: r.source,
-                locked: r.source === 'commitment',
-                started: isFrozen(r, clock),
-            })),
+        current_plan: currentPlan,
+        running: inputs.running === null
+            ? null
+            : buildRunningBrief({ running: inputs.running, today: clock.today, activityTypes: inputs.activityTypes, heldByStarted }),
         calendar_busy: inputs.busy
             .filter(b => !(b.eventId !== undefined && ownEvents.has(b.eventId)))
             .map(b => ({ date: b.start.slice(0, 10), start_time: b.start.slice(11, 16), end_time: b.end.slice(11, 16) }))

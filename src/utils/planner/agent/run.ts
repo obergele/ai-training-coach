@@ -12,6 +12,7 @@ import { diffPlan } from './diff'
 import { isFreshReadiness } from './freshness'
 import { loadPlannerContext, type LoadResult } from './inputs'
 import { sendPlannerPush } from './push'
+import { stampRunSessions } from './running-stamp'
 import { validateAgentPlan } from './validate'
 import { commitmentSlots } from './window'
 import {
@@ -255,10 +256,10 @@ export async function runMorningPlanner(
             return await finish('waiting_sync', { sync_error: syncError })
         }
 
-        // 5b. The Running Coach stage (running plan spec §3). It syncs laps and,
-        // from Wave 3, reviews runs. It never fails this run: the stage catches
-        // its own errors, and a rejection is logged by name and ignored here
-        // (spec §3.3). Wave 2 hands its summary to the brief.
+        // 5b. The Running Coach stage (running plan spec §3). It syncs laps, reconciles the plan
+        // and, from Wave 3, reviews runs. It never fails this run: the stage catches its own
+        // errors, and a rejection is logged by name and ignored here (spec §3.3). Its summary
+        // reaches the brief through running_reviews, which the loader reads (plan decision C12).
         await deps
             .runningCoach(supabase, userId, {
                 client: sync.status === 'synced' ? sync.client : null,
@@ -275,7 +276,7 @@ export async function runMorningPlanner(
         // 6. Plan.
         const loaded = await deps.loadContext(supabase, userId, clock)
         if (!loaded.ok) return await finish('failed_retryable', { sync_error: syncError, error: loaded.error })
-        const { inputs, google, warnings } = loaded.context
+        const { inputs, google, warnings, earlierRunRows } = loaded.context
         const brief = buildBrief(inputs)
 
         const coach = await deps.coach(brief, deadline)
@@ -299,9 +300,13 @@ export async function runMorningPlanner(
 
         // 7. Apply.
         const violations = coach.firstViolations.length > 0 ? coach.firstViolations : null
+        // Code holds the pen on runs: their title, notes and length come from the workout, after
+        // validation (running plan spec §8, plan decision C10). `output` keeps the coach's words.
+        const proposal = stampRunSessions(coach.plan.plan, inputs.running?.workouts ?? [])
         const diff = diffPlan({
             saved: inputs.planRows,
-            proposal: coach.plan.plan,
+            earlier: earlierRunRows,
+            proposal,
             commitments: commitmentSlots(inputs.profile.commitments, clock.today),
             clock,
         })

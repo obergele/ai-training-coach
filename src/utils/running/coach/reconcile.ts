@@ -2,8 +2,8 @@ import { isTreadmillSport } from '@/utils/garmin/sports'
 import type { LapRow } from '@/utils/garmin/types'
 import { anchorFromResult } from '@/utils/running/plan/anchor'
 import {
-    MISSED_GRACE_DAYS, PEAK_LONG_KM, RACE_DISTANCE_M, RACE_DISTANCE_TOLERANCE, TIME_TRIAL_DISTANCE_TOLERANCE, TIME_TRIAL_M,
-    TIME_TRIAL_MIN_VDOT_FRACTION,
+    EARLY_RUN_MIN_COMPLETION, MISSED_GRACE_DAYS, PEAK_LONG_KM, RACE_DISTANCE_M, RACE_DISTANCE_TOLERANCE,
+    TIME_TRIAL_DISTANCE_TOLERANCE, TIME_TRIAL_M, TIME_TRIAL_MIN_VDOT_FRACTION,
 } from '@/utils/running/plan/constants'
 import { addDays, addWeeks, daysBetween, nextMonday, weekStartOf } from '@/utils/running/plan/season'
 import type { Fitness, RaceDistance, RunningPlanRow, RunningWorkoutRow, WorkoutActual } from '@/utils/running/plan/types'
@@ -102,6 +102,7 @@ function closest(candidates: readonly RunningWorkoutRow[], km: number): RunningW
 /**
  * 1. Match: the session-linked workout on the run's date, else the unmatched
  * planned workout of the same week with the closest distance, else unplanned.
+ * The caller's `eligible` lets a run take a workout whose session is dated after it only when the run covers it (Wave 2c C11, C18).
  * In the week fallback an eligible race or time trial comes before a closer
  * distance: `eligible` has already proven the run reads as one (final review
  * F1). Runs are taken oldest first, so an earlier run claims its workout first.
@@ -333,14 +334,19 @@ export function reconcile(input: ReconcileInput): ReconcileOutcome {
     for (const a of sortRuns(held)) applied.push({ step: 'held', garmin_activity_id: a.garmin_activity_id, reason: 'race_day' })
     const byActivity = new Map(runs.map(a => [a.garmin_activity_id, a]))
 
-    // 1. Match. The guards keep a run from taking a workout it cannot be: one promised to another
-    // day's session (D14: a link beats a closer distance), the race on any day but race day or by
+    // 1. Match. The guards keep a run from taking a workout it cannot be: one promised to a later day's
+    // session that the run does not cover (D14, revised by Wave 2c's C11 and C18), the race on any day but race day or by
     // any race-day run but the one closest to the race distance, or a trial it did not run like one.
     const linkDates = new Map<string, string[]>()
     for (const s of input.sessions) linkDates.set(s.running_workout_id, [...(linkDates.get(s.running_workout_id) ?? []), s.planned_date])
     const raceRun = raceDayRun(runs.filter(r => !carried.has(r.garmin_activity_id)), input.plan)
     const eligible = (run: ReconcileActivity, workout: RunningWorkoutRow, via: 'session' | 'week'): boolean => {
-        if (via === 'week' && (linkDates.get(workout.id) ?? []).some(d => d !== run.date)) return false
+        // C11 and C18 (Wave 2c): a run done before its session's day is that workout done early, so it
+        // takes it through the week fallback, but only when it covers EARLY_RUN_MIN_COMPLETION of the
+        // prescribed distance: an extra short run never takes a later run's place. A link to an earlier
+        // day never blocks: that session passed without its run, and a later run in its week may be it.
+        const doneEarly = via === 'week' && (linkDates.get(workout.id) ?? []).some(d => d > run.date)
+        if (doneEarly && (run.distance_km ?? 0) < EARLY_RUN_MIN_COMPLETION * workout.distance_km) return false
         if (workout.kind === 'race') return run.garmin_activity_id === raceRun
         if (workout.kind === 'time_trial' && via === 'week') {
             const vdot = trialVdot(run)

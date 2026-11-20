@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import type { Commitment, TrainingProfile, WeeklyTarget } from '@/utils/planner/profile'
 import type { BusyInterval } from '@/utils/planner/schedule'
+import type { Environment, Phase, Slot, Structure, WorkoutKind, WorkoutStatus } from '@/utils/running/plan/types'
 
 /**
  * The Morning Coach's shared contracts (spec §5-§8). Frozen by Wave 2's seed
@@ -57,6 +58,13 @@ export const agentPlanSchema = z.object({
             title: z.string().describe(`at most ${TEXT_LIMITS.title} characters`),
             intensity: z.enum(INTENSITIES),
             notes: z.string().describe(`the actual workout, at most ${TEXT_LIMITS.notes} characters`),
+            // Running plan spec §8. Plan decision C14: an output stored before Wave 2c has no
+            // such key, and reads as null, so the Coach card still parses it.
+            running_workout_id: z
+                .string()
+                .nullable()
+                .default(null)
+                .describe('the workout_id from running.prescribed for a run; null for every other session'),
         }),
     ),
     today: z.object({
@@ -78,7 +86,7 @@ export type ProposedSession = AgentPlan['plan'][number]
 // ---------------------------------------------------------------------------
 
 export const PLAN_ROW_COLUMNS =
-    'id, activity_type_id, planned_date, planned_time, duration_minutes, title, notes, intensity, source, status, google_event_id, updated_at, google_synced_at'
+    'id, activity_type_id, planned_date, planned_time, duration_minutes, title, notes, intensity, source, status, google_event_id, updated_at, google_synced_at, running_workout_id'
 
 export type PlanRow = {
     id: string
@@ -96,6 +104,8 @@ export type PlanRow = {
     google_event_id: string | null
     updated_at: string
     google_synced_at: string | null
+    /** The running workout this session places (running plan spec §8), or null. */
+    running_workout_id: string | null
 }
 
 /** A row to insert; user_id is added by the writer from the session. */
@@ -109,6 +119,8 @@ export type NewPlanRow = {
     notes: string | null
     intensity: Intensity | null
     source: 'agent' | 'commitment'
+    /** Set only on a run the coach placed (running plan spec §8). */
+    running_workout_id?: string
 }
 
 export type SessionPatch = {
@@ -117,6 +129,9 @@ export type SessionPatch = {
     title: string
     notes: string
     intensity: Intensity
+    /** Set only when a run moves (plan decisions C3, C9); an update never changes running_workout_id. */
+    planned_date?: string
+    activity_type_id?: string
 }
 
 /** diffPlan's verdict. Row ids only; the writer looks rows up again. */
@@ -147,6 +162,62 @@ export type PlannerClock = {
     localTime: string
     /** IANA name */
     timezone: string
+}
+
+// ---------------------------------------------------------------------------
+// The running plan (running plan spec §8). The loader reads the workouts; the
+// brief turns the placeable ones into `prescribed`; code stamps each placed
+// run's title, notes and length from its workout after validation.
+// ---------------------------------------------------------------------------
+
+/** One running_workouts row, as the Morning Coach reads it. */
+export type RunWorkoutInput = {
+    id: string
+    /** The Monday of its week, yyyy-MM-dd. */
+    week_start: string
+    slot: Slot
+    phase: Phase
+    environment: Environment
+    kind: WorkoutKind
+    intensity: Intensity
+    est_minutes: number
+    title: string
+    notes: string
+    structure: Structure
+    status: WorkoutStatus
+}
+
+export type RunningInput = {
+    race_date: string | null
+    /** Every workout, any status, of the weeks the window touches. */
+    workouts: RunWorkoutInput[]
+    /** Today's latest running_reviews.summary, or null (plan decision C12). */
+    lastReview: string | null
+}
+
+export type PrescribedRun = {
+    workout_id: string
+    week_start: string
+    /** The Sunday of its week. */
+    week_end: string
+    slot: Slot
+    kind: WorkoutKind
+    intensity: Intensity
+    /** The session's length: est_minutes within MIN..MAX_SESSION_MINUTES (plan decision C7). */
+    est_minutes: number
+    title: string
+    activity_type_id: string
+    /** The race's date; null for every other run. */
+    fixed_date: string | null
+}
+
+export type RunningBrief = {
+    /** This week's phase and environment; null when the plan has no workout this week (plan decision C13). */
+    phase: Phase | null
+    environment: Environment | null
+    race_date: string | null
+    last_review: string | null
+    prescribed: PrescribedRun[]
 }
 
 // ---------------------------------------------------------------------------
@@ -229,6 +300,8 @@ export type BriefInputs = {
     /** Calendar event ids the user's own planned_sessions rows hold, any status (deviation D7). */
     ownEventIds: string[]
     activityTypes: ActivityTypeInput[]
+    /** Null when there is no running plan, or it could not be read (running plan spec §3.3, plan decision C2). */
+    running: RunningInput | null
 }
 
 export type BriefReadiness = MetricsInput
@@ -275,7 +348,9 @@ export type Brief = {
         source: PlanSource
         locked: boolean
         started: boolean
+        running_workout_id: string | null
     }[]
+    running: RunningBrief | null
     calendar_busy: { date: string; start_time: string; end_time: string }[]
     activity_types: ActivityTypeInput[]
 }

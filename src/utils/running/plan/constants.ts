@@ -159,6 +159,8 @@ export const MAINTENANCE_EXTEND_BELOW_WEEKS = 2
 // ── §7.2 The Running Coach's code steps ──────────────────────────────────
 /** Plan decision (final review): a failed activities fetch must not make a missed race irreversible. A planned workout is marked missed only this many days after its week ends. */
 export const MISSED_GRACE_DAYS = 2
+/** Owner decision 2026-11-20 (Wave 2c C18): a run done before its session's day takes that workout only when it covers this fraction of the prescribed distance, so an extra short run never takes a later run's place. 0.8 is §7.3's cut_short line. */
+export const EARLY_RUN_MIN_COMPLETION = 0.8
 
 // ── Wave 2b: the Running tab's inputs ────────────────────────────────────
 /** Plan decision B12: a result outside this VDOT range is refused, so no 0, NaN or absurd anchor reaches the model. Daniels' tables span 30–85; 20 leaves room for a beginner. */

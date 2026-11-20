@@ -9,7 +9,7 @@ import { INTENSITIES, MAX_SESSION_MINUTES, MIN_SESSION_MINUTES, TEXT_LIMITS } fr
  * the safe-integer bounds of z.number().int() on duration_minutes. This file
  * says exactly what the model sees: real enums, plain descriptions, and only
  * keywords structured outputs honours (type, properties, required,
- * additionalProperties, items, enum, description).
+ * additionalProperties, items, enum, anyOf, description).
  *
  * agentPlanSchema (types.ts) stays the parser for the reply; plan-schema.test
  * pins the two to the same shape, so neither can drift from the other.
@@ -36,8 +36,15 @@ export const PLAN_JSON_SCHEMA = {
                     title: text(`at most ${TEXT_LIMITS.title} characters`),
                     intensity: { type: 'string', enum: [...INTENSITIES] },
                     notes: text(`the actual workout, at most ${TEXT_LIMITS.notes} characters`),
+                    // Running plan spec §8. anyOf rather than a type array: structured outputs lists
+                    // anyOf and the null type among the keywords it honours, and no type arrays
+                    // (plan decision C14).
+                    running_workout_id: {
+                        anyOf: [{ type: 'string' }, { type: 'null' }],
+                        description: 'the workout_id from running.prescribed for a run; null for every other session',
+                    },
                 },
-                required: ['date', 'activity_type_id', 'start_time', 'duration_minutes', 'title', 'intensity', 'notes'],
+                required: ['date', 'activity_type_id', 'start_time', 'duration_minutes', 'title', 'intensity', 'notes', 'running_workout_id'],
                 additionalProperties: false,
             },
         },

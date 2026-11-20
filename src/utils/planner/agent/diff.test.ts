@@ -135,6 +135,7 @@ describe('diffPlan', () => {
                 title: entry.title ?? '',
                 intensity: entry.intensity ?? 'easy',
                 notes: entry.notes ?? '',
+                running_workout_id: null,
             }))
         expect(proposal).toHaveLength(2)
 
@@ -149,5 +150,70 @@ describe('diffPlan', () => {
         expect(result.update).toEqual([])
         expect(result.cancel).toEqual([])
         expect(result.insert).toEqual([])
+    })
+
+    describe('runs, matched by running_workout_id (running plan spec §8)', () => {
+        const runRow = (o: Partial<PlanRow> = {}) => planRow({
+            id: 'run-1', planned_date: '2026-10-10', planned_time: '08:00:00', duration_minutes: 75,
+            title: 'Long run 12 km', notes: 'Long notes.', intensity: 'easy', running_workout_id: 'w-long', ...o,
+        })
+        const runProposal = (o: Partial<ProposedSession> = {}) => proposed({
+            date: '2026-10-10', start_time: '08:00', duration_minutes: 75, title: 'Long run 12 km', notes: 'Long notes.',
+            intensity: 'easy', running_workout_id: 'w-long', ...o,
+        })
+
+        it('keeps a run proposed exactly as saved', () => {
+            expect(diff([runRow(), TENNIS_ROW], [runProposal()])).toEqual({ keep: ['row-c', 'run-1'], update: [], cancel: [], insert: [] })
+        })
+
+        it("moves a run to another day as an update of its date, with its type (plan decision C9)", () => {
+            expect(diff([runRow(), TENNIS_ROW], [runProposal({ date: '2026-10-11', start_time: '09:00' })]).update).toEqual([{
+                id: 'run-1',
+                patch: {
+                    planned_time: '09:00:00', duration_minutes: 75, title: 'Long run 12 km', notes: 'Long notes.', intensity: 'easy',
+                    planned_date: '2026-10-11', activity_type_id: RUN,
+                },
+            }])
+        })
+
+        it('inserts a newly placed run with its running_workout_id', () => {
+            expect(diff([TENNIS_ROW], [runProposal()]).insert).toEqual([{
+                activity_type_id: RUN, planned_date: '2026-10-10', planned_time: '08:00:00', duration_minutes: 75,
+                title: 'Long run 12 km', notes: 'Long notes.', intensity: 'easy', source: 'agent', running_workout_id: 'w-long',
+            }])
+        })
+
+        it('cancels a run session in the window whose run is not placed', () => {
+            expect(diff([runRow(), TENNIS_ROW], []).cancel).toEqual(['run-1'])
+        })
+
+        it("moves a run's earlier session into the window instead of inserting a second one (plan decision C3)", () => {
+            const past = runRow({ id: 'past', planned_date: '2026-10-05', planned_time: '07:00:00' })
+            const result = diffPlan({ saved: [TENNIS_ROW], earlier: [past], proposal: [runProposal()], commitments: TUESDAY_TENNIS, clock: CLOCK })
+            expect(result).toEqual({
+                keep: ['row-c'],
+                update: [{ id: 'past', patch: { planned_time: '08:00:00', duration_minutes: 75, title: 'Long run 12 km', notes: 'Long notes.', intensity: 'easy', planned_date: '2026-10-10', activity_type_id: RUN } }],
+                cancel: [],
+                insert: [],
+            })
+        })
+
+        it('leaves an earlier run session alone when its run is not placed: it is history', () => {
+            const past = runRow({ id: 'past', planned_date: '2026-10-05' })
+            expect(diffPlan({ saved: [TENNIS_ROW], earlier: [past], proposal: [], commitments: TUESDAY_TENNIS, clock: CLOCK })).toEqual({ keep: ['row-c'], update: [], cancel: [], insert: [] })
+        })
+
+        it('never matches a run to an unlinked row of the same day and type: the manual row gives way', () => {
+            const manual = runRow({ id: 'manual', source: 'manual', running_workout_id: null })
+            const result = diff([manual, TENNIS_ROW], [runProposal()])
+            expect(result.cancel).toEqual(['manual'])
+            expect(result.insert).toEqual([expect.objectContaining({ running_workout_id: 'w-long' })])
+        })
+
+        it('ignores a proposal for the run a started session holds (plan decision C4)', () => {
+            const started = runRow({ id: 'started', planned_date: CLOCK.today, planned_time: '09:30:00', running_workout_id: 'w-tempo' })
+            const result = diff([started, TENNIS_ROW], [runProposal({ running_workout_id: 'w-tempo', date: '2026-10-08' })])
+            expect(result).toEqual({ keep: ['row-c', 'started'], update: [], cancel: [], insert: [] })
+        })
     })
 })
