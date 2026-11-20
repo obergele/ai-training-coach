@@ -81,6 +81,7 @@ describe.skipIf(!stackIsUp)('runMorningPlanner', () => {
     })
 
     beforeEach(async () => {
+        await user.from('running_plans').delete().eq('user_id', userId)
         await user.from('planner_runs').delete().eq('user_id', userId)
         await user.from('planned_sessions').delete().eq('user_id', userId)
         await user.from('garmin_daily_metrics').delete().eq('user_id', userId)
@@ -322,6 +323,124 @@ describe.skipIf(!stackIsUp)('runMorningPlanner', () => {
         const result = await runMorningPlanner(user, userId, { trigger: 'manual' }, d)
         expect(result.status).toBe('done')
         expect(d.coach).toHaveBeenCalledTimes(1)
+    })
+
+    describe('the running plan (running plan spec §8)', () => {
+        const FITNESS = {
+            vdot: 45, source: 'manual', distance_m: 5000, seconds: 1308, date: '2026-09-20', confidence: 'high',
+            last_raise_on: null, last_reanchor_on: null,
+        }
+
+        /** This week's 2×10 and long run, under a maintenance plan. */
+        async function seedPlan(): Promise<{ tempoId: string; longId: string }> {
+            const plan = await user.from('running_plans')
+                .insert({ user_id: userId, kind: 'maintenance', start_week: '2026-09-28', fitness: FITNESS })
+                .select('id').single()
+            expect(plan.error).toBeNull()
+            const warmUp = { label: 'Warm-up', steps: [{ kind: 'warmup', distance_m: 2000, hr_max: 150 }] }
+            const workout = (slot: number, kind: string, intensity: string, est: number, title: string, notes: string) => ({
+                user_id: userId, plan_id: plan.data!.id, week_start: '2026-10-05', slot, phase: 'maintenance_distance',
+                environment: 'outdoor', kind, intensity, distance_km: 10, est_minutes: est, structure: { segments: [warmUp] }, title, notes,
+            })
+            const rows = await user.from('running_workouts').insert([
+                workout(1, 'tempo', 'moderate', 55, '2×10 min', 'Tempo notes.'),
+                workout(2, 'long', 'easy', 75, 'Long run 12 km', 'Long notes.'),
+            ]).select('id, slot')
+            expect(rows.error).toBeNull()
+            return {
+                tempoId: rows.data!.find(w => w.slot === 1)!.id as string,
+                longId: rows.data!.find(w => w.slot === 2)!.id as string,
+            }
+        }
+
+        async function runSessions() {
+            const { data } = await user.from('planned_sessions')
+                .select('id, planned_date, planned_time, duration_minutes, title, notes, intensity, source, running_workout_id')
+                .eq('user_id', userId).eq('status', 'planned').neq('source', 'commitment').order('planned_date')
+            return data ?? []
+        }
+
+        it('places the runs: code writes their text, a passed session moves, a manual run gives way', async () => {
+            await makeFresh()
+            const { tempoId, longId } = await seedPlan()
+            const seeded = await user.from('planned_sessions').insert([
+                // Monday's 2×10, never run: its session passed (plan decision C3).
+                { user_id: userId, activity_type_id: runId, planned_date: '2026-10-05', planned_time: '07:00', duration_minutes: 55, title: '2×10 min', notes: 'Tempo notes.', intensity: 'moderate', source: 'agent', running_workout_id: tempoId },
+                // A run the owner added by hand on Friday (plan decision C9).
+                { user_id: userId, activity_type_id: runId, planned_date: '2026-10-09', planned_time: '07:00', duration_minutes: 30, source: 'manual' },
+            ]).select('id, planned_date')
+            expect(seeded.error).toBeNull()
+            const pastId = seeded.data!.find(s => s.planned_date === '2026-10-05')!.id
+
+            const coachPlan: AgentPlan = {
+                ...plan(),
+                plan: [
+                    // The 2×10, softened on Thursday (plan decision C5).
+                    { date: '2026-10-08', activity_type_id: runId, start_time: '07:00', duration_minutes: 40, title: 'Easier', intensity: 'easy', notes: '', running_workout_id: tempoId },
+                    { date: '2026-10-10', activity_type_id: runId, start_time: '08:00', duration_minutes: 75, title: 'Long', intensity: 'easy', notes: '', running_workout_id: longId },
+                ],
+            }
+            const d = deps('09:00', { coach: vi.fn<PlannerDeps['coach']>().mockResolvedValue({ kind: 'ok', plan: coachPlan, firstViolations: [], model: 'claude-opus-5-5', inputTokens: 5000, outputTokens: 2000 }) })
+
+            const result = await runMorningPlanner(user, userId, { trigger: 'schedule' }, d)
+
+            expect(result.status).toBe('done')
+            expect(await runSessions()).toEqual([
+                {
+                    id: pastId, planned_date: '2026-10-08', planned_time: '07:00:00', duration_minutes: 40, title: 'Easy 40 min',
+                    notes: 'Softened by your coach from 2×10 min. 40 min easy (≤ 150 bpm).', intensity: 'easy', source: 'agent', running_workout_id: tempoId,
+                },
+                {
+                    id: expect.any(String), planned_date: '2026-10-10', planned_time: '08:00:00', duration_minutes: 75, title: 'Long run 12 km',
+                    notes: 'Long notes.', intensity: 'easy', source: 'agent', running_workout_id: longId,
+                },
+            ])
+            const [row] = await runs()
+            expect(row.brief.running.prescribed.map((p: { workout_id: string }) => p.workout_id)).toEqual([tempoId, longId])
+            // planner_runs.output keeps the coach's own words (plan decision C10).
+            expect(row.output.plan[0].title).toBe('Easier')
+        })
+
+        it('keeps a run placed again unchanged, whatever title the coach typed (plan decision C10)', async () => {
+            await makeFresh()
+            const { longId } = await seedPlan()
+            const saved = await user.from('planned_sessions').insert({
+                user_id: userId, activity_type_id: runId, planned_date: '2026-10-10', planned_time: '08:00', duration_minutes: 75,
+                title: 'Long run 12 km', notes: 'Long notes.', intensity: 'easy', source: 'agent', running_workout_id: longId,
+            }).select('id, updated_at').single()
+            expect(saved.error).toBeNull()
+            const coachPlan: AgentPlan = {
+                ...plan(),
+                plan: [{ date: '2026-10-10', activity_type_id: runId, start_time: '08:00', duration_minutes: 75, title: 'Long run', intensity: 'easy', notes: '', running_workout_id: longId }],
+            }
+            const d = deps('09:00', { coach: vi.fn<PlannerDeps['coach']>().mockResolvedValue({ kind: 'ok', plan: coachPlan, firstViolations: [], model: 'claude-opus-5-5', inputTokens: 5000, outputTokens: 2000 }) })
+
+            await runMorningPlanner(user, userId, { trigger: 'schedule' }, d)
+
+            const after = await user.from('planned_sessions').select('id, updated_at').eq('id', saved.data!.id).single()
+            expect(after.data).toEqual(saved.data)
+            const [row] = await runs()
+            expect(row.changes.kept).toContain(saved.data!.id)
+        })
+
+        it('plans on when the running plan cannot be read, and says so on the run (running plan spec §3.3)', async () => {
+            await makeFresh()
+            const warning = 'running plan not read (running_plans read: 42501): runs planned from the weekly targets'
+            const d = deps('09:00', {
+                loadContext: vi.fn<PlannerDeps['loadContext']>((s, u, c) => loadPlannerContext(s, u, c, {
+                    getGoogleAccess: async () => ({ status: 'not_connected' }),
+                    fetchNaiveBusyIntervals: vi.fn(),
+                    loadRunningInput: async () => ({ running: null, earlierRunRows: [], warning }),
+                })),
+            })
+
+            const result = await runMorningPlanner(user, userId, { trigger: 'schedule' }, d)
+
+            expect(result.status).toBe('done')
+            const [row] = await runs()
+            expect(row.brief.running).toBeNull()
+            expect(row.error).toContain(warning)
+        })
     })
 })
 
