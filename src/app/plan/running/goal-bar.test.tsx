@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { RUNNING_SAVE_FAILED } from './action-types'
 import { GoalBar } from './goal-bar'
 
 const TODAY = '2026-11-18'
@@ -63,6 +64,27 @@ describe('GoalBar (§9.2 item 1)', () => {
         await user.click(screen.getByRole('button', { name: 'Start maintenance plan' }))
         expect(screen.getByText('Pick a date.')).toBeInTheDocument()
         expect(onStartMaintenanceAction).not.toHaveBeenCalled()
+    })
+
+    it('shows every field error at once when the required result is missing too', async () => {
+        const { onSaveGoalAction } = renderBar({ needsResult: true })
+        await userEvent.setup().click(screen.getByRole('button', { name: 'Save goal' }))
+        expect(screen.getByText("Enter a recent result: there's no Garmin race prediction to start from.")).toBeInTheDocument()
+        expect(screen.getByText('A goal time is at least 10 minutes.')).toBeInTheDocument()
+        expect(screen.getByText('Pick a date.')).toBeInTheDocument()
+        expect(onSaveGoalAction).not.toHaveBeenCalled()
+    })
+
+    it('says the save failed when an action throws, and stays on the page', async () => {
+        const { onSaveGoalAction, onStartMaintenanceAction } = renderBar({ plan: RACE_PLAN })
+        const user = userEvent.setup()
+        onSaveGoalAction.mockRejectedValueOnce(new Error('Failed to fetch'))
+        await user.click(screen.getByRole('button', { name: 'Save goal' }))
+        expect(await screen.findByRole('status')).toHaveTextContent(RUNNING_SAVE_FAILED)
+        onStartMaintenanceAction.mockRejectedValueOnce(new Error('Failed to find Server Action'))
+        await user.click(screen.getByRole('button', { name: 'No race' }))
+        expect(await screen.findByText(RUNNING_SAVE_FAILED)).toBeInTheDocument()
+        expect(screen.getByRole('button', { name: 'Save goal' })).toBeEnabled()
     })
 
     it('offers No race on a race plan, and starts maintenance with it', async () => {

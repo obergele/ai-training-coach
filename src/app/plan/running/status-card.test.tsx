@@ -2,6 +2,7 @@ import { describe, it, expect, vi } from 'vitest'
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { FormView, StatusView } from '@/utils/running/tab/view'
+import { RUNNING_SAVE_FAILED } from './action-types'
 import { StatusCard } from './status-card'
 
 const TODAY = '2026-11-18'
@@ -85,5 +86,32 @@ describe('FitnessDialog', () => {
         await user.click(screen.getByRole('button', { name: 'Save' }))
         expect(await screen.findByRole('alert')).toHaveTextContent('Could not update your running plan. Try again.')
         expect(screen.getByRole('dialog')).toBeInTheDocument()
+    })
+
+    it('says the save failed when the action throws, and stays open', async () => {
+        const { onSaveFitnessAction } = renderCard()
+        onSaveFitnessAction.mockRejectedValueOnce(new Error('Failed to fetch'))
+        const user = userEvent.setup()
+        await user.click(screen.getByRole('button', { name: 'Edit fitness inputs' }))
+        await user.click(screen.getByRole('button', { name: 'Save' }))
+        expect(await screen.findByRole('alert')).toHaveTextContent(RUNNING_SAVE_FAILED)
+        expect(screen.getByRole('dialog')).toBeInTheDocument()
+        expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled()
+    })
+
+    it('opens with the saved values again after a dismissed draft, without its errors', async () => {
+        renderCard()
+        const user = userEvent.setup()
+        await user.click(screen.getByRole('button', { name: 'Edit fitness inputs' }))
+        await user.clear(screen.getByLabelText('Max HR'))
+        await user.type(screen.getByLabelText('Max HR'), '300')
+        await user.click(screen.getByRole('button', { name: 'Save' }))
+        expect(screen.getByLabelText('Max HR')).toHaveAttribute('aria-invalid', 'true')
+        await user.keyboard('{Escape}')
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+
+        await user.click(screen.getByRole('button', { name: 'Edit fitness inputs' }))
+        expect(screen.getByLabelText('Max HR')).toHaveValue('188')
+        expect(screen.getByLabelText('Max HR')).not.toHaveAttribute('aria-invalid')
     })
 })

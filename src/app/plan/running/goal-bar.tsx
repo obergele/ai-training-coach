@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useTransition } from 'react'
+import type { z } from 'zod'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { SegmentedControl } from '@/components/segmented-control'
@@ -8,7 +9,7 @@ import { cn } from '@/lib/utils'
 import { addDays } from '@/utils/running/plan/season'
 import type { ManualResult, RaceDistance } from '@/utils/running/plan/types'
 import type { RunningView } from '@/utils/running/tab/view'
-import type { RunningActionResult } from './action-types'
+import { RUNNING_SAVE_FAILED, type RunningActionResult } from './action-types'
 import { DateField } from './date-field'
 import { EMPTY_RESULT, EMPTY_TIME, fromSeconds, toResult, toSeconds, type ResultFields, type TimeFields } from './form-values'
 import { ResultFieldset } from './result-fieldset'
@@ -46,45 +47,43 @@ export function GoalBar({ today, plan, needsResult, onSaveGoalAction, onStartMai
     const [outcome, setOutcome] = useState<{ text: string; ok: boolean } | null>(null)
     const [isPending, startTransition] = useTransition()
 
-    /** The result to send: only when it is required, and then it must be there. Undefined means refused. */
-    function requiredResult(): ManualResult | null | undefined {
-        if (!needsResult) return null
-        const value = toResult(result)
-        if (value === null) {
-            setErrors({ 'result.seconds': NEEDS_RESULT_HINT })
-            return undefined
-        }
-        return value
+    /**
+     * The payload when every field is valid; otherwise null, with every field's
+     * error on screen at once, a missing required result's beside the rest.
+     */
+    function validated<T>(parsed: z.ZodSafeParseResult<T>): T | null {
+        const found: Record<string, string> = parsed.success ? {} : fieldErrors(parsed.error)
+        if (needsResult && toResult(result) === null) found['result.seconds'] = NEEDS_RESULT_HINT
+        setErrors(found)
+        return parsed.success && Object.keys(found).length === 0 ? parsed.data : null
     }
 
-    function finish(res: RunningActionResult, done: string) {
-        setOutcome('error' in res ? { text: res.error, ok: false } : { text: res.warning ?? done, ok: true })
+    /** The result to send: only when it is required. */
+    const resultToSend = (): ManualResult | null => (needsResult ? toResult(result) : null)
+
+    /** Runs a save. A thrown action (a dropped connection, a stale action after a deploy) is a failed save, never Next's error screen. */
+    function run(action: () => Promise<RunningActionResult>, done: string) {
+        startTransition(async () => {
+            let res: RunningActionResult
+            try {
+                res = await action()
+            } catch {
+                res = { error: RUNNING_SAVE_FAILED }
+            }
+            setOutcome('error' in res ? { text: res.error, ok: false } : { text: res.warning ?? done, ok: true })
+        })
     }
 
     function saveGoal() {
         setOutcome(null)
-        const resultValue = requiredResult()
-        if (resultValue === undefined) return
-        const parsed = goalSchema(today).safeParse({ distance, goal_seconds: toSeconds(time), race_date: raceDate ?? '', result: resultValue })
-        if (!parsed.success) {
-            setErrors(fieldErrors(parsed.error))
-            return
-        }
-        setErrors({})
-        startTransition(async () => finish(await onSaveGoalAction(parsed.data), 'Goal saved. Your plan is updated.'))
+        const payload = validated(goalSchema(today).safeParse({ distance, goal_seconds: toSeconds(time), race_date: raceDate ?? '', result: resultToSend() }))
+        if (payload) run(() => onSaveGoalAction(payload), 'Goal saved. Your plan is updated.')
     }
 
     function startMaintenance() {
         setOutcome(null)
-        const resultValue = requiredResult()
-        if (resultValue === undefined) return
-        const parsed = maintenanceSchema(today).safeParse({ result: resultValue })
-        if (!parsed.success) {
-            setErrors(fieldErrors(parsed.error))
-            return
-        }
-        setErrors({})
-        startTransition(async () => finish(await onStartMaintenanceAction(parsed.data), 'Maintenance plan started.'))
+        const payload = validated(maintenanceSchema(today).safeParse({ result: resultToSend() }))
+        if (payload) run(() => onStartMaintenanceAction(payload), 'Maintenance plan started.')
     }
 
     return (

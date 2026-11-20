@@ -6,7 +6,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/compone
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import type { FormView } from '@/utils/running/tab/view'
-import type { RunningActionResult } from './action-types'
+import { RUNNING_SAVE_FAILED, type RunningActionResult } from './action-types'
 import { fromHr, fromResult, toHr, toResult, type HrFields, type ResultFields } from './form-values'
 import { ResultFieldset } from './result-fieldset'
 import { fieldErrors, fitnessSchema, type FitnessPayload } from './schemas'
@@ -16,6 +16,8 @@ const HR_ROWS = [
     { key: 'rest', id: 'hr-rest', label: 'Resting HR', error: 'rest_hr' },
     { key: 'lthr', id: 'hr-lthr', label: 'LTHR', error: 'lthr' },
 ] as const
+
+const hrFieldsOf = (form: FormView): HrFields => ({ max: fromHr(form.hr.max), rest: fromHr(form.hr.rest), lthr: fromHr(form.hr.lthr) })
 
 /**
  * Edit fitness inputs (running plan spec §9.2): a recent result and the three
@@ -29,7 +31,7 @@ export function FitnessDialog({ today, form, onSaveFitnessAction }: {
 }) {
     const [open, setOpen] = useState(false)
     const [result, setResult] = useState<ResultFields>(fromResult(form.result))
-    const [hr, setHr] = useState<HrFields>({ max: fromHr(form.hr.max), rest: fromHr(form.hr.rest), lthr: fromHr(form.hr.lthr) })
+    const [hr, setHr] = useState<HrFields>(hrFieldsOf(form))
     const [errors, setErrors] = useState<Record<string, string>>({})
     const [failure, setFailure] = useState<string | null>(null)
     const [saved, setSaved] = useState(false)
@@ -39,6 +41,16 @@ export function FitnessDialog({ today, form, onSaveFitnessAction }: {
         const value = form.placeholders[key]
         if (value === null) return undefined
         return key === 'rest' ? `${value} (last 7 days)` : `${value} from Garmin`
+    }
+
+    /** Opens on the saved values: an outside change shows, and a dismissed draft or an old error does not come back. */
+    function openDialog() {
+        setResult(fromResult(form.result))
+        setHr(hrFieldsOf(form))
+        setErrors({})
+        setFailure(null)
+        setSaved(false)
+        setOpen(true)
     }
 
     function save() {
@@ -52,7 +64,13 @@ export function FitnessDialog({ today, form, onSaveFitnessAction }: {
         }
         setErrors({})
         startTransition(async () => {
-            const res = await onSaveFitnessAction(parsed.data)
+            let res: RunningActionResult
+            try {
+                res = await onSaveFitnessAction(parsed.data)
+            } catch {
+                // A dropped connection or a stale action after a deploy: a failed save, never Next's error screen.
+                res = { error: RUNNING_SAVE_FAILED }
+            }
             if ('error' in res) {
                 setFailure(res.error)
                 return
@@ -64,7 +82,7 @@ export function FitnessDialog({ today, form, onSaveFitnessAction }: {
 
     return (
         <>
-            <Button type="button" variant="outline" className="h-11 w-full" onClick={() => { setSaved(false); setOpen(true) }}>
+            <Button type="button" variant="outline" className="h-11 w-full" onClick={openDialog}>
                 Edit fitness inputs
             </Button>
             {saved && <p role="status" className="text-sm text-muted-foreground">Fitness inputs saved. Your plan is updated.</p>}
