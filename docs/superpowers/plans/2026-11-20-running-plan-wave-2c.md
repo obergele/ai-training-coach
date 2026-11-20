@@ -124,7 +124,8 @@ numbers.
   otherwise it is updated, with `planned_date` and `activity_type_id` in the patch. An update never
   changes `running_workout_id`. A run session in the window whose run is not proposed is cancelled.
   That happens when the coach left the run out, when it is no longer
-  prescribed (C2), or when the run was done earlier the same day than its session. A run done on an earlier day than its session does not match that workout (C11), so its session stays. Unlinked rows and unlinked proposals keep the date + type + ordinal path. While
+  prescribed (C2), or when the run was already done: earlier on its session's day, or on an
+  earlier day (C18). Unlinked rows and unlinked proposals keep the date + type + ordinal path. While
   a plan exists, no RUN or TREADMILL proposal is unlinked, so a manual run row is cancelled and the
   coach's linked run replaces it. The WeeklyPlanner's manual save still replaces the whole plan
   from today. The next morning re-links the runs.
@@ -134,9 +135,10 @@ numbers.
   title the coach typed. `planner_runs.output` keeps the coach's words as returned, which is what
   it has always recorded. The Coach card reads only the headline, guidance, changes and rationale
   from it.
-- **C11 — Matching ruling 3a, revisited** (Wave 2a carry-forward). The week fallback still refuses a
-  workout linked to a session dated *after* the run, so an extra run never takes a later run's
-  place. A link dated *before* the run no longer blocks: that session passed without its run, and a
+- **C11 — Matching ruling 3a, revisited** (Wave 2a carry-forward; the first half revised by C18).
+  As built, the week fallback still refused a workout linked to a session dated *after* the run, so
+  an extra run never took a later run's place; C18 now lets a run that covers the workout take it.
+  A link dated *before* the run no longer blocks: that session passed without its run, and a
   later run in its week may be it. Under the old rule, once the coach linked every run, any run
   done a day late could claim nothing.
 
@@ -156,8 +158,10 @@ numbers.
   claude-api reference lists `anyOf` and the `null` type among the keywords structured outputs
   honours, and lists no type arrays.
 - **C15 — "Not scheduled yet" is for planned runs only.** On the Running tab, a done or missed run
-  with no planned session shows no day line. A run done earlier the same day than its session has that session cancelled (C9), and a run the coach left out may still be run and matched;
-  reading "Not scheduled yet" under a ✓ would be wrong. It is the only change to the tab.
+  with no planned session shows no day line. A run done before its session (earlier that day, or on
+  an earlier day, C18) has that session cancelled (C9), and a run the coach left out may still be
+  run and matched; reading "Not scheduled yet" under a ✓ would be wrong. It is the only change to
+  the tab.
 - **C16 — A save on the Running tab reaches the sessions at the next Morning Coach run.** A
   regeneration keeps workout ids, so links survive. Each morning stamps the runs again, and the
   diff updates any session whose title, notes or length changed. A slot the regeneration deletes
@@ -167,6 +171,14 @@ numbers.
   next morning after the merge, a production `running_plans` row means the Morning Coach schedules
   that plan's runs. The first such morning cancels the coach's existing unlinked run sessions in
   the window, and the linked runs replace them (C9).
+- **C18 — A run done early counts** (owner decision 2026-11-20, after the final review). A run done
+  on an earlier day than its workout's session takes that workout through the week fallback, as
+  long as it covers at least `EARLY_RUN_MIN_COMPLETION` (0.8) of the prescribed distance. 0.8 is
+  §7.3's `cut_short` line. The workout is completed, and the next Morning Coach run cancels its
+  later session (C9). Below the line the run cannot take a later-scheduled workout: an extra short
+  run never takes a later run's place, and the scheduled run stays. The race and the time trial keep
+  their own guards. *Why:* without it, Saturday's long run done on Friday came in unplanned and the
+  long run ended the week missed.
 
 ## Global Constraints
 
