@@ -1,0 +1,58 @@
+import type { SupabaseClient } from '@supabase/supabase-js'
+import { formatInTimeZone } from 'date-fns-tz'
+import { RUNNING_SPORTS } from '@/utils/garmin/sports'
+import { loadPlan, loadPredictor, loadRestingMedian, loadWorkouts } from '@/utils/running/plan/persist'
+import { addDays } from '@/utils/running/plan/season'
+import { chartRange } from './chart'
+import { buildRunningView, type RunningView } from './view'
+
+/**
+ * Reads everything the Running tab shows (running plan spec §9) and builds
+ * its view. Runs under the page's session; a failed read throws
+ * Error('<table> read: <code>') and the page shows the tab's error state (B18).
+ */
+
+async function loadCategories(supabase: SupabaseClient, userId: string): Promise<string[]> {
+    const { data, error } = await supabase.from('activity_types').select('category').eq('user_id', userId)
+    if (error) throw new Error(`activity_types read: ${error.code}`)
+    return (data ?? []).map(t => t.category as string)
+}
+
+async function loadRunSessions(supabase: SupabaseClient, userId: string) {
+    const { data, error } = await supabase
+        .from('planned_sessions')
+        .select('planned_date, running_workout_id')
+        .eq('user_id', userId)
+        .eq('status', 'planned')
+        .not('running_workout_id', 'is', null)
+    if (error) throw new Error(`planned_sessions read: ${error.code}`)
+    return (data ?? []).map(s => ({ planned_date: s.planned_date as string, running_workout_id: s.running_workout_id as string }))
+}
+
+async function loadRuns(supabase: SupabaseClient, userId: string, from: string, timezone: string) {
+    const { data, error } = await supabase
+        .from('garmin_activities')
+        .select('started_at, distance_km')
+        .eq('user_id', userId)
+        .in('sport', [...RUNNING_SPORTS])
+        // A day early, for the timezone; the series filters by local date exactly.
+        .gte('started_at', `${addDays(from, -1)}T00:00:00Z`)
+    if (error) throw new Error(`garmin_activities read: ${error.code}`)
+    return (data ?? []).map(r => ({ date: formatInTimeZone(r.started_at as string, timezone, 'yyyy-MM-dd'), km: Number(r.distance_km ?? 0) }))
+}
+
+export async function loadRunningView(supabase: SupabaseClient, userId: string, today: string, timezone: string): Promise<RunningView> {
+    const [plan, predictor, restingMedian, categories] = await Promise.all([
+        loadPlan(supabase, userId),
+        loadPredictor(supabase, userId),
+        loadRestingMedian(supabase, userId, today),
+        loadCategories(supabase, userId),
+    ])
+    if (!plan) return buildRunningView({ today, plan: null, workouts: [], sessions: [], runs: [], predictor, restingMedian, categories })
+    const [workouts, sessions, runs] = await Promise.all([
+        loadWorkouts(supabase, userId, plan.id),
+        loadRunSessions(supabase, userId),
+        loadRuns(supabase, userId, chartRange(plan, today).from, timezone),
+    ])
+    return buildRunningView({ today, plan, workouts, sessions, runs, predictor, restingMedian, categories })
+}
