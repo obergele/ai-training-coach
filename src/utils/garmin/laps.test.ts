@@ -129,7 +129,7 @@ describe.skipIf(!stackIsUp)('syncLaps', () => {
     it('leaves an activity for next time on a 500, with a warning', async () => {
         const id = await seedActivity('running', '2026-11-06T06:00:00Z')
         stubSplits({ [id]: () => json({ message: 'boom' }, 500) })
-        expect(await syncLaps(user, userId, newClient(), { deadline: later() })).toEqual({
+        expect(await syncLaps(user, userId, newClient(), { deadline: later(), now: () => new Date('2026-11-08T06:00:00Z') })).toEqual({
             synced: 0, warnings: [`laps ${id}: 500`], error: null,
         })
         expect(await stampOf(id)).toBeNull()
@@ -142,6 +142,25 @@ describe.skipIf(!stackIsUp)('syncLaps', () => {
             synced: 1, warnings: [`laps ${id}: 404`], error: null,
         })
         expect(await stampOf(id)).not.toBeNull()
+    })
+
+    it('gives up on an activity the API has refused for more than seven days: stamped, no laps, said so (B3)', async () => {
+        const id = await seedActivity('running', '2026-11-01T06:00:00Z')
+        stubSplits({ [id]: () => json({ message: 'boom' }, 500) })
+        expect(await syncLaps(user, userId, newClient(), { deadline: later(), now: () => new Date('2026-11-09T06:00:01Z') })).toEqual({
+            synced: 1, warnings: [`laps ${id}: 500, gave up`], error: null,
+        })
+        expect(await stampOf(id)).not.toBeNull()
+        expect(await lapCount(id)).toBe(0)
+    })
+
+    it('keeps trying an activity refused at exactly seven days', async () => {
+        const id = await seedActivity('running', '2026-11-01T06:00:00Z')
+        stubSplits({ [id]: () => json({ message: 'boom' }, 500) })
+        expect(await syncLaps(user, userId, newClient(), { deadline: later(), now: () => new Date('2026-11-08T06:00:00Z') })).toEqual({
+            synced: 0, warnings: [`laps ${id}: 500`], error: null,
+        })
+        expect(await stampOf(id)).toBeNull()
     })
 
     it('stops at the deadline and says so', async () => {
@@ -232,7 +251,7 @@ describe.skipIf(!stackIsUp)('syncLaps', () => {
             if (url.hostname.endsWith('garmin.com')) return Promise.resolve(json({ message: 'expired' }, 401))
             return realFetch(input, init)
         })
-        expect(await syncLaps(user, userId, newClient(), { deadline: later() })).toEqual({
+        expect(await syncLaps(user, userId, newClient(), { deadline: Date.parse('2026-11-30T07:00:00Z'), now: () => new Date('2026-11-30T06:00:00Z') })).toEqual({
             synced: 0, warnings: [`laps ${id}: 404`], error: null,
         })
         expect(await stampOf(id)).toBeNull()

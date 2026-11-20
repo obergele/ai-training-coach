@@ -18,6 +18,7 @@ import { SupabaseTokenStore } from './token-store'
  *   the queue. So is a 404: Garmin no longer has the activity.
  *   Only a `connectapi` 404 means that: a 404 from the token refresh
  *   (`DI refresh failed: 404`) says nothing about the activity.
+ * - A run the API has refused for more than LAPS_GIVE_UP_DAYS is stamped without laps (Wave 2b B3).
  * - Any other failure leaves `laps_synced_at` NULL and becomes a warning
  *   naming the activity id and a status. It never contains the payload.
  * - Tokens are persisted on every path out after the queue read, a throw
@@ -29,6 +30,15 @@ import { SupabaseTokenStore } from './token-store'
  */
 
 export const LAP_SYNC_LIMIT = 10
+
+/**
+ * Wave 2b B3: an activity Garmin's API still refuses this many days after the
+ * run is stamped with no laps, so a week (or a race) never waits on it
+ * forever; it is then reviewed lap-less. Only an answer from the API counts:
+ * a token-refresh failure says nothing about the activity.
+ */
+export const LAPS_GIVE_UP_DAYS = 7
+const DAY_MS = 86_400_000
 
 export type LapSyncResult = { synced: number; warnings: string[]; error: string | null }
 
@@ -43,7 +53,7 @@ export async function syncLaps(
 
     const { data, error } = await supabase
         .from('garmin_activities')
-        .select('garmin_activity_id')
+        .select('garmin_activity_id, started_at')
         .eq('user_id', userId)
         .is('laps_synced_at', null)
         .in('sport', [...RUNNING_SPORTS])
@@ -68,9 +78,11 @@ export async function syncLaps(
                 payload = await garminGet<unknown>(client, ACTIVITY_DETAIL_ENDPOINTS.splits, { aid })
             } catch (err) {
                 const status = errorStatus(err)
-                warnings.push(`laps ${aid}: ${status}`)
-                const gone = status === '404' && err instanceof Error && err.message.startsWith('connectapi ')
-                if (!gone) continue
+                const fromApi = err instanceof Error && err.message.startsWith('connectapi ')
+                const gone = status === '404' && fromApi
+                const stale = fromApi && !gone && now().getTime() - Date.parse(row.started_at as string) > LAPS_GIVE_UP_DAYS * DAY_MS
+                warnings.push(stale ? `laps ${aid}: ${status}, gave up` : `laps ${aid}: ${status}`)
+                if (!gone && !stale) continue
             }
 
             const laps = mapLaps(userId, aid, payload, fetchedAt)
