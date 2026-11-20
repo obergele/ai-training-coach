@@ -39,7 +39,8 @@ describe('GoalBar (§9.2 item 1)', () => {
         await user.click(screen.getByRole('button', { name: 'Save goal' }))
         expect(await screen.findByRole('status')).toHaveTextContent('Only 8 weeks to race day.')
         onSaveGoalAction.mockResolvedValueOnce({ error: 'Pick a race day on or after Mon 23 Nov: the plan can only change from that week.' })
-        await user.click(screen.getByRole('button', { name: 'Save goal' }))
+        // The outcome commits a moment before the button leaves "Saving…": wait for it.
+        await user.click(await screen.findByRole('button', { name: 'Save goal' }))
         expect(await screen.findByText('Pick a race day on or after Mon 23 Nov: the plan can only change from that week.')).toBeInTheDocument()
     })
 
@@ -81,10 +82,13 @@ describe('GoalBar (§9.2 item 1)', () => {
         onSaveGoalAction.mockRejectedValueOnce(new Error('Failed to fetch'))
         await user.click(screen.getByRole('button', { name: 'Save goal' }))
         expect(await screen.findByRole('status')).toHaveTextContent(RUNNING_SAVE_FAILED)
+        // The outcome commits a moment before the buttons leave "Saving…": wait for them.
+        expect(await screen.findByRole('button', { name: 'Save goal' })).toBeEnabled()
         onStartMaintenanceAction.mockRejectedValueOnce(new Error('Failed to find Server Action'))
         await user.click(screen.getByRole('button', { name: 'No race' }))
-        expect(await screen.findByText(RUNNING_SAVE_FAILED)).toBeInTheDocument()
-        expect(screen.getByRole('button', { name: 'Save goal' })).toBeEnabled()
+        expect(onStartMaintenanceAction).toHaveBeenCalledWith({ result: null })
+        expect(await screen.findByRole('status')).toHaveTextContent(RUNNING_SAVE_FAILED)
+        expect(await screen.findByRole('button', { name: 'Save goal' })).toBeEnabled()
     })
 
     it('offers No race on a race plan, and starts maintenance with it', async () => {

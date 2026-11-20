@@ -96,7 +96,8 @@ describe('FitnessDialog', () => {
         await user.click(screen.getByRole('button', { name: 'Save' }))
         expect(await screen.findByRole('alert')).toHaveTextContent(RUNNING_SAVE_FAILED)
         expect(screen.getByRole('dialog')).toBeInTheDocument()
-        expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled()
+        // The failure commits a moment before the button leaves "Saving…": wait for it.
+        expect(await screen.findByRole('button', { name: 'Save' })).toBeEnabled()
     })
 
     it('opens with the saved values again after a dismissed draft, without its errors', async () => {
