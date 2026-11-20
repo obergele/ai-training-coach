@@ -205,6 +205,8 @@ export function buildRunningView(input: ViewInput): RunningView {
         plan: { kind: plan.kind, distance: plan.distance, goal_seconds: plan.goal_seconds, race_date: plan.race_date },
         status: statusView(input, plan, own, thisMonday),
         startsOn: plan.start_week > thisMonday ? dayLabel(plan.start_week) : null,
+        // Every workout of this week, an earlier goal's included: the stage still matches and marks them.
+        // Only the week list and the chart are limited to the plan's own weeks (B5).
         thisWeek: input.workouts
             .filter(w => w.week_start === thisMonday)
             .sort((a, b) => a.slot - b.slot)

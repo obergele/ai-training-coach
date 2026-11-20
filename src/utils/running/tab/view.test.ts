@@ -102,6 +102,14 @@ describe('buildRunningView', () => {
         expect(view.thisWeek).toEqual([])
     })
 
+    it("keeps an earlier goal's rows of this week under This week, but lists only the plan's own weeks", () => {
+        const rows = [workout('old', '2026-11-23', 1, 'easy', 5), workout('new', '2026-11-30', 1, 'easy', 5)]
+        const view = buildRunningView(input({ plan: { ...PLAN, start_week: '2026-11-30' }, workouts: rows }))
+        expect(view.startsOn).toBe('Mon 30 Nov')
+        expect(view.thisWeek.map(w => w.id)).toEqual(['old'])
+        expect(view.weeks.map(w => w.week_start)).toEqual(['2026-11-30'])
+    })
+
     it('gives a maintenance plan no goal, and names its block', () => {
         const maintenance = { ...PLAN, kind: 'maintenance' as const, distance: null, goal_seconds: null, race_date: null }
         const view = buildRunningView(input({ plan: maintenance, workouts: [workout('m1', '2026-11-23', 1, 'tempo', 9.5, { phase: 'maintenance_pace' })] }))
