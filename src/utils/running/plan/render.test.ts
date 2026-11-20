@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { formatPace, renderNotes, renderWorkout,NOTES_MAX, TITLE_MAX } from './render'
+import { formatPace, renderNotes, renderSoftened, renderWorkout, NOTES_MAX, TITLE_MAX } from './render'
 import { easyStructure, longStructure, qualityStructure, raceStructure, timeTrialStructure, type StructureContext } from './structure'
 import type { Structure } from './types'
 import { buildZones } from './zones'
@@ -135,5 +135,32 @@ describe('limits', () => {
         expect(out.title).toHaveLength(TITLE_MAX)
         expect(out.title.startsWith('Long run ')).toBe(true)
         expect(out.title.endsWith('…')).toBe(true)
+    })
+})
+
+describe('renderSoftened (running plan spec §8, Wave 2c plan decision C5)', () => {
+    it('turns a quality run into an easy run of the given length, steered by its warm-up cap', () => {
+        expect(renderSoftened({ kind: 'intervals', environment: 'outdoor', structure: specOutdoor, title: '4×4 min' }, 40)).toEqual({
+            title: 'Easy 40 min',
+            notes: 'Softened by your coach from 4×4 min. 40 min easy (≤ 152 bpm).',
+        })
+    })
+
+    it("takes a long finish's steady part, with its E range", () => {
+        const structure = longStructure(16, 3, outdoor)
+        const { notes } = renderSoftened({ kind: 'long_finish', environment: 'outdoor', structure, title: 'Long run 16 km, last 3 km at goal pace' }, 90)
+        expect(notes).toMatch(/^Softened by your coach from Long run 16 km, last 3 km at goal pace\. 90 min easy at \d:\d\d–\d:\d\d\/km \(≤ \d+ bpm\)\.$/)
+    })
+
+    it('keeps the treadmill line, and a belt speed when no HR is known', () => {
+        const noHr: StructureContext = { ...treadmill, zones: buildZones(50, { max: null, rest: null, lthr: null }) }
+        const { notes } = renderSoftened({ kind: 'intervals', environment: 'treadmill', structure: qualityStructure('intervals_4x4', noHr), title: '4×4 min' }, 40)
+        expect(notes).toMatch(/^Softened by your coach from 4×4 min\. Treadmill, 1% incline\. 40 min easy at \d+\.\d km\/h\.$/)
+    })
+
+    it('stays within the title and notes limits', () => {
+        const { title, notes } = renderSoftened({ kind: 'tempo', environment: 'outdoor', structure: specOutdoor, title: 'x'.repeat(500) }, 45)
+        expect(title.length).toBeLessThanOrEqual(TITLE_MAX)
+        expect(notes.length).toBeLessThanOrEqual(NOTES_MAX)
     })
 })
