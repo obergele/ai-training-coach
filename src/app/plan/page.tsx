@@ -10,11 +10,18 @@ import { WeeklyPlanner } from './weekly-planner'
 import { CoachCard } from './coach-card'
 import { clearPlan, replanNow } from './actions'
 import { syncPlanWithGoogle } from './google-actions'
+import { PlanTabs } from './plan-tabs'
+import { parsePlanTab } from './plan-tab'
+import { RunningTab } from './running/running-tab'
+import { saveFitnessInputs, saveRunningGoal, startMaintenance } from './running/actions'
+import { saveErrorCode } from '@/utils/running/plan/save'
+import { loadRunningView } from '@/utils/running/tab/load'
+import type { RunningView } from '@/utils/running/tab/view'
 
 /** Re-plan now runs the whole Morning Coach inside this page's function (spec §3.3, plan deviation D3). */
 export const maxDuration = 300
 
-export default async function PlanPage() {
+export default async function PlanPage({ searchParams }: { searchParams: Promise<{ tab?: string | string[] }> }) {
     const supabase = await createClient()
     const { data: userData } = await supabase.auth.getUser()
 
@@ -75,6 +82,15 @@ export default async function PlanPage() {
     // re-plans, so a Clear stays cleared until the coach next writes a plan.
     const planKey = coachPlanKey((runs ?? []) as CardRun[])
 
+    // Both tabs' data load on every render (§9.1). A failed read leaves Overall working and the Running tab saying so.
+    const { tab } = await searchParams
+    let runningView: RunningView | null = null
+    try {
+        runningView = await loadRunningView(supabase, userId, todayStr, timezone)
+    } catch (err) {
+        console.error('Running tab load failed:', saveErrorCode(err))
+    }
+
     return (
         <div className="p-4 max-w-lg mx-auto pb-24 space-y-6">
             <div className="flex items-center justify-between gap-2">
@@ -87,14 +103,29 @@ export default async function PlanPage() {
                     <Settings className="h-5 w-5" />
                 </Link>
             </div>
-            {showCoach && <CoachCard summary={summary} onReplanAction={replanNow} />}
-            <WeeklyPlanner
-                key={planKey}
-                activityTypes={activityTypes || []}
-                existingPlan={plan}
-                onClearAction={clearPlan}
-                googleConnected={Boolean(credentials)}
-                onSyncCalendarAction={syncPlanWithGoogle}
+            <PlanTabs
+                initialTab={parsePlanTab(tab)}
+                overall={
+                    <>
+                        {showCoach && <CoachCard summary={summary} onReplanAction={replanNow} />}
+                        <WeeklyPlanner
+                            key={planKey}
+                            activityTypes={activityTypes || []}
+                            existingPlan={plan}
+                            onClearAction={clearPlan}
+                            googleConnected={Boolean(credentials)}
+                            onSyncCalendarAction={syncPlanWithGoogle}
+                        />
+                    </>
+                }
+                running={
+                    <RunningTab
+                        view={runningView}
+                        onSaveGoalAction={saveRunningGoal}
+                        onStartMaintenanceAction={startMaintenance}
+                        onSaveFitnessAction={saveFitnessInputs}
+                    />
+                }
             />
         </div>
     )

@@ -4,7 +4,8 @@ import { fetchHrInputs } from '@/utils/garmin/hr'
 import { syncLaps } from '@/utils/garmin/laps'
 import { SupabaseTokenStore } from '@/utils/garmin/token-store'
 import { mergeGarminHr } from '@/utils/running/plan/hr-inputs'
-import type { RunningPlanRow } from '@/utils/running/plan/types'
+import type { GarminHrValues } from '@/utils/garmin/mapping'
+import type { HrInputs, RunningPlanRow } from '@/utils/running/plan/types'
 import { applyReconcile } from './apply-reconcile'
 import type { AppliedStep } from './reconcile'
 
@@ -155,6 +156,7 @@ export async function runRunningCoach(
                 // HR inputs (§4.4): a manual value is never overwritten; a failure is a warning.
                 // A change is applied in memory here and stored after the reconcile.
                 let hrChanged = false
+                let fetchedHr: GarminHrValues | null = null
                 if (args.client) {
                     const hr = await deps.fetchHrInputs(args.client, {
                         deadline: startedAt.getTime() + LAP_SYNC_SLICE_MS + HR_FETCH_SLICE_MS,
@@ -165,6 +167,7 @@ export async function runRunningCoach(
                     if (merged.changed) {
                         plan = { ...plan, hr: merged.hr }
                         hrChanged = true
+                        fetchedHr = hr.values
                     }
                 }
 
@@ -176,14 +179,24 @@ export async function runRunningCoach(
                 applied = outcome.applied
                 activities = outcome.activities
 
-                // d. The HR is stored only after the reconcile, so a throw before it re-detects the change next morning.
-                if (hrChanged) {
-                    const { error: hrError } = await supabase
-                        .from('running_plans')
-                        .update({ hr: plan.hr, updated_at: now().toISOString() })
-                        .eq('user_id', userId)
-                        .eq('id', plan.id)
-                    if (hrError) warnings.push(`hr: running_plans update: ${hrError.code}`)
+                // d. The HR is stored only after the reconcile, so a throw before it re-detects the change next
+                // morning. It is merged onto a fresh read: the Running tab's fitness save also writes
+                // running_plans.hr, and a manual value saved meanwhile must survive (Wave 2b B9).
+                if (fetchedHr) {
+                    const current = await supabase.from('running_plans').select('hr').eq('user_id', userId).eq('id', plan.id).maybeSingle()
+                    if (current.error) {
+                        warnings.push(`hr: running_plans read: ${current.error.code}`)
+                    } else if (current.data) {
+                        const merged = mergeGarminHr((current.data.hr ?? {}) as HrInputs, fetchedHr)
+                        if (merged.changed) {
+                            const { error: hrError } = await supabase
+                                .from('running_plans')
+                                .update({ hr: merged.hr, updated_at: now().toISOString() })
+                                .eq('user_id', userId)
+                                .eq('id', plan.id)
+                            if (hrError) warnings.push(`hr: running_plans update: ${hrError.code}`)
+                        }
+                    }
                 }
             }
         } finally {

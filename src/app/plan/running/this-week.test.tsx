@@ -1,0 +1,49 @@
+import { describe, it, expect } from 'vitest'
+import { render, screen, within } from '@testing-library/react'
+import type { WorkoutView } from '@/utils/running/tab/view'
+import { ThisWeek } from './this-week'
+
+const row = (over: Partial<WorkoutView>): WorkoutView => ({
+    id: 'w', slot: 1, title: '3×10 min', notes: '2 km easy. 3 × 10 min at 158–166 bpm.', distance: '9.5 km',
+    target: '158–166 bpm (~4:41/km)', status: 'planned', actual: null, scheduled: null, ...over,
+})
+
+describe('ThisWeek (§9.2 item 4)', () => {
+    it("shows each run's day, title, distance and target, what was done, and what was missed", () => {
+        render(<ThisWeek startsOn={null} workouts={[
+            row({ id: 'a', status: 'completed', actual: '9.6 km · 5:02/km · 158 bpm' }),
+            row({ id: 'b', slot: 2, title: 'Long run 14 km', distance: '14 km', target: '≤ 152 bpm', scheduled: 'Sat 28 Nov' }),
+            row({ id: 'c', slot: 3, title: 'Easy 6 km + strides', status: 'missed' }),
+        ]} />)
+        expect(screen.getAllByText('Not scheduled yet')).toHaveLength(2)
+        expect(screen.getByText('Sat 28 Nov')).toBeInTheDocument()
+        expect(screen.getByText('14 km · ≤ 152 bpm')).toBeInTheDocument()
+        expect(screen.getByText('Done: 9.6 km · 5:02/km · 158 bpm')).toBeInTheDocument()
+        expect(screen.getByText('Missed', { ignore: '.sr-only' })).toBeInTheDocument()
+    })
+
+    it("gives each row's status icon a text equivalent, said once", () => {
+        render(<ThisWeek startsOn={null} workouts={[
+            row({ id: 'a', status: 'completed', actual: '9.6 km · 5:02/km · 158 bpm' }),
+            row({ id: 'b', slot: 2, status: 'planned' }),
+            row({ id: 'c', slot: 3, status: 'missed' }),
+        ]} />)
+        const [done, planned, missed] = screen.getAllByRole('listitem')
+        expect(within(done).getByText('Done')).toHaveClass('sr-only')
+        expect(within(planned).getByText('Planned')).toHaveClass('sr-only')
+        expect(within(missed).getByText('Missed', { selector: '.sr-only' })).toBeInTheDocument()
+        // The visible Missed line is for sighted readers; a screen reader already heard the status.
+        expect(within(missed).getByText('Missed', { ignore: '.sr-only' })).toHaveAttribute('aria-hidden', 'true')
+    })
+
+    it("keeps a run's notes behind a tap", () => {
+        const { container } = render(<ThisWeek startsOn={null} workouts={[row({})]} />)
+        expect(container.querySelector('details')).not.toHaveAttribute('open')
+        expect(screen.getByText('2 km easy. 3 × 10 min at 158–166 bpm.')).toBeInTheDocument()
+    })
+
+    it('says when a plan that has not begun starts', () => {
+        render(<ThisWeek startsOn="Mon 30 Nov" workouts={[]} />)
+        expect(screen.getByText('Your plan starts Mon 30 Nov.')).toBeInTheDocument()
+    })
+})

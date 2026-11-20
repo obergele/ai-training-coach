@@ -18,6 +18,8 @@
 --
 -- Sign in as Linus to see the competitor's four-item bottom nav
 -- (History / Log / Arena); sign in as Ada to reach every page.
+-- Ada also has a half-marathon running plan (/plan?tab=running): see the
+-- "Running plan" section at the end of this file.
 --
 -- Every date is relative to CURRENT_DATE, so the fixture stays meaningful
 -- whenever it is replayed: there is always a current week in progress, a
@@ -466,3 +468,223 @@ WHERE NOT EXISTS (
       AND g.exercise_id = e.id
       AND g.completed_at = (CURRENT_DATE - h.days_ago) + time '17:00'
 );
+
+-- ---------------------------------------------------------------------------
+-- Running plan (Wave 2b): a half-marathon plan for Ada, so /plan?tab=running
+-- has a goal, a status, a week in progress, finished weeks with one missed
+-- session, a time trial, two cutbacks, a race ten weeks out and, whenever the
+-- plan crosses December to February, treadmill weeks.
+--
+-- Everything is relative to the current week, and each week's season follows
+-- the plan's own rule (the month its Thursday falls in), so the rows always
+-- satisfy what the generator checks on rows it keeps: every week has its
+-- season's slots, and there is one race, in race week, in slot 1. A local
+-- regeneration (a goal or fitness save) can therefore run over them.
+--
+-- The rows are hand-shaped, not the generator's output (Wave 2b plan, B16).
+-- Every run is lap-synced and reviewed, so a local stage run has nothing old
+-- to match. No laps and no review row: the review card is Wave 3's.
+-- ---------------------------------------------------------------------------
+
+INSERT INTO public.activity_types (id, user_id, name, has_distance, category, scores_points)
+VALUES ('a0000000-0000-4000-8000-000000000005', '11111111-1111-4111-8111-111111111111', 'Treadmill', true, 'TREADMILL', true)
+ON CONFLICT (id) DO NOTHING;
+
+INSERT INTO public.running_plans (id, user_id, kind, distance, goal_seconds, race_date, start_week, fitness, manual_result, hr, generated_at)
+VALUES (
+    'e1000000-0000-4000-8000-000000000001',
+    '11111111-1111-4111-8111-111111111111',
+    'race', 'half', 6300,
+    date_trunc('week', CURRENT_DATE)::date + 75,  -- the Saturday of the week ten weeks after this one
+    date_trunc('week', CURRENT_DATE)::date - 42,  -- six weeks ago
+    -- The week-0 time trial (Tuesday), re-anchored the morning after. VDOT 43.8 is 5 km in 22:20.
+    jsonb_build_object(
+        'vdot', 43.8, 'source', 'time_trial', 'distance_m', 5000, 'seconds', 1340,
+        'date', to_char(date_trunc('week', CURRENT_DATE)::date - 41, 'YYYY-MM-DD'), 'confidence', 'high',
+        'last_raise_on', NULL,
+        'last_reanchor_on', to_char(date_trunc('week', CURRENT_DATE)::date - 40, 'YYYY-MM-DD'),
+        'last_detrain_on', NULL
+    ),
+    NULL,
+    '{"max": {"value": 188, "source": "manual"}, "lthr": {"value": 171, "source": "garmin"}}'::jsonb,
+    now()
+)
+ON CONFLICT (user_id) DO NOTHING;
+
+-- Week i of the plan: 0 is six weeks ago, 6 this week, 16 race week, 17 the recovery week.
+CREATE TEMP TABLE seed_running_week AS
+WITH weeks AS (
+    SELECT i,
+           date_trunc('week', CURRENT_DATE)::date - 42 + 7 * i AS week_start,
+           EXTRACT(MONTH FROM date_trunc('week', CURRENT_DATE)::date - 42 + 7 * i + 3) IN (12, 1, 2) AS winter
+    FROM generate_series(0, 17) AS i
+), shaped AS (
+    SELECT w.i, w.week_start, w.winter, s.slot,
+        CASE WHEN w.i <= 4 THEN 'base' WHEN w.i <= 10 THEN 'build' WHEN w.i <= 14 THEN 'peak'
+             WHEN w.i <= 16 THEN 'taper' ELSE 'recovery' END AS phase,
+        CASE
+            WHEN w.i = 17 THEN 'recovery'
+            WHEN w.i = 16 THEN (ARRAY['race', 'easy_strides', 'easy'])[s.slot]
+            WHEN s.slot = 1 AND w.i = 0 THEN 'time_trial'
+            WHEN s.slot = 1 AND w.i = 15 THEN 'race_pace'
+            WHEN s.slot = 1 AND w.i >= 11 THEN (ARRAY['race_pace', 'tempo'])[1 + (w.i - 11) % 2]
+            WHEN s.slot = 1 THEN (ARRAY['tempo', 'intervals'])[1 + w.i % 2]
+            WHEN s.slot = 2 AND w.i BETWEEN 11 AND 14 AND w.i % 2 = 0 THEN 'long_finish'
+            WHEN s.slot = 2 THEN 'long'
+            ELSE 'easy_strides'
+        END AS kind
+    FROM weeks w
+    CROSS JOIN generate_series(1, 3) AS s(slot)
+    WHERE s.slot <= CASE WHEN w.winter THEN 2 ELSE 3 END
+), sized AS (
+    SELECT *,
+        CASE WHEN kind = 'race' OR NOT winter THEN 'outdoor' ELSE 'treadmill' END AS environment,
+        CASE
+            WHEN kind = 'race' THEN 21.10
+            WHEN kind = 'recovery' THEN CASE WHEN slot = 2 THEN 6.5 ELSE 5.0 END
+            WHEN kind = 'time_trial' THEN 8.5
+            WHEN kind = 'tempo' THEN 9.5
+            WHEN kind = 'intervals' THEN 8.5
+            WHEN kind = 'race_pace' THEN CASE WHEN i = 15 THEN 6.5 ELSE 12.5 END
+            WHEN kind IN ('long', 'long_finish') THEN CASE
+                WHEN i IN (3, 7) THEN 9.0
+                WHEN i = 15 THEN 12.0
+                WHEN i >= 11 THEN 15.0 + (i - 11)
+                ELSE LEAST(14.0, 9.0 + i * 0.5)
+            END
+            WHEN kind = 'easy' THEN 4.0
+            WHEN i = 16 THEN 4.5
+            WHEN i IN (3, 7) THEN 5.0
+            ELSE 6.0
+        END::numeric(5, 2) AS distance_km
+    FROM shaped
+)
+SELECT *,
+    CASE WHEN kind = 'race' THEN 105 ELSE round(distance_km * 6.2)::int END AS est_minutes,
+    CASE WHEN kind IN ('intervals', 'time_trial', 'race') THEN 'hard'
+         WHEN kind IN ('tempo', 'race_pace', 'long_finish') THEN 'moderate'
+         ELSE 'easy' END AS intensity,
+    CASE WHEN i = 4 AND slot = 1 THEN 'missed'
+         WHEN i < 6 OR (i = 6 AND slot = 1) THEN 'completed'
+         ELSE 'planned' END AS status
+FROM sized;
+
+-- The completed workouts' runs: quality on Tuesday (this week's on Monday, so it is already done),
+-- the easy run on Thursday, the long run on Saturday.
+INSERT INTO public.garmin_activities
+    (user_id, garmin_activity_id, started_at, sport, name, duration_minutes, distance_km, avg_hr, laps_synced_at, reviewed_at)
+SELECT '11111111-1111-4111-8111-111111111111',
+       9200000000 + i * 10 + slot,
+       ((week_start + CASE slot WHEN 1 THEN CASE WHEN i = 6 THEN 0 ELSE 1 END WHEN 2 THEN 5 ELSE 3 END)::timestamp
+           + interval '6 hours') AT TIME ZONE 'UTC',
+       CASE environment WHEN 'treadmill' THEN 'treadmill_running' ELSE 'running' END,
+       'Run',
+       est_minutes,
+       round(distance_km * 1.02, 2),
+       CASE WHEN intensity = 'easy' THEN 146 ELSE 161 END,
+       now(), now()
+FROM seed_running_week
+WHERE status = 'completed'
+ON CONFLICT (user_id, garmin_activity_id) DO NOTHING;
+
+-- Eight weeks of running before the plan, about 20 km a week, for the chart's left side.
+INSERT INTO public.garmin_activities
+    (user_id, garmin_activity_id, started_at, sport, name, duration_minutes, distance_km, avg_hr, laps_synced_at, reviewed_at)
+SELECT '11111111-1111-4111-8111-111111111111',
+       9300000000 + w * 10 + r,
+       ((date_trunc('week', CURRENT_DATE)::date - 42 - 7 * (w + 1) + (ARRAY[1, 3, 5])[r])::timestamp + interval '6 hours') AT TIME ZONE 'UTC',
+       'running', 'Run',
+       round(((ARRAY[6.0, 5.0, 9.0])[r] + (w % 3) * 0.5) * 6.3)::int,
+       (ARRAY[6.0, 5.0, 9.0])[r] + (w % 3) * 0.5,
+       145, now(), now()
+FROM generate_series(0, 7) AS w, generate_series(1, 3) AS r
+ON CONFLICT (user_id, garmin_activity_id) DO NOTHING;
+
+WITH q AS (
+    SELECT *,
+        environment = 'treadmill' AS tm,
+        CASE kind WHEN 'tempo' THEN 600 WHEN 'intervals' THEN 240 END AS work_s,
+        CASE kind WHEN 'race_pace' THEN CASE WHEN i = 15 THEN 1000 ELSE 3000 END
+                  WHEN 'time_trial' THEN 5000 WHEN 'race' THEN 21097.5 END AS work_m,
+        CASE kind WHEN 'tempo' THEN jsonb_build_array(158, 166) WHEN 'intervals' THEN jsonb_build_array(170, 179) END AS hr_range,
+        CASE kind WHEN 'tempo' THEN 281 WHEN 'intervals' THEN 263 WHEN 'time_trial' THEN 268 ELSE 299 END AS pace,
+        CASE kind WHEN 'tempo' THEN 12.8 WHEN 'intervals' THEN 13.7 WHEN 'time_trial' THEN 13.4 ELSE 12.0 END AS speed,
+        CASE kind WHEN 'tempo' THEN 3 WHEN 'intervals' THEN 4 WHEN 'race_pace' THEN 3 END AS reps,
+        CASE kind WHEN 'tempo' THEN 120 WHEN 'intervals' THEN 180
+                  WHEN 'race_pace' THEN CASE WHEN i = 15 THEN 120 ELSE 180 END END AS recover_s
+    FROM seed_running_week
+), built AS (
+    SELECT *,
+        jsonb_build_object('kind', 'work', 'seconds', work_s, 'distance_m', work_m, 'hr_range', hr_range,
+            'pace_s_per_km', CASE WHEN NOT tm THEN jsonb_build_array(pace, pace) END,
+            'speed_kmh', CASE WHEN tm THEN speed END, 'incline_pct', CASE WHEN tm THEN 1 END) AS work_step,
+        jsonb_build_object('kind', 'steady',
+            'distance_m', round((distance_km - CASE WHEN kind = 'long_finish' THEN 3 ELSE 0 END) * 1000)::int,
+            'hr_max', 152,
+            'pace_s_per_km', CASE WHEN NOT tm THEN jsonb_build_array(330, 372) END,
+            'incline_pct', CASE WHEN tm THEN 1 END) AS steady_step,
+        jsonb_build_object('kind', 'work', 'distance_m', 3000,
+            'pace_s_per_km', CASE WHEN NOT tm THEN jsonb_build_array(299, 299) END,
+            'speed_kmh', CASE WHEN tm THEN 12.0 END, 'incline_pct', CASE WHEN tm THEN 1 END) AS finish_step,
+        jsonb_build_object('label', 'Warm-up', 'steps', jsonb_build_array(jsonb_build_object('kind', 'warmup', 'distance_m', 2000, 'hr_max', 152))) AS warm_up,
+        jsonb_build_object('label', 'Cool-down', 'steps', jsonb_build_array(jsonb_build_object('kind', 'cooldown', 'distance_m', 1500, 'hr_max', 152))) AS cool_down,
+        jsonb_build_object('label', 'Strides', 'repeat', 6, 'steps', jsonb_build_array(
+            jsonb_build_object('kind', 'work', 'seconds', 20), jsonb_build_object('kind', 'recover', 'seconds', 40))) AS strides
+    FROM q
+)
+INSERT INTO public.running_workouts
+    (user_id, plan_id, week_start, slot, phase, environment, kind, intensity, distance_km, est_minutes,
+     structure, title, notes, status, garmin_activity_id, actual, source)
+SELECT
+    '11111111-1111-4111-8111-111111111111', 'e1000000-0000-4000-8000-000000000001',
+    week_start, slot, phase, environment, kind, intensity, distance_km, est_minutes,
+    -- jsonb_strip_nulls drops every key a CASE above left NULL (no pace on the treadmill, no HR band on a race).
+    jsonb_strip_nulls(jsonb_build_object('segments', CASE
+        WHEN kind IN ('tempo', 'intervals', 'race_pace') THEN jsonb_build_array(
+            warm_up,
+            jsonb_build_object('label', 'Main', 'repeat', reps, 'steps', jsonb_build_array(work_step, jsonb_build_object('kind', 'recover', 'seconds', recover_s))),
+            cool_down)
+        WHEN kind = 'time_trial' THEN jsonb_build_array(warm_up, jsonb_build_object('label', 'Main', 'steps', jsonb_build_array(work_step)), cool_down)
+        WHEN kind = 'race' THEN jsonb_build_array(jsonb_build_object('label', 'Main', 'steps', jsonb_build_array(work_step)))
+        WHEN kind = 'long_finish' THEN jsonb_build_array(jsonb_build_object('label', 'Main', 'steps', jsonb_build_array(steady_step, finish_step)))
+        WHEN kind = 'easy_strides' THEN jsonb_build_array(jsonb_build_object('label', 'Main', 'steps', jsonb_build_array(steady_step)), strides)
+        ELSE jsonb_build_array(jsonb_build_object('label', 'Main', 'steps', jsonb_build_array(steady_step)))
+    END)),
+    CASE kind
+        WHEN 'time_trial' THEN 'Time trial 5K'
+        WHEN 'tempo' THEN '3×10 min'
+        WHEN 'intervals' THEN '4×4 min'
+        WHEN 'race_pace' THEN CASE WHEN i = 15 THEN '3×1 km at goal pace' ELSE '3×3 km at goal pace' END
+        WHEN 'race' THEN 'Half marathon'
+        WHEN 'long' THEN 'Long run ' || trim_scale(distance_km) || ' km'
+        WHEN 'long_finish' THEN 'Long run ' || trim_scale(distance_km) || ' km, last 3 km at goal pace'
+        WHEN 'easy_strides' THEN 'Easy ' || trim_scale(distance_km) || ' km + strides'
+        WHEN 'easy' THEN 'Easy ' || trim_scale(distance_km) || ' km'
+        ELSE CASE WHEN slot = 2 THEN 'Recovery 40 min' ELSE 'Recovery 30 min' END
+    END,
+    CASE WHEN tm THEN 'Treadmill, 1% incline. ' ELSE '' END || CASE kind
+        WHEN 'time_trial' THEN '2 km easy. 5 km all-out, aiming for 4:28/km. 1.5 km easy.'
+        WHEN 'tempo' THEN '2 km easy (≤ 152 bpm). 3 × 10 min at 158–166 bpm, 2 min easy jog. 1.5 km easy.'
+        WHEN 'intervals' THEN '2 km easy (≤ 152 bpm). 4 × 4 min at 170–179 bpm, 3 min easy jog. 1.5 km easy.'
+        WHEN 'race_pace' THEN CASE WHEN i = 15
+            THEN '2 km easy. 3 × 1 km at 4:59/km, 2 min easy jog. 1.5 km easy.'
+            ELSE '2 km easy. 3 × 3 km at 4:59/km, 3 min easy jog. 1.5 km easy.' END
+        WHEN 'race' THEN 'Race day: 21.1 km, goal 1:45:00 (4:59/km).'
+        WHEN 'long_finish' THEN 'Easy (≤ 152 bpm), then the last 3 km at 4:59/km.'
+        WHEN 'easy_strides' THEN 'Easy (≤ 152 bpm). Then 6 × 20 s strides, 40 s easy between.'
+        WHEN 'recovery' THEN 'Very easy (≤ 152 bpm).'
+        ELSE 'Easy (≤ 152 bpm).'
+    END,
+    status,
+    CASE WHEN status = 'completed' THEN 9200000000 + i * 10 + slot END,
+    CASE WHEN status = 'completed' THEN jsonb_build_object(
+        'distance_km', round(distance_km * 1.02, 2),
+        'moving_seconds', round(distance_km * 1.02 * CASE WHEN intensity = 'easy' THEN 345 ELSE 305 END)::int,
+        'pace_s_per_km', CASE WHEN intensity = 'easy' THEN 345 ELSE 305 END,
+        'avg_hr', CASE WHEN intensity = 'easy' THEN 146 ELSE 161 END,
+        'flags', '[]'::jsonb) END,
+    'generator'
+FROM built
+ON CONFLICT (user_id, week_start, slot) DO NOTHING;
+
+DROP TABLE seed_running_week;

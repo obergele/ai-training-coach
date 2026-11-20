@@ -35,6 +35,8 @@ export function isCutbackWeek(index: number, phase: Phase): boolean {
 /** The race plan's weeks: start week to race week, then the recovery week after the race. */
 export function raceWeeks(distance: RaceDistance, startWeek: string, raceDate: string): PlanWeek[] {
     const raceWeek = weekStartOf(raceDate)
+    // Wave 2b: a race before the start would lay out zero weeks and a recovery week; callers check first (raceDateProblem).
+    if (raceWeek < startWeek) throw new Error(`race week ${raceWeek} is before the plan start week ${startWeek}`)
     const total = weeksBetween(startWeek, raceWeek) + 1
     const weeks: PlanWeek[] = racePhases(distance, total).map((phase, index) => {
         const week_start = addWeeks(startWeek, index)

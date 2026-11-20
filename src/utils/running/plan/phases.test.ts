@@ -75,3 +75,13 @@ describe('shortPlanWarning', () => {
         expect(shortPlanWarning('5k', 6)).toBeNull()
     })
 })
+
+describe('raceWeeks guard (Wave 2b)', () => {
+    it('refuses a race before the plan\'s start week instead of laying out no weeks', () => {
+        expect(() => raceWeeks('half', '2026-11-23', '2026-11-21')).toThrow('race week 2026-11-16 is before the plan start week 2026-11-23')
+    })
+
+    it('accepts a race in the start week: a plan that is all race week', () => {
+        expect(raceWeeks('5k', '2026-11-23', '2026-11-29').map(w => w.phase)).toEqual(['taper', 'recovery'])
+    })
+})

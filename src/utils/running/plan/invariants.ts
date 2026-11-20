@@ -109,9 +109,10 @@ export function checkPlanInvariants(workouts: readonly PlanWorkout[], ctx: Invar
         first = false
     }
 
-    // 4. The race workout exists, in race week, unchanged.
+    // 4. The race workout exists, in race week, unchanged. Only this plan's weeks count: rows
+    // before its start week are an earlier goal's history (Wave 2b B5).
     if (ctx.plan.kind === 'race' && ctx.plan.distance && raceWeek) {
-        const races = workouts.filter(w => w.kind === 'race')
+        const races = workouts.filter(w => w.kind === 'race' && w.week_start >= ctx.plan.start_week)
         const race = races[0]
         const distanceKm = Math.round(RACE_DISTANCE_M[ctx.plan.distance] / 10) / 100
         if (races.length !== 1 || race.week_start !== raceWeek || race.slot !== 1 || race.distance_km !== distanceKm) {
@@ -126,7 +127,7 @@ export function checkPlanInvariants(workouts: readonly PlanWorkout[], ctx: Invar
         if (byWeek.get(week)!.some(r => r.kind !== 'recovery')) violations.push(`5: recovery week ${week} has a quality or long run`)
     }
     if (ctx.plan.kind === 'race' && raceWeek) {
-        const peakWeek = weeks.filter(w => byWeek.get(w)![0].phase === 'peak').at(-1)
+        const peakWeek = weeks.filter(w => w >= ctx.plan.start_week && byWeek.get(w)![0].phase === 'peak').at(-1)
         const peakKm = peakWeek ? total(byWeek.get(peakWeek)!) : ctx.volume.recent_weekly_km
         for (const week of weeks.filter(w => w >= ctx.fromWeek && byWeek.get(w)![0].phase === 'taper')) {
             const rows = byWeek.get(week)!

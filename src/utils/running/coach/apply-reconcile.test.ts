@@ -158,7 +158,7 @@ describe.skipIf(!stackIsUp)('applyReconcile', () => {
         await regeneratePlan(user, userId, plan, { fromWeek: '2026-11-23', today: '2026-11-23', timezone: TZ, now: at('2026-11-23T06:00:00Z') })
         const run = await seedRun(userId, '2026-11-29T08:00:00Z', 5, [{ distance_m: 5000, duration_seconds: 1350 }])
 
-        const out = await applyReconcile(user, userId, { plan, today: '2026-11-29', timezone: TZ, hrChanged: false, now: at('2026-11-29T12:00:00Z') })
+        const out = await applyReconcile(user, userId, { plan, today: '2026-11-30', timezone: TZ, hrChanged: false, now: at('2026-11-30T12:00:00Z') })
         expect(out.applied).toContainEqual({ step: 'match', garmin_activity_id: run, workout_id: expect.any(String), via: 'week' })
         expect(out.applied).toContainEqual({ step: 'maintenance', reason: 'race_completed', start_week: '2026-12-07' })
         expect(await planRow(userId)).toMatchObject({
@@ -180,7 +180,7 @@ describe.skipIf(!stackIsUp)('applyReconcile', () => {
         const { user, userId, plan } = await withPlan({ kind: 'race', distance: '5k', goal_seconds: 1400, race_date: '2026-11-29', start_week: '2026-11-23' })
         await regeneratePlan(user, userId, plan, { fromWeek: '2026-11-23', today: '2026-11-23', timezone: TZ, now: at('2026-11-23T06:00:00Z') })
         const run = await seedRun(userId, '2026-11-29T08:00:00Z', 5, [{ distance_m: 5000, duration_seconds: 1350 }])
-        const first = await applyReconcile(user, userId, { plan, today: '2026-11-29', timezone: TZ, hrChanged: false, now: at('2026-11-29T12:00:00Z') })
+        const first = await applyReconcile(user, userId, { plan, today: '2026-11-30', timezone: TZ, hrChanged: false, now: at('2026-11-30T12:00:00Z') })
         expect(first.applied).toContainEqual({ step: 'maintenance', reason: 'race_completed', start_week: '2026-12-07' })
 
         const snapshot = async () => (await loadWorkouts(user, userId, plan.id))
@@ -192,12 +192,12 @@ describe.skipIf(!stackIsUp)('applyReconcile', () => {
         expect(unstamp.error).toBeNull()
         expect(await reviewedAt(userId, run)).toBeNull()
 
-        const retry = await applyReconcile(user, userId, { plan: stored, today: '2026-11-29', timezone: TZ, hrChanged: false, now: at('2026-11-29T13:00:00Z') })
+        const retry = await applyReconcile(user, userId, { plan: stored, today: '2026-11-30', timezone: TZ, hrChanged: false, now: at('2026-11-30T13:00:00Z') })
         expect(await snapshot()).toEqual(rowsBefore)
         expect(retry.applied).toContainEqual({ step: 'reanchor_skipped', garmin_activity_id: run, reason: 'already anchored' })
         expect(retry.applied.some(s => s.step === 'maintenance')).toBe(false)
         expect((await planRow(userId)).fitness).toEqual(stored.fitness)
-        expect(await reviewedAt(userId, run)).toBe('2026-11-29T13:00:00+00:00')
+        expect(await reviewedAt(userId, run)).toBe('2026-11-30T13:00:00+00:00')
     })
 
     it('adds a maintenance block when fewer than two weeks of planned workouts remain', async () => {

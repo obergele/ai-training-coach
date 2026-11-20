@@ -136,3 +136,31 @@ describe('checkPlanInvariants', () => {
         expect(checkPlanInvariants(early, { ...ctx, fromWeek: '2027-03-08', volume: { recent_weekly_km: 24, longest_30d_km: 8.5 } })).toEqual([])
     })
 })
+
+describe('an earlier goal\'s rows before the start week (Wave 2b B5)', () => {
+    const done = (r: PlanWorkout): PlanWorkout => ({ ...r, status: 'completed' })
+    // A finished 10K plan's race week in October 2026, long before this plan starts on 1 March 2027.
+    const oldRaceWeek = [
+        done(row('2026-10-05', 1, 'taper', 'race', 10)),
+        done(row('2026-10-05', 2, 'taper', 'easy_strides', 4)),
+        done(row('2026-10-05', 3, 'taper', 'easy', 4)),
+    ]
+
+    it('counts only this plan\'s race', () => {
+        expect(checkPlanInvariants([...oldRaceWeek, ...PLAN], ctx)).toEqual([])
+    })
+
+    it('measures the taper against this plan\'s peak, never an earlier plan\'s', () => {
+        // A three-week plan (all taper) has no peak of its own: the taper is measured against recent volume.
+        const oldPeak = [
+            done(row('2026-10-12', 1, 'peak', 'race_pace', 2)), done(row('2026-10-12', 2, 'peak', 'long', 2)), done(row('2026-10-12', 3, 'peak', 'easy', 2)),
+        ]
+        const short = PLAN.filter(r => r.week_start >= '2027-03-29')
+        const shortCtx: InvariantContext = {
+            ...ctx, plan: { ...ctx.plan, start_week: '2027-03-29' }, fromWeek: '2027-03-29',
+            volume: { recent_weekly_km: 30, longest_30d_km: 8 },
+        }
+        expect(checkPlanInvariants(short, shortCtx)).toEqual([])
+        expect(checkPlanInvariants([...oldPeak, ...short], shortCtx)).toEqual([])
+    })
+})
