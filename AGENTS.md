@@ -57,9 +57,10 @@ src/
 │   └── utils.ts               # cn() helper via tailwind-merge/clsx
 ├── middleware.ts               # Supabase session refresh middleware
 └── utils/
-    ├── garmin/                # Garmin Connect sync: token store, client helpers, mappers, lap sync
+    ├── garmin/                # Garmin Connect sync: token store, client helpers, mappers, lap sync, HR inputs
     ├── planner/agent/          # Morning Coach: brief, prompt, Claude call, validator, diff, run
-    ├── running/coach/          # Running Coach stage of the morning job (running plan spec)
+    ├── running/coach/          # Running Coach stage of the morning job: laps, HR inputs, reconcile (running plan spec)
+    ├── running/plan/           # Running plan model: VDOT, zones, phases, volume, generator, invariants
     └── supabase/
         ├── client.ts           # Browser Supabase client (createBrowserClient)
         ├── middleware.ts       # Session update helper for Next.js middleware
@@ -294,8 +295,8 @@ This app was single-user until 2026-08. Every one of these was true by
 accident before there was a second account; they are now load-bearing.
 
 1. **Every user-owned table has RLS enabled, and an ownership policy for every
-   statement its owner may issue**, keyed on `auth.uid() = user_id`. Sixteen
-   of the seventeen have all four (SELECT/INSERT/UPDATE/DELETE). `public.profiles` is
+   statement its owner may issue**, keyed on `auth.uid() = user_id`. Eighteen
+   of the nineteen have all four (SELECT/INSERT/UPDATE/DELETE). `public.profiles` is
    the one documented divergence, twice over: it keys on `id`, not `user_id`
    (its primary key is the `auth.users` id), and it has three policies —
    `20260819000000_profiles.sql` omits DELETE deliberately, because the profile

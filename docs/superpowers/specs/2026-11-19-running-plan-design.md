@@ -241,10 +241,16 @@ so the manual inputs survive.
 | `manual_result` | jsonb | `{ distance_m, seconds, date }` or NULL |
 | `hr` | jsonb not null default `'{}'` | `{ max, rest, lthr }`, each `{ value, source: 'garmin' \| 'manual' }` |
 | `send_to_watch` | boolean not null default false | Wave 4 |
+| `start_week` | date not null | The Monday the plan's phases, cutback rhythm and maintenance blocks count from (§6.5, §6.7, §6.9). Added by the Wave 2a plan (its decision D2). |
 | `generated_at`, `created_at`, `updated_at` | timestamptz | |
 
 A CHECK constraint ties the columns to the kind: `race` requires `distance`, `goal_seconds` and
 `race_date`, and `maintenance` requires all three to be NULL.
+
+The keys between the running tables are composite, `(user_id, …)`, as `garmin_activity_laps`'
+is: `running_workouts.plan_id` references `running_plans (user_id, id)`, and
+`planned_sessions.running_workout_id` references `running_workouts (user_id, id)`. One user's
+rows can then never attach to another user's plan or workout (Wave 2a plan, decision D3).
 
 **`running_workouts`**: the prescription, unique on `(user_id, week_start, slot)`.
 
@@ -464,7 +470,7 @@ by one step each time that kind of run recurs within its phase.
 |---|---|
 | Base | ramps into the two sessions: tempo `3×6` → `3×8` → `3×10 min`; intervals `3×4` → `4×4 min` |
 | Build | `3×10` and `4×4` |
-| Peak, half | race pace `2×3 km at goal pace, 3 min jog` → `3×3 km` → `2×5 km`, alternating with `3×10`. Long runs alternate `long` and `long_finish`, whose last 3 km (then 5 km) run at goal pace. |
+| Peak, half | race pace `2×3 km at goal pace, 3 min jog` → `3×3 km`, alternating with `3×10`. The four-week peak holds two race-pace weeks, so the progression stops at `3×3 km`: there is no `2×5 km` step (owner decision, 2026-11-20). Long runs alternate `long` and `long_finish`, whose last 3 km (then 5 km) run at goal pace. |
 | Peak, 10K | race pace `5×1.5 km at goal pace, 2 min jog` → `4×2 km`, alternating with `4×4` |
 | Peak, 5K | race pace `6×800 m at goal pace, 2 min jog` → `5×1 km`, alternating with `4×4` |
 | Taper, half only | week −1: `3×1 km at goal pace, 2 min jog`. The 10K and 5K have a single taper week, which is race week. |
@@ -475,9 +481,9 @@ by one step each time that kind of run recurs within its phase.
 would allow only 2.5 km of threshold work in a 25 km week:
 - Sub-threshold time: 30 minutes, which 3×10 reaches exactly.
 - 4×4-band time: 18 minutes; 4×4 is 16.
-- Goal-pace distance: 10 km for the half, 8 km for the 10K, 5 km for the 5K. Each cap is the
-  last step of that distance's peak progression above: `2×5 km`, `4×2 km` and `5×1 km`, the
-  standard race-specific sessions for each distance. The generator never exceeds it.
+- Goal-pace distance: 9 km for the half, 8 km for the 10K, 5 km for the 5K. Each cap is the
+  last step of that distance's peak progression above: `3×3 km`, `4×2 km` and `5×1 km`. The
+  generator never exceeds it.
 
 **Time trial.** A 5K time trial replaces the quality run:
 - in the **first outdoor base or build week after winter**, always. A winter anchor comes from
@@ -556,6 +562,9 @@ structure = {
 
 `renderWorkout(workout, zones)` is pure. It produces `title` (at most 60 characters) and
 `notes` (at most 400). For example:
+
+The bpm figures in this example are illustrative. They do not come from §6.4's reference
+inputs, which give a 153 bpm easy cap and a 170–180 bpm 4×4 band.
 
 - Title: "4×4 min".
 - Notes, outdoors: "2 km easy (≤ 152 bpm). 4 × 4 min at 171–180 bpm, 3 min easy jog.

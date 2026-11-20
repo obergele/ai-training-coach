@@ -1,0 +1,77 @@
+import { describe, it, expect } from 'vitest'
+import { isCutbackWeek, maintenancePosition, racePhases, raceWeeks, shortPlanWarning } from './phases'
+
+const count = (phases: string[]) =>
+    phases.reduce<Record<string, number>>((acc, p) => ({ ...acc, [p]: (acc[p] ?? 0) + 1 }), {})
+
+describe('racePhases', () => {
+    it('lays out a full half plan: base, then 6 build, 4 peak, 2 taper', () => {
+        expect(count(racePhases('half', 20))).toEqual({ base: 8, build: 6, peak: 4, taper: 2 })
+        expect(racePhases('half', 20).slice(-3)).toEqual(['peak', 'taper', 'taper'])
+    })
+
+    it('gives the 10K and the 5K a single taper week', () => {
+        expect(count(racePhases('10k', 20))).toEqual({ base: 9, build: 6, peak: 4, taper: 1 })
+        expect(count(racePhases('5k', 12))).toEqual({ base: 1, build: 6, peak: 4, taper: 1 })
+    })
+
+    it('shrinks base first, then build, then peak', () => {
+        expect(count(racePhases('half', 9))).toEqual({ build: 3, peak: 4, taper: 2 })
+        expect(count(racePhases('half', 6))).toEqual({ peak: 4, taper: 2 })
+        expect(count(racePhases('half', 5))).toEqual({ peak: 3, taper: 2 })
+        expect(count(racePhases('10k', 4))).toEqual({ peak: 3, taper: 1 })
+    })
+
+    it('makes a plan of three weeks or fewer all taper', () => {
+        expect(racePhases('half', 3)).toEqual(['taper', 'taper', 'taper'])
+        expect(racePhases('5k', 1)).toEqual(['taper'])
+    })
+})
+
+describe('raceWeeks', () => {
+    const weeks = raceWeeks('half', '2026-11-23', '2027-04-11')
+
+    it('runs from the start week to race week, then a recovery week', () => {
+        expect(weeks).toHaveLength(21)
+        expect(weeks[0]).toEqual({ week_start: '2026-11-23', index: 0, season: 'summer', phase: 'base', cutback: false })
+        expect(weeks[19]).toEqual({ week_start: '2027-04-05', index: 19, season: 'summer', phase: 'taper', cutback: false })
+        expect(weeks[20]).toEqual({ week_start: '2027-04-12', index: 20, season: 'summer', phase: 'recovery', cutback: false })
+    })
+
+    it('keeps each winter week\'s phase', () => {
+        expect(weeks[1]).toMatchObject({ week_start: '2026-11-30', season: 'winter', phase: 'base' })
+        expect(weeks[13]).toMatchObject({ week_start: '2027-02-22', season: 'winter', phase: 'build' })
+        expect(weeks[14]).toMatchObject({ week_start: '2027-03-01', season: 'summer', phase: 'peak' })
+    })
+
+    it('cuts back every fourth week in base and build only', () => {
+        expect(weeks.filter(w => w.cutback).map(w => w.index)).toEqual([3, 7, 11])
+        expect(weeks[15]).toMatchObject({ phase: 'peak', cutback: false })
+    })
+})
+
+describe('cutbacks and maintenance blocks', () => {
+    it('never cuts back in peak, taper or recovery', () => {
+        expect(isCutbackWeek(3, 'base')).toBe(true)
+        expect(isCutbackWeek(7, 'maintenance_pace')).toBe(true)
+        expect(isCutbackWeek(3, 'peak')).toBe(false)
+        expect(isCutbackWeek(3, 'taper')).toBe(false)
+        expect(isCutbackWeek(3, 'recovery')).toBe(false)
+        expect(isCutbackWeek(4, 'build')).toBe(false)
+    })
+
+    it('places a maintenance week in its four-week block', () => {
+        expect(maintenancePosition('2026-11-23', '2026-11-23')).toEqual({ block: 0, position: 0 })
+        expect(maintenancePosition('2026-11-23', '2026-12-14')).toEqual({ block: 0, position: 3 })
+        expect(maintenancePosition('2026-11-23', '2026-12-21')).toEqual({ block: 1, position: 0 })
+    })
+})
+
+describe('shortPlanWarning', () => {
+    it('warns below 10, 8 and 6 weeks', () => {
+        expect(shortPlanWarning('half', 9)).toBe('Only 9 weeks to race day: a half-marathon plan wants at least 10. The base phase is shortened first.')
+        expect(shortPlanWarning('half', 10)).toBeNull()
+        expect(shortPlanWarning('10k', 7)).toBe('Only 7 weeks to race day: a 10K plan wants at least 8. The base phase is shortened first.')
+        expect(shortPlanWarning('5k', 6)).toBeNull()
+    })
+})

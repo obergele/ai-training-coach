@@ -237,6 +237,44 @@ export function mapLaps(userId: string, garminActivityId: number, payload: unkno
     }))
 }
 
+/** The three HR settings payloads (running plan spec §4.4); any of them may be missing. */
+export type HrSettingsPayloads = { heartRateZones?: unknown; latestLactateThreshold?: unknown; userSettings?: unknown }
+export type GarminHrValues = { max: number | null; lthr: number | null }
+
+/** The Running tab's own input ranges (spec §9.2); a Garmin value outside them is a glitch, not a setting. */
+const HR_MAX_RANGE = [100, 230] as const
+const LTHR_RANGE = [100, 220] as const
+
+function inRange(value: number | null, [low, high]: readonly [number, number]): number | null {
+    return value !== null && value >= low && value <= high ? value : null
+}
+
+/**
+ * Max HR and LTHR from Garmin's HR settings (running plan spec §4.4; spike
+ * note §5). Max HR comes from the RUNNING zones entry, falling back to
+ * DEFAULT. LTHR comes from the RUNNING entry, then `latestLactateThreshold`'s
+ * `hearRate` (Garmin's spelling), then `user-settings`. That last payload
+ * holds profile PII: only `userData.lactateThresholdHeartRate` is read, and
+ * nothing of it is kept or logged. Every value passes `fitsInteger` and the
+ * tab's input range, or maps to null.
+ */
+export function mapHrSettings(payloads: HrSettingsPayloads): GarminHrValues {
+    const zones = Array.isArray(payloads.heartRateZones) ? payloads.heartRateZones : []
+    const running = zones.find(z => get(z, ['sport']) === 'RUNNING')
+    const fallback = zones.find(z => get(z, ['sport']) === 'DEFAULT')
+    const bpm = (source: unknown, path: readonly string[]) => fitsInteger(int(get(source, path)))
+
+    const max = inRange(bpm(running, ['maxHeartRateUsed']), HR_MAX_RANGE)
+        ?? inRange(bpm(fallback, ['maxHeartRateUsed']), HR_MAX_RANGE)
+    const lactate = Array.isArray(payloads.latestLactateThreshold)
+        ? payloads.latestLactateThreshold.map(entry => inRange(bpm(entry, ['hearRate']), LTHR_RANGE)).find(v => v !== null) ?? null
+        : null
+    const lthr = inRange(bpm(running, ['lactateThresholdHeartRateUsed']), LTHR_RANGE)
+        ?? lactate
+        ?? inRange(bpm(payloads.userSettings, ['userData', 'lactateThresholdHeartRate']), LTHR_RANGE)
+    return { max, lthr }
+}
+
 /** Which `garmin_daily_metrics` columns only a given endpoint's payload feeds. */
 const COLUMNS_BY_ENDPOINT: Record<keyof DailyPayloads, (keyof DailyMetricsRow)[]> = {
     sleep: ['sleep_score', 'sleep_minutes', 'sleep_start', 'sleep_end'],

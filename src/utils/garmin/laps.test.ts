@@ -279,4 +279,18 @@ describe.skipIf(!stackIsUp)('syncLaps', () => {
             save.mockRestore()
         }
     })
+
+    it('leaves the token save to its caller when told to', async () => {
+        const id = await seedActivity('running', '2026-11-13T06:00:00Z')
+        stubSplits()
+        const save = vi.spyOn(SupabaseTokenStore.prototype, 'save')
+        try {
+            expect(await syncLaps(user, userId, newClient(), { deadline: later(), persistTokens: false }))
+                .toEqual({ synced: 1, warnings: [], error: null })
+            expect(save).not.toHaveBeenCalled()
+            expect(await stampOf(id)).not.toBeNull()
+        } finally {
+            save.mockRestore()
+        }
+    })
 })

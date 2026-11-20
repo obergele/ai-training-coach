@@ -1,0 +1,132 @@
+/**
+ * The running plan's shared vocabulary (running plan spec §5.1, §6). Rows keep
+ * their snake_case column names, as everywhere else in the app.
+ */
+
+export type RaceDistance = '5k' | '10k' | 'half'
+export type PlanKind = 'race' | 'maintenance'
+export type Season = 'winter' | 'summer'
+export type Environment = 'outdoor' | 'treadmill'
+export type Phase = 'base' | 'build' | 'peak' | 'taper' | 'recovery' | 'maintenance_distance' | 'maintenance_pace'
+export type WorkoutKind =
+    | 'easy' | 'easy_strides' | 'long' | 'long_finish' | 'tempo'
+    | 'intervals' | 'race_pace' | 'time_trial' | 'race' | 'recovery'
+export type Intensity = 'easy' | 'moderate' | 'hard'
+export type WorkoutStatus = 'planned' | 'completed' | 'missed'
+export type WorkoutSource = 'generator' | 'review'
+export type Slot = 1 | 2 | 3
+
+/** §6.8. Paces are whole seconds per km, [fast, slow]; HR is whole bpm. */
+export type StepKind = 'warmup' | 'work' | 'recover' | 'cooldown' | 'steady'
+export type Step = {
+    kind: StepKind
+    distance_m?: number
+    seconds?: number
+    pace_s_per_km?: [number, number]
+    hr_max?: number
+    hr_range?: [number, number]
+    speed_kmh?: number
+    incline_pct?: number
+}
+export type SegmentLabel = 'Warm-up' | 'Main' | 'Cool-down' | 'Strides'
+export type Segment = { label: SegmentLabel; repeat?: number; steps: Step[] }
+export type Structure = { segments: Segment[] }
+
+/** §6.2 */
+export type FitnessSource = 'manual' | 'time_trial' | 'race' | 'race_predictor'
+export type Confidence = 'high' | 'medium' | 'low'
+export type Fitness = {
+    vdot: number
+    source: FitnessSource
+    distance_m: number
+    seconds: number
+    /** The local date of the result the VDOT came from, yyyy-MM-dd. */
+    date: string
+    confidence: Confidence
+    last_raise_on: string | null
+    last_reanchor_on: string | null
+    /** The local date of the run that last applied a detraining factor (plan decision D6). */
+    last_detrain_on?: string | null
+}
+
+/** §5.1 `running_plans.hr`: each value `{ value, source }`; '{}' when nothing is known. */
+export type HrSource = 'garmin' | 'manual'
+export type HrValue = { value: number; source: HrSource }
+export type HrInputs = { max?: HrValue; rest?: HrValue; lthr?: HrValue }
+
+/** The three HR numbers the zones are computed from, after the resting-HR fallback. */
+export type EffectiveHr = { max: number | null; rest: number | null; lthr: number | null }
+
+export type ManualResult = { distance_m: number; seconds: number; date: string }
+
+/** One `running_plans` row as the app reads it. */
+export type RunningPlanRow = {
+    id: string
+    user_id: string
+    kind: PlanKind
+    distance: RaceDistance | null
+    goal_seconds: number | null
+    race_date: string | null
+    start_week: string
+    fitness: Fitness
+    manual_result: ManualResult | null
+    hr: HrInputs
+    send_to_watch: boolean
+    generated_at: string | null
+}
+
+/** What the generator decides for one slot of one week, before the row has an id. */
+export type WorkoutDraft = {
+    week_start: string
+    slot: Slot
+    phase: Phase
+    environment: Environment
+    kind: WorkoutKind
+    intensity: Intensity
+    distance_km: number
+    est_minutes: number
+    structure: Structure
+    title: string
+    notes: string
+}
+
+/** `running_workouts.actual`: the matched run (§5.1). Wave 3 fills `flags`. */
+export type WorkoutActual = {
+    distance_km: number | null
+    moving_seconds: number | null
+    pace_s_per_km: number | null
+    avg_hr: number | null
+    flags: string[]
+}
+
+/** A workout as the invariants and the reconcile see it: a draft plus its row state. */
+export type PlanWorkout = WorkoutDraft & {
+    id?: string
+    status: WorkoutStatus
+    garmin_activity_id?: number | null
+    actual?: WorkoutActual | null
+}
+
+/** One `running_workouts` row. */
+export type RunningWorkoutRow = WorkoutDraft & {
+    id: string
+    user_id: string
+    plan_id: string
+    status: WorkoutStatus
+    garmin_activity_id: number | null
+    actual: WorkoutActual | null
+    source: WorkoutSource
+}
+
+/** §6.7 inputs. */
+export type VolumeInputs = { recent_weekly_km: number; longest_30d_km: number }
+
+/** One week of the plan's calendar. */
+export type PlanWeek = {
+    week_start: string
+    /** 0 for the plan's start week. */
+    index: number
+    season: Season
+    phase: Phase
+    cutback: boolean
+}
