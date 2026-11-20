@@ -190,6 +190,31 @@ export type RunningInput = {
     lastReview: string | null
 }
 
+export type PrescribedRun = {
+    workout_id: string
+    week_start: string
+    /** The Sunday of its week. */
+    week_end: string
+    slot: Slot
+    kind: WorkoutKind
+    intensity: Intensity
+    /** The session's length: est_minutes within MIN..MAX_SESSION_MINUTES (plan decision C7). */
+    est_minutes: number
+    title: string
+    activity_type_id: string
+    /** The race's date; null for every other run. */
+    fixed_date: string | null
+}
+
+export type RunningBrief = {
+    /** This week's phase and environment; null when the plan has no workout this week (plan decision C13). */
+    phase: Phase | null
+    environment: Environment | null
+    race_date: string | null
+    last_review: string | null
+    prescribed: PrescribedRun[]
+}
+
 // ---------------------------------------------------------------------------
 // The brief (spec §6.2): its inputs, as the loader fetches them, and the JSON
 // the model reads.
@@ -318,7 +343,9 @@ export type Brief = {
         source: PlanSource
         locked: boolean
         started: boolean
+        running_workout_id: string | null
     }[]
+    running: RunningBrief | null
     calendar_busy: { date: string; start_time: string; end_time: string }[]
     activity_types: ActivityTypeInput[]
 }
