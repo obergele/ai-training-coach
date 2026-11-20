@@ -1,4 +1,5 @@
 import { DEFAULT_SESSION_DURATION_MINUTES } from '@/utils/planner/schedule'
+import { runViolations } from './running-rules'
 import { commitmentSlots, fromMinutes, overlaps, toMinutes, windowDates } from './window'
 import {
     FREEZE_MINUTES,
@@ -122,6 +123,9 @@ export function validateAgentPlan(plan: AgentPlan, brief: Brief): ValidationResu
     if (total > MAX_SESSIONS_PER_WINDOW) {
         violations.push(`The window holds ${total} sessions; the most is ${MAX_SESSIONS_PER_WINDOW}.`)
     }
+
+    // Runs (running plan spec §8): rules 1–5 on top of the ones above.
+    violations.push(...runViolations(plan, brief))
 
     return violations.length === 0 ? { ok: true } : { ok: false, violations }
 }
