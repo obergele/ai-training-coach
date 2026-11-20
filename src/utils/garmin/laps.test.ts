@@ -154,6 +154,15 @@ describe.skipIf(!stackIsUp)('syncLaps', () => {
         expect(await lapCount(id)).toBe(0)
     })
 
+    it('never gives up on a rate limit (429), however old the run: unstamped, the plain warning (final review FIX 10)', async () => {
+        const id = await seedActivity('running', '2026-11-01T06:00:00Z')
+        stubSplits({ [id]: () => json({ message: 'slow down' }, 429) })
+        expect(await syncLaps(user, userId, newClient(), { deadline: later(), now: () => new Date('2026-11-09T06:00:01Z') })).toEqual({
+            synced: 0, warnings: [`laps ${id}: 429`], error: null,
+        })
+        expect(await stampOf(id)).toBeNull()
+    })
+
     it('keeps trying an activity refused at exactly seven days', async () => {
         const id = await seedActivity('running', '2026-11-01T06:00:00Z')
         stubSplits({ [id]: () => json({ message: 'boom' }, 500) })

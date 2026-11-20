@@ -18,7 +18,8 @@ import { SupabaseTokenStore } from './token-store'
  *   the queue. So is a 404: Garmin no longer has the activity.
  *   Only a `connectapi` 404 means that: a 404 from the token refresh
  *   (`DI refresh failed: 404`) says nothing about the activity.
- * - A run the API has refused for more than LAPS_GIVE_UP_DAYS is stamped without laps (Wave 2b B3).
+ * - A run the API has refused for more than LAPS_GIVE_UP_DAYS is stamped without laps (Wave 2b B3),
+ *   unless the refusal is a rate limit (429), which never gives up.
  * - Any other failure leaves `laps_synced_at` NULL and becomes a warning
  *   naming the activity id and a status. It never contains the payload.
  * - Tokens are persisted on every path out after the queue read, a throw
@@ -80,7 +81,8 @@ export async function syncLaps(
                 const status = errorStatus(err)
                 const fromApi = err instanceof Error && err.message.startsWith('connectapi ')
                 const gone = status === '404' && fromApi
-                const stale = fromApi && !gone && now().getTime() - Date.parse(row.started_at as string) > LAPS_GIVE_UP_DAYS * DAY_MS
+                // A rate limit (429) is always transient: it says nothing about the activity.
+                const stale = fromApi && !gone && status !== '429' && now().getTime() - Date.parse(row.started_at as string) > LAPS_GIVE_UP_DAYS * DAY_MS
                 warnings.push(stale ? `laps ${aid}: ${status}, gave up` : `laps ${aid}: ${status}`)
                 if (!gone && !stale) continue
             }
