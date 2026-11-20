@@ -333,14 +333,17 @@ export function reconcile(input: ReconcileInput): ReconcileOutcome {
     for (const a of sortRuns(held)) applied.push({ step: 'held', garmin_activity_id: a.garmin_activity_id, reason: 'race_day' })
     const byActivity = new Map(runs.map(a => [a.garmin_activity_id, a]))
 
-    // 1. Match. The guards keep a run from taking a workout it cannot be: one promised to another
-    // day's session (D14: a link beats a closer distance), the race on any day but race day or by
+    // 1. Match. The guards keep a run from taking a workout it cannot be: one promised to a later day's
+    // session (D14, revised by Wave 2c's C11), the race on any day but race day or by
     // any race-day run but the one closest to the race distance, or a trial it did not run like one.
     const linkDates = new Map<string, string[]>()
     for (const s of input.sessions) linkDates.set(s.running_workout_id, [...(linkDates.get(s.running_workout_id) ?? []), s.planned_date])
     const raceRun = raceDayRun(runs.filter(r => !carried.has(r.garmin_activity_id)), input.plan)
     const eligible = (run: ReconcileActivity, workout: RunningWorkoutRow, via: 'session' | 'week'): boolean => {
-        if (via === 'week' && (linkDates.get(workout.id) ?? []).some(d => d !== run.date)) return false
+        // C11 (Wave 2c): a link to a later day keeps a run from taking that workout through the week
+        // fallback, so an extra run never takes a later run's place. A link to an earlier day does not:
+        // that session passed without its run, and a later run in its week may be it.
+        if (via === 'week' && (linkDates.get(workout.id) ?? []).some(d => d > run.date)) return false
         if (workout.kind === 'race') return run.garmin_activity_id === raceRun
         if (workout.kind === 'time_trial' && via === 'week') {
             const vdot = trialVdot(run)
