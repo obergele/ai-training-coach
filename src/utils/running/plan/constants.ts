@@ -166,3 +166,55 @@ export const EARLY_RUN_MIN_COMPLETION = 0.8
 /** Plan decision B12: a result outside this VDOT range is refused, so no 0, NaN or absurd anchor reaches the model. Daniels' tables span 30–85; 20 leaves room for a beginner. */
 export const VDOT_MIN = 20
 export const VDOT_MAX = 85
+
+// ── §7.3–§7.7 The review (Wave 3) ────────────────────────────────────────
+/** §7.3: below this share of the prescribed distance a run is cut short. */
+export const CUT_SHORT_RATIO = 0.8
+/** §7.3: hr_above_cap when more than this share of moving time is above the easy cap. */
+export const HR_ABOVE_CAP_SHARE = 0.2
+/** §7.3: decoupling is measured on runs of at least 40 minutes, and flagged above 5%. */
+export const DECOUPLING_MIN_S = 40 * 60
+export const DECOUPLING_HIGH = 0.05
+/** §7.3: pace_at_hr more than 3% slower than the reference is short; at least 2% faster is strong. */
+export const QUALITY_SLOWER = 0.03
+export const QUALITY_FASTER = 0.02
+/** §7.3: a pace-steered work lap hits within ±2%; a mean delta over 3% is short; for strong, the last rep's HR at most 3% above the first's. */
+export const PACE_HIT_PCT = 2
+export const PACE_SHORT_PCT = 3
+export const HR_DRIFT_MAX = 0.03
+/** §7.3: over_ceiling and under_band need this many reps outside the band. */
+export const BAND_REPS = 2
+/** §7.3: the reference is the median of the last three same-kind sessions within 12 weeks; fewer than two gives none. */
+export const REFERENCE_SESSIONS = 3
+export const REFERENCE_MIN_SESSIONS = 2
+export const REFERENCE_DAYS = 84
+/** §7.3's shapes, in seconds, [min, max]: a rep, then its recovery. */
+export const SHAPE_4X4 = { kind: 'intervals', reps: 4, work: [210, 270], recover: [120, 240] } as const
+export const SHAPE_3X10 = { kind: 'tempo', reps: 3, work: [540, 660], recover: [30, 150] } as const
+/** Plan decision R8: a shape's recovery runs at most this fraction of its reps' mean speed. */
+export const SHAPE_RECOVERY_SPEED_MAX = 0.85
+/** Plan decision R8: a lap this close to a whole kilometre is an auto-lap. */
+export const AUTO_LAP_TOLERANCE_M = 5
+/** Plan decision R7: a lap shorter than this is never a fallback work lap (the stop lap is 1–4 s). */
+export const MIN_WORK_LAP_S = 30
+/** Plan decision R7: structured reps count from this many (a long finish's one work step is enough). */
+export const MIN_STRUCTURED_REPS = 2
+/** §7.4: at most this many laps per run in the brief; six weeks of history; fourteen days ahead. */
+export const BRIEF_MAX_LAPS = 40
+export const BRIEF_HISTORY_WEEKS = 6
+export const UPCOMING_DAYS = 14
+/** Plan decision R18: the brief carries at most this many runs, the newest. */
+export const MAX_REVIEW_RUNS = 6
+/** §7.5 and §7.6. */
+export const MAX_REVIEW_OPERATIONS = 3
+export const REVIEW_TEXT_LIMITS = { assessment: 400, rationale: 600 } as const
+export const MIN_SHORTEN_FRACTION = 0.6
+export const VDOT_DELTA_MIN = -2
+export const VDOT_DELTA_MAX = 0.5
+/** §7.6: a raise or a cut needs its flag on this many of the last EVIDENCE_RUNS completed quality runs (R12). */
+export const EVIDENCE_FLAGS = 2
+export const EVIDENCE_RUNS = 3
+/** §7.6: no raise within this many days of the last raise or re-anchor. */
+export const RAISE_GAP_DAYS = 21
+/** §7.6: hold_progression holds one or two weeks. */
+export const HOLD_WEEKS_MAX = 2

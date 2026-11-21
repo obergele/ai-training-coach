@@ -8,6 +8,7 @@ import {
 import { addDays, addWeeks, daysBetween, nextMonday, weekStartOf } from '@/utils/running/plan/season'
 import type { Fitness, RaceDistance, RunningPlanRow, RunningWorkoutRow, WorkoutActual } from '@/utils/running/plan/types'
 import { detrainingFactor, isDetrainingGap, roundVdot } from '@/utils/running/plan/vdot'
+import { structuredReps } from './shape'
 
 /**
  * The Running Coach's code steps (running plan spec §7.2), as pure functions
@@ -166,28 +167,6 @@ export function missedWorkouts(workouts: readonly RunningWorkoutRow[], matched: 
 }
 
 /**
- * The structured work step's laps, as runs of consecutive laps: ACTIVE or
- * INTERVAL laps that carry the same step index. A rep boundary is a RECOVERY
- * lap (spike §8), so an interval or 3×10 session's reps are separate runs and
- * never add up to a trial (B4). The final stop lap carries no index.
- */
-function workStepRuns(sorted: readonly ReconcileLap[]): ReconcileLap[][] {
-    const runs: ReconcileLap[][] = []
-    let current: ReconcileLap[] = []
-    for (const l of sorted) {
-        const work = l.wkt_step_index !== null && (l.intensity_type === 'ACTIVE' || l.intensity_type === 'INTERVAL')
-        if (work && current.length > 0 && current[current.length - 1].wkt_step_index === l.wkt_step_index) {
-            current.push(l)
-            continue
-        }
-        if (current.length > 0) runs.push(current)
-        current = work ? [l] : []
-    }
-    if (current.length > 0) runs.push(current)
-    return runs
-}
-
-/**
  * 3. A time trial's result. Outdoors: the longest contiguous run of the
  * structured work step when there is one, else the fastest run of consecutive
  * laps covering 5 km. On the treadmill the belt is the authority: the work-step
@@ -197,7 +176,7 @@ function workStepRuns(sorted: readonly ReconcileLap[]): ReconcileLap[][] {
  */
 export function timeTrialResult(laps: readonly ReconcileLap[], treadmill: boolean): Result | null {
     const sorted = [...laps].sort((a, b) => a.lap_index - b.lap_index)
-    const steps = workStepRuns(sorted)
+    const steps = structuredReps(sorted)
     if (treadmill) {
         const candidates = steps.length > 0 ? steps : sorted.map(l => [l])
         const best = candidates

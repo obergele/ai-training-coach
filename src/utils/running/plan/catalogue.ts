@@ -103,6 +103,7 @@ function choose(set: MainSetId): QualityChoice {
  * - A 5K time trial replaces the quality run in an outdoor base or build week
  *   that is the first after winter, or whose anchor is more than 8 weeks
  *   old; a trial counts as the new anchor for the weeks after it.
+ * - A cutback the review asked for (week.restart, Wave 3 R2) holds no trial; the rule places it in the next eligible week.
  * - `past`: a week before `past.before` already happened. It is a time trial
  *   exactly when `past.trials` lists it, whatever the rule would say with
  *   today's anchor, so a re-anchor never rewrites the ramps after it.
@@ -141,7 +142,7 @@ export function raceWeekChoices(
 
         const trial = past !== undefined && week.week_start < past.before
             ? past.trials.has(week.week_start)
-            : (week.phase === 'base' || week.phase === 'build') && week.season === 'summer'
+            : !week.restart && (week.phase === 'base' || week.phase === 'build') && week.season === 'summer'
                 && (isSlot3Return(week.week_start) || daysBetween(anchor, week.week_start) > TIME_TRIAL_ANCHOR_AGE_DAYS)
         if (trial) {
             if (week.week_start > anchor) anchor = week.week_start
@@ -179,9 +180,14 @@ export function raceWeekChoices(
     })
 }
 
-/** A maintenance week's quality run: positions 0 and 2 tempo, 1 intervals; position 3 is the cutback. */
-export function maintenanceChoice(block: 'distance' | 'pace', position: number): QualityChoice {
-    if (block === 'pace' && position === 3) return { kind: 'time_trial' }
+/**
+ * A maintenance week's quality run: positions 0 and 2 tempo, 1 intervals;
+ * position 3 is the cutback. A pace block's cutback is a time trial, unless
+ * the review asked for the cutback (Wave 3 R2): a tired athlete is not sent
+ * on an all-out 5K.
+ */
+export function maintenanceChoice(block: 'distance' | 'pace', position: number, restart = false): QualityChoice {
+    if (block === 'pace' && position === 3 && !restart) return { kind: 'time_trial' }
     const sets = MAINTENANCE_SETS[block]
     const set = sets[position % 2]
     return choose(fallback(set, position === 3))

@@ -1,6 +1,6 @@
-import { isCutbackWeek } from '@/utils/running/plan/phases'
-import { addDays, addWeeks, seasonOf, weekStartOf, weeksBetween } from '@/utils/running/plan/season'
-import type { Phase, PlanKind, Season, WorkoutKind } from '@/utils/running/plan/types'
+import { isCutbackWeek, rhythmIndex } from '@/utils/running/plan/phases'
+import { addDays, addWeeks, seasonOf, weekStartOf } from '@/utils/running/plan/season'
+import type { Phase, PlanAdjustments, PlanKind, Season, WorkoutKind } from '@/utils/running/plan/types'
 
 /**
  * The weekly distance chart's series (running plan spec §9.3). Pure. Past
@@ -28,7 +28,7 @@ export type WeekDistance = {
     marker: WeekMarker | null
 }
 export type ChartWorkout = { week_start: string; distance_km: number; kind: WorkoutKind; phase: Phase }
-type ChartPlan = { kind: PlanKind; start_week: string; race_date: string | null }
+type ChartPlan = { kind: PlanKind; start_week: string; race_date: string | null; adjustments?: PlanAdjustments }
 
 const round1 = (n: number) => Math.round(n * 10) / 10
 
@@ -57,7 +57,7 @@ export function weeklyDistanceSeries(
         const phase = rows[0]?.phase ?? null
         const marker: WeekMarker | null = rows.some(r => r.kind === 'race') ? 'race'
             : rows.some(r => r.kind === 'time_trial') ? 'time_trial'
-            : phase !== null && week >= plan.start_week && isCutbackWeek(weeksBetween(plan.start_week, week), phase) ? 'cutback'
+            : phase !== null && week >= plan.start_week && isCutbackWeek(rhythmIndex(plan.start_week, week, plan.adjustments?.rhythm_from ?? null), phase) ? 'cutback'
             : null
         out.push({
             week_start: week,

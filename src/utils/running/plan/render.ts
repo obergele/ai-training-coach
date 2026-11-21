@@ -146,6 +146,9 @@ export function renderWorkout(workout: RenderableWorkout, zones: Zones): { title
     return { title: clamp(renderTitle(workout), TITLE_MAX), notes: clamp(renderNotes(workout, zones), NOTES_MAX) }
 }
 
+/** How a softened session's notes begin (Wave 2c C5); the review reads it back (Wave 3 R11). */
+export const SOFTENED_PREFIX = 'Softened by your coach'
+
 /**
  * A run the Morning Coach softened (running plan spec §8, Wave 2c plan
  * decision C5): an easy run of `minutes`, steered by the workout's own easy
@@ -159,7 +162,7 @@ export function renderSoftened(workout: RenderableWorkout & { title: string }, m
     if (easy?.pace_s_per_km) step.pace_s_per_km = easy.pace_s_per_km
     if (easy?.speed_kmh !== undefined) step.speed_kmh = easy.speed_kmh
     if (easy?.hr_max !== undefined) step.hr_max = easy.hr_max
-    const sentences = [`Softened by your coach from ${workout.title}.`]
+    const sentences = [`${SOFTENED_PREFIX} from ${workout.title}.`]
     if (workout.environment === 'treadmill') sentences.push(`Treadmill, ${TREADMILL_INCLINE_PCT}% incline.`)
     sentences.push(`${formatAmount(step)} easy${easyTargets(step)}.`)
     return { title: clamp(`Easy ${minutes} min`, TITLE_MAX), notes: clamp(sentences.join(' '), NOTES_MAX) }

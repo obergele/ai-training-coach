@@ -59,7 +59,7 @@ src/
 └── utils/
     ├── garmin/                # Garmin Connect sync: token store, client helpers, mappers, lap sync, HR inputs
     ├── planner/agent/          # Morning Coach: brief, prompt, Claude call, validator, diff, run
-    ├── running/coach/          # Running Coach stage of the morning job: laps, HR inputs, reconcile (running plan spec)
+    ├── running/coach/          # Running Coach stage of the morning job: laps, HR inputs, reconcile, the review (signals, brief, Claude call, operations)
     ├── running/plan/           # Running plan model: VDOT, zones, phases, volume, generator, invariants, saves
     ├── running/tab/            # Running tab view model: status, this week, week list, chart series, loader
     └── supabase/
@@ -384,7 +384,7 @@ above.
 | `VAPID_SUBJECT` | `mailto:` contact required by the Web Push spec. |
 | `PUSH_WEBHOOK_SECRET` | Shared secret `/api/push/send` compares the incoming `Authorization` header against. **Vault holds the authoritative copy** (`push_webhook_secret`, read by `notify_push_endpoint()`, which lives in the database and cannot read `process.env`); this variable is set from it, never the reverse. Rotation is two ordered steps — Vault first, then this — and a half-rotation silently stops every notification while every test still passes. |
 | `SUPABASE_SECRET_KEY` | Supabase service role key. Read by `src/app/api/push/send/route.ts` and nowhere else — see multi-user rule 7. Never `NEXT_PUBLIC_`, never in a component or a Server Action. |
-| `ANTHROPIC_API_KEY` | The Morning Coach's Claude calls (Planner 2.0 Wave 2, `src/utils/planner/agent/call.ts`, the only SDK caller). Server-only; read by `@anthropic-ai/sdk` from the environment. Never `NEXT_PUBLIC_`. Unset, every run records `failed_retryable` and the route answers 502. |
+| `ANTHROPIC_API_KEY` | The Morning Coach's and the running review's Claude calls (`src/utils/planner/agent/call.ts`, the only SDK caller among source files). Server-only; read by `@anthropic-ai/sdk` from the environment. Never `NEXT_PUBLIC_`. Unset, every run records `failed_retryable` and the route answers 502. |
 
 Variables prefixed with `NEXT_PUBLIC_` are exposed to the browser. Never put secret keys in `NEXT_PUBLIC_`-prefixed variables.
 

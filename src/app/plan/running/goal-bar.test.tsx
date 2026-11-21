@@ -4,13 +4,15 @@ import userEvent from '@testing-library/user-event'
 import { RUNNING_SAVE_FAILED } from './action-types'
 import { GoalBar } from './goal-bar'
 
+const NONE = { '5k': false, '10k': false, half: false }
+const ALL = { '5k': true, '10k': true, half: true }
 const TODAY = '2026-11-18'
 const RACE_PLAN = { kind: 'race' as const, distance: '10k' as const, goal_seconds: 2700, race_date: '2027-03-07' }
 
 function renderBar(props: Partial<Parameters<typeof GoalBar>[0]> = {}) {
     const onSaveGoalAction = vi.fn().mockResolvedValue({ ok: true })
     const onStartMaintenanceAction = vi.fn().mockResolvedValue({ ok: true })
-    render(<GoalBar today={TODAY} plan={null} needsResult={false} onSaveGoalAction={onSaveGoalAction} onStartMaintenanceAction={onStartMaintenanceAction} {...props} />)
+    render(<GoalBar today={TODAY} plan={null} needsResult={NONE} onSaveGoalAction={onSaveGoalAction} onStartMaintenanceAction={onStartMaintenanceAction} {...props} />)
     return { onSaveGoalAction, onStartMaintenanceAction }
 }
 
@@ -55,7 +57,7 @@ describe('GoalBar (§9.2 item 1)', () => {
     })
 
     it('with no plan and no race prediction, asks for a result before starting anything', async () => {
-        const { onStartMaintenanceAction } = renderBar({ needsResult: true })
+        const { onStartMaintenanceAction } = renderBar({ needsResult: ALL })
         const user = userEvent.setup()
         expect(screen.getByRole('group', { name: 'Recent result' })).toBeInTheDocument()
         await user.click(screen.getByRole('button', { name: 'Start maintenance plan' }))
@@ -68,7 +70,7 @@ describe('GoalBar (§9.2 item 1)', () => {
     })
 
     it('shows every field error at once when the required result is missing too', async () => {
-        const { onSaveGoalAction } = renderBar({ needsResult: true })
+        const { onSaveGoalAction } = renderBar({ needsResult: ALL })
         await userEvent.setup().click(screen.getByRole('button', { name: 'Save goal' }))
         expect(screen.getByText("Enter a recent result: there's no Garmin race prediction to start from.")).toBeInTheDocument()
         expect(screen.getByText('A goal time is at least 10 minutes.')).toBeInTheDocument()
@@ -108,5 +110,20 @@ describe('GoalBar (§9.2 item 1)', () => {
         renderBar({ plan: RACE_PLAN })
         for (const name of ['Save goal', 'No race', 'Race day: Sun 7 Mar 2027']) expect(screen.getByRole('button', { name })).toHaveClass('h-11')
         expect(screen.getByLabelText('Goal time, hours')).toHaveClass('h-11')
+    })
+
+    it('asks for a result for a distance Garmin has no prediction for, and requires it only there (R23)', async () => {
+        const { onSaveGoalAction, onStartMaintenanceAction } = renderBar({ needsResult: { '5k': true, '10k': false, half: false } })
+        const user = userEvent.setup()
+        // Half is chosen and predicted: no result asked for yet.
+        expect(screen.queryByRole('group', { name: 'Recent result' })).not.toBeInTheDocument()
+        await user.click(screen.getByRole('button', { name: '5K' }))
+        expect(screen.getByRole('group', { name: 'Recent result' })).toBeInTheDocument()
+        await user.click(screen.getByRole('button', { name: 'Save goal' }))
+        expect(screen.getByText("Enter a recent result: there's no Garmin race prediction to start from.")).toBeInTheDocument()
+        expect(onSaveGoalAction).not.toHaveBeenCalled()
+        // No race anchors on the half, which Garmin predicts: it needs no result.
+        await user.click(screen.getByRole('button', { name: 'Start maintenance plan' }))
+        expect(onStartMaintenanceAction).toHaveBeenCalledWith({ result: null })
     })
 })

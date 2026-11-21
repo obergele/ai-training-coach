@@ -157,3 +157,19 @@ describe('the time-trial anchor only moves forward', () => {
         expect(trials).not.toContain('2027-05-03')
     })
 })
+
+describe('a cutback the review asked for (Wave 3 R2)', () => {
+    it('holds no time trial in a maintenance pace block', () => {
+        expect(maintenanceChoice('pace', 3)).toEqual({ kind: 'time_trial' })
+        expect(maintenanceChoice('pace', 3, true)).toEqual({ kind: 'intervals', set: 'intervals_3x4' })
+    })
+
+    it("moves a race plan's rule-placed time trial to the next eligible week", () => {
+        // The first outdoor week after winter, with an anchor older than 8 weeks: a trial week.
+        const usual = raceWeekChoices(raceWeeks('10k', '2026-03-02', '2026-07-04'), '10k', '2025-12-01')
+        expect(usual[0].quality).toEqual({ kind: 'time_trial' })
+        const restarted = raceWeekChoices(raceWeeks('10k', '2026-03-02', '2026-07-04', '2026-03-02'), '10k', '2025-12-01')
+        expect(restarted[0].quality).not.toEqual({ kind: 'time_trial' })
+        expect(restarted[1].quality).toEqual({ kind: 'time_trial' })
+    })
+})

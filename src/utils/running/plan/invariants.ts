@@ -1,7 +1,7 @@
 import { EASY_MIN_KM, LONGEST_FLOOR_KM, PEAK_LONG_KM, RACE_DISTANCE_M, RACE_WEEK_EASY_MIN, RACE_WEEK_EASY_STRIDES_MIN, RACE_WEEK_FACTOR, TAPER_WEEK_FACTOR, LONG_RAMP, LONG_STEP_KM } from './constants'
 import { maintenanceCeilingKm } from './maintenance'
-import { isCutbackWeek } from './phases'
-import { seasonOf, slotsOf, weekStartOf, weeksBetween } from './season'
+import { isCutbackWeek, rhythmIndex } from './phases'
+import { seasonOf, slotsOf, weekStartOf } from './season'
 import type { Phase, PlanKind, PlanWorkout, RaceDistance, VolumeInputs } from './types'
 import { KM_EPSILON, rampFactor } from './volume'
 
@@ -13,7 +13,7 @@ import { KM_EPSILON, rampFactor } from './volume'
  */
 
 export type InvariantContext = {
-    plan: { kind: PlanKind; distance: RaceDistance | null; race_date: string | null; start_week: string }
+    plan: { kind: PlanKind; distance: RaceDistance | null; race_date: string | null; start_week: string; rhythm_from?: string | null }
     /** The first week the change touched: the long-run, ramp and taper checks start here. */
     fromWeek: string
     /** The references for the first week from `fromWeek` (§6.7: every regeneration re-anchors on actual runs). */
@@ -73,7 +73,7 @@ export function checkPlanInvariants(workouts: readonly PlanWorkout[], ctx: Invar
         const rows = byWeek.get(week)!
         const phase = rows[0].phase
         const progressing = PROGRESSING.includes(phase)
-        const cutback = isCutbackWeek(weeksBetween(ctx.plan.start_week, week), phase)
+        const cutback = isCutbackWeek(rhythmIndex(ctx.plan.start_week, week, ctx.plan.rhythm_from ?? null), phase)
         const long = slot(rows, 2)
         const easy = slot(rows, 3)
         const peak = isLong(long)
@@ -95,6 +95,12 @@ export function checkPlanInvariants(workouts: readonly PlanWorkout[], ctx: Invar
             const limit = Math.min(refLong + LONG_STEP_KM, LONG_RAMP * refLong, peak)
             if (long!.status === 'planned' && long!.distance_km > limit + KM_EPSILON) {
                 violations.push(`2: week ${week} long run ${long!.distance_km} km is over its limit ${limit.toFixed(2)} km`)
+            }
+            // R26 (Wave 2a carry-forward): §6.7's first week targets max(recent volume, its runs' minimum sizes),
+            // so it may total more than the recent volume only with its easy run at the 4 km floor. A week with a
+            // completed or missed run is not sized by the generator (its km are fixed), so the bound does not apply.
+            if (first && rows.every(r => r.status === 'planned') && total(rows) > ctx.volume.recent_weekly_km + KM_EPSILON && easy && easy.distance_km > EASY_MIN_KM + KM_EPSILON) {
+                violations.push(`3: week ${week} is the first week and totals ${total(rows).toFixed(2)} km, over the recent ${ctx.volume.recent_weekly_km.toFixed(2)} km a week`)
             }
             if (!first) {
                 const cap = rampFactor(week) * lastFullKm

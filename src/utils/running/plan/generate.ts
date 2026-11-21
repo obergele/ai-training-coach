@@ -15,7 +15,8 @@ import {
     type StructureContext,
 } from './structure'
 import type {
-    EffectiveHr, Environment, PlanWeek, PlanWorkout, RunningPlanRow, Slot, Structure, VolumeInputs, WorkoutDraft, WorkoutKind,
+    EffectiveHr, Environment, HoldAdjustment, PlanAdjustments, PlanWeek, PlanWorkout, RunningPlanRow, Slot, Structure, VolumeInputs,
+    WorkoutDraft, WorkoutKind,
 } from './types'
 import {
     fillEasy, floorHalf, longRunCap, rampFactor, sizeCutbackWeek, sizeProgressingWeek, sizeRaceWeek, sizeTaperWeek, treadmillCapKm,
@@ -32,7 +33,7 @@ import { buildZones, type LastTimePaces, type Zones } from './zones'
  * throws `PlanInvariantError`.
  */
 
-export type GeneratePlan = Pick<RunningPlanRow, 'kind' | 'distance' | 'goal_seconds' | 'race_date' | 'start_week' | 'fitness'>
+export type GeneratePlan = Pick<RunningPlanRow, 'kind' | 'distance' | 'goal_seconds' | 'race_date' | 'start_week' | 'fitness' | 'adjustments'>
 
 export type GenerateInput = {
     plan: GeneratePlan
@@ -59,6 +60,22 @@ export class PlanInvariantError extends Error {
     constructor(readonly violations: string[]) {
         super(`generated plan breaks ${violations.length} invariant(s): ${violations.join('; ')}`)
         this.name = 'PlanInvariantError'
+    }
+}
+
+/** The hold a review set (§7.6 hold_progression, Wave 3 R2) when it covers this week; an ended hold is ignored. */
+export function activeHold(adjustments: PlanAdjustments | undefined, week: string): HoldAdjustment | null {
+    const hold = adjustments?.hold
+    return hold && week >= hold.from_week && week <= hold.until_week ? hold : null
+}
+
+/** What an ease renders a run with (Wave 3 R14): the plan's zones and goal pace, in the run's environment. */
+export function structureContext(plan: GeneratePlan, hr: EffectiveHr, lastTime: LastTimePaces, environment: Environment): StructureContext {
+    return {
+        zones: buildZones(plan.fitness.vdot, hr, lastTime),
+        environment,
+        vdot: plan.fitness.vdot,
+        goalPace: plan.kind === 'race' ? goalPaceOf(plan.distance!, plan.goal_seconds!) : null,
     }
 }
 
@@ -114,7 +131,7 @@ export function generatePlan(input: GenerateInput): GenerateResult {
     let weeks: PlanWeek[]
     let choices: WeekChoice[]
     if (plan.kind === 'race') {
-        const all = raceWeeks(plan.distance!, plan.start_week, plan.race_date!)
+        const all = raceWeeks(plan.distance!, plan.start_week, plan.race_date!, plan.adjustments?.rhythm_from ?? null)
         // Weeks before fromWeek keep the trials their rows hold (any status: a missed trial week was still
         // one), so a re-anchor that ages the anchor differently cannot shift the ramps after them.
         const pastTrials = new Set(input.existing
@@ -193,7 +210,7 @@ export function generatePlan(input: GenerateInput): GenerateResult {
         ...plannedDrafts,
     ]
     const violations = checkPlanInvariants(whole, {
-        plan: { kind: plan.kind, distance: plan.distance, race_date: plan.race_date, start_week: plan.start_week },
+        plan: { kind: plan.kind, distance: plan.distance, race_date: plan.race_date, start_week: plan.start_week, rhythm_from: plan.adjustments?.rhythm_from ?? null },
         fromWeek,
         volume: input.volume,
         treadmillCapKm: tmCap,
@@ -223,6 +240,9 @@ function sizeWeek(a: {
         block ? maintenanceCeilingKm(environment, tmCap) : PEAK_LONG_KM[input.plan.distance!],
         environment === 'treadmill' ? tmCap : Infinity,
     ))
+    // A hold (Wave 3 R2) needs no say over these two early returns. A taper week is never held: R13 stops a hold
+    // at the first taper or recovery week. A cutback inside a hold is sized from the week before it, which the hold
+    // already kept at or below its level, so the cutback can only come out smaller.
     if (week.phase === 'taper') {
         const sized = sizeTaperWeek({ peakKm: a.peak.km, peakLong: a.peak.long, qualityKm, summer })
         return { ...sized, long_km: Math.min(sized.long_km, longCap) }
@@ -239,10 +259,16 @@ function sizeWeek(a: {
     } else {
         long = longRunCap({ reference: state.refLong, peak: PEAK_LONG_KM[input.plan.distance!], environment, treadmillCapKm: tmCap })
     }
-    const cap = state.first ? null : rampFactor(week.week_start) * state.lastFullKm
-    const target = cap ?? Math.max(input.volume.recent_weekly_km, qualityKm + long + (summer ? EASY_MIN_KM : 0))
+    // §7.6 hold_progression (Wave 3 R2): no growth while the hold lasts. The long run and the week stay at
+    // the held level, never above what the caps already allow, and the first week never above its own target.
+    const hold = activeHold(input.plan.adjustments, week.week_start)
+    if (hold) long = Math.min(long, hold.long_km)
+    const rampCap = state.first ? null : rampFactor(week.week_start) * state.lastFullKm
+    const firstTarget = Math.max(input.volume.recent_weekly_km, qualityKm + long + (summer ? EASY_MIN_KM : 0))
+    const cap = hold ? Math.min(rampCap ?? firstTarget, hold.km) : rampCap
+    const target = cap ?? firstTarget
     const easy = !summer ? null
-        : block && state.refEasy !== null && !state.first ? maintenanceEasy(block, state.refEasy)
+        : block && state.refEasy !== null && !state.first ? (hold ? state.refEasy : maintenanceEasy(block, state.refEasy))
         : fillEasy(target, qualityKm, long)
     return sizeProgressingWeek({ qualityKm, long, referenceLong: state.refLong, easy, cap })
 }
@@ -255,19 +281,20 @@ function sizeWeek(a: {
  */
 function maintenanceLayout(input: GenerateInput, fromWeek: string, state: State, tmCap: number): { weeks: PlanWeek[]; choices: WeekChoice[] } {
     const start = input.plan.start_week
+    const rhythm = input.plan.adjustments?.rhythm_from ?? null
     const known = new Map<number, BlockType>()
     let lastExisting = fromWeek
     for (const row of input.existing) {
         if (row.week_start < start) continue
         if (row.week_start > lastExisting) lastExisting = row.week_start
         const type = blockTypeOf(row.phase)
-        if (type && row.week_start < fromWeek) known.set(maintenancePosition(start, row.week_start).block, type)
+        if (type && row.week_start < fromWeek) known.set(maintenancePosition(start, row.week_start, rhythm).block, type)
     }
-    const end = blockEnd(start, lastExisting)
+    const end = blockEnd(start, lastExisting, rhythm)
     const weeks: PlanWeek[] = []
     const choices: WeekChoice[] = []
     for (let week = fromWeek; week <= end; week = addWeeks(week, 1)) {
-        const { block, position } = maintenancePosition(start, week)
+        const { block, position } = maintenancePosition(start, week, rhythm)
         const season = seasonOf(week)
         if (!known.has(block)) {
             const ceiling = maintenanceCeilingKm(environmentOf(season), tmCap)
@@ -276,7 +303,7 @@ function maintenanceLayout(input: GenerateInput, fromWeek: string, state: State,
         }
         const type = known.get(block)!
         weeks.push({ week_start: week, index: block * MAINTENANCE_BLOCK_WEEKS + position, season, phase: blockPhase(type), cutback: position === 3 })
-        choices.push({ quality: maintenanceChoice(type, position), long: { kind: 'long' } })
+        choices.push({ quality: maintenanceChoice(type, position, week === rhythm), long: { kind: 'long' } })
     }
     return { weeks, choices }
 }

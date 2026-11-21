@@ -56,7 +56,7 @@ export function sizeProgressingWeek(input: {
     referenceLong: number
     /** The easy run before trimming; null in winter. */
     easy: number | null
-    /** The ramp cap; null for the first generated week. */
+    /** The ramp cap; null for the first generated week, unless a hold is active (Wave 3 R2), which gives even the first week a cap. */
     cap: number | null
 }): WeekSizing {
     let long = input.long

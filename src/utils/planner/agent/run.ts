@@ -257,7 +257,7 @@ export async function runMorningPlanner(
         }
 
         // 5b. The Running Coach stage (running plan spec §3). It syncs laps, reconciles the plan
-        // and, from Wave 3, reviews runs. It never fails this run: the stage catches its own
+        // and reviews runs. It never fails this run: the stage catches its own
         // errors, and a rejection is logged by name and ignored here (spec §3.3). Its summary
         // reaches the brief through running_reviews, which the loader reads (plan decision C12).
         await deps
@@ -267,6 +267,7 @@ export async function runMorningPlanner(
                 today: clock.today,
                 timezone,
                 now: deps.now,
+                deadline,
             })
             .catch((err: unknown) => {
                 console.error('Running Coach stage rejected:', err instanceof Error ? err.name : 'unknown')

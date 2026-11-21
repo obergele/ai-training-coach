@@ -124,6 +124,7 @@ export default async function PlanPage({ searchParams }: { searchParams: Promise
                         onSaveGoalAction={saveRunningGoal}
                         onStartMaintenanceAction={startMaintenance}
                         onSaveFitnessAction={saveFitnessInputs}
+                        onReplanAction={replanNow}
                     />
                 }
             />

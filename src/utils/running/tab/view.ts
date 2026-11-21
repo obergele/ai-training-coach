@@ -1,7 +1,7 @@
 import { format, parseISO } from 'date-fns'
 import type { PredictorRow } from '@/utils/running/plan/anchor'
 import { goalCheck, type GoalStatus } from '@/utils/running/plan/goal-check'
-import { isCutbackWeek, raceWeeks, shortPlanWarning } from '@/utils/running/plan/phases'
+import { isCutbackWeek, raceWeeks, rhythmIndex, shortPlanWarning } from '@/utils/running/plan/phases'
 import { addDays, addWeeks, seasonOf, weekStartOf, weeksBetween } from '@/utils/running/plan/season'
 import type {
     Fitness, ManualResult, PlanKind, RaceDistance, RunningPlanRow, RunningWorkoutRow, Slot, WorkoutActual, WorkoutStatus,
@@ -9,6 +9,7 @@ import type {
 import { effectiveHr, hrZones } from '@/utils/running/plan/zones'
 import { weeklyDistanceSeries, type WeekDistance, type WeekMarker } from './chart'
 import { DISTANCE_LABEL, PHASE_LABEL, dayLabel, formatDuration, formatKm, formatPace, weekLabel } from './format'
+import { reviewView, type ReviewRow, type ReviewView } from './review'
 import { keyTarget } from './target'
 
 /**
@@ -42,8 +43,8 @@ export type GoalView = { status: GoalStatus; label: string; goal: string; predic
 export type StatusView = { title: string; goal: GoalView | null; fitness: string; timeline: string; warnings: string[] }
 export type HrNumbers = { max: number | null; rest: number | null; lthr: number | null }
 export type FormView = {
-    /** No plan and no race prediction: a result is required to start one (§9.2 empty states). */
-    needsResult: boolean
+    /** Per distance: no plan, and no race prediction for it, so a result is required to start one (§9.2 empty states, R23). */
+    needsResult: Record<RaceDistance, boolean>
     result: ManualResult | null
     /** The owner's own values, to prefill. */
     hr: HrNumbers
@@ -60,6 +61,7 @@ export type RunningView = {
     weeks: WeekView[]
     chart: WeekDistance[]
     form: FormView
+    review: ReviewView
 }
 export type ViewInput = {
     today: string
@@ -71,6 +73,10 @@ export type ViewInput = {
     restingMedian: number | null
     /** The categories of the owner's activity types. */
     categories: readonly string[]
+    /** running_reviews rows that reviewed, failed or were skipped, newest first (R21). */
+    reviews: readonly ReviewRow[]
+    /** The planner's timezone, for when the review ran. */
+    timezone: string
 }
 
 export const NO_HR_WARNING = 'No heart-rate values yet, so runs are steered by pace. Add your max HR or LTHR under Edit fitness inputs.'
@@ -118,7 +124,11 @@ function formView(input: ViewInput): FormView {
     const manual = pick('manual')
     const garmin = pick('garmin')
     return {
-        needsResult: input.plan === null && input.predictor === null,
+        needsResult: {
+            '5k': input.plan === null && (input.predictor?.race_pred_5k_seconds ?? null) === null,
+            '10k': input.plan === null && (input.predictor?.race_pred_10k_seconds ?? null) === null,
+            half: input.plan === null && (input.predictor?.race_pred_half_seconds ?? null) === null,
+        },
         result: input.plan?.manual_result ?? null,
         hr: { max: manual('max'), rest: manual('rest'), lthr: manual('lthr') },
         placeholders: { max: garmin('max'), rest: input.restingMedian, lthr: garmin('lthr') },
@@ -137,7 +147,7 @@ function statusView(input: ViewInput, plan: RunningPlanRow, own: readonly Runnin
             vdot: plan.fitness.vdot,
             distance: plan.distance,
             goal_seconds: plan.goal_seconds,
-            weeks: raceWeeks(plan.distance, plan.start_week, plan.race_date),
+            weeks: raceWeeks(plan.distance, plan.start_week, plan.race_date, plan.adjustments?.rhythm_from ?? null),
             fromWeek: thisMonday > plan.start_week ? thisMonday : plan.start_week,
         })
         goal = {
@@ -176,7 +186,7 @@ function weekViews(own: readonly RunningWorkoutRow[], plan: RunningPlanRow, this
         const total = rows.reduce((s, r) => s + r.distance_km, 0)
         const long = rows.find(r => r.slot === 2 && (r.kind === 'long' || r.kind === 'long_finish'))
         const markers: WeekMarker[] = []
-        if (isCutbackWeek(weeksBetween(plan.start_week, week), phase)) markers.push('cutback')
+        if (isCutbackWeek(rhythmIndex(plan.start_week, week, plan.adjustments?.rhythm_from ?? null), phase)) markers.push('cutback')
         if (rows.some(r => r.kind === 'time_trial')) markers.push('time_trial')
         if (rows.some(r => r.kind === 'race')) markers.push('race')
         return {
@@ -194,7 +204,7 @@ function weekViews(own: readonly RunningWorkoutRow[], plan: RunningPlanRow, this
 export function buildRunningView(input: ViewInput): RunningView {
     const { today, plan } = input
     const form = formView(input)
-    if (!plan) return { today, plan: null, status: null, startsOn: null, thisWeek: [], weeks: [], chart: [], form }
+    if (!plan) return { today, plan: null, status: null, startsOn: null, thisWeek: [], weeks: [], chart: [], form, review: null }
 
     const thisMonday = weekStartOf(today)
     // The plan's own weeks; rows before its start are an earlier goal's history (B5).
@@ -214,5 +224,6 @@ export function buildRunningView(input: ViewInput): RunningView {
         weeks: weekViews(own, plan, thisMonday),
         chart: weeklyDistanceSeries(input.runs, own, plan, today),
         form,
+        review: reviewView(input.reviews, input.workouts, input.timezone),
     }
 }

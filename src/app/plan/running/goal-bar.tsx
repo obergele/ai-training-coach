@@ -26,8 +26,8 @@ const NEEDS_RESULT_HINT = "Enter a recent result: there's no Garmin race predict
 type GoalBarProps = {
     today: string
     plan: RunningView['plan']
-    /** No plan and no race prediction: the result is required (§9.2 empty states). */
-    needsResult: boolean
+    /** Per distance: no plan and no race prediction for it, so a result is required (§9.2 empty states, R23). */
+    needsResult: Record<RaceDistance, boolean>
     onSaveGoalAction: (payload: GoalPayload) => Promise<RunningActionResult>
     onStartMaintenanceAction: (payload: MaintenancePayload) => Promise<RunningActionResult>
 }
@@ -51,15 +51,15 @@ export function GoalBar({ today, plan, needsResult, onSaveGoalAction, onStartMai
      * The payload when every field is valid; otherwise null, with every field's
      * error on screen at once, a missing required result's beside the rest.
      */
-    function validated<T>(parsed: z.ZodSafeParseResult<T>): T | null {
+    function validated<T>(parsed: z.ZodSafeParseResult<T>, required: boolean): T | null {
         const found: Record<string, string> = parsed.success ? {} : fieldErrors(parsed.error)
-        if (needsResult && toResult(result) === null) found['result.seconds'] = NEEDS_RESULT_HINT
+        if (required && toResult(result) === null) found['result.seconds'] = NEEDS_RESULT_HINT
         setErrors(found)
         return parsed.success && Object.keys(found).length === 0 ? parsed.data : null
     }
 
-    /** The result to send: only when it is required. */
-    const resultToSend = (): ManualResult | null => (needsResult ? toResult(result) : null)
+    /** The result to send: only for an action whose anchor distance has no prediction. No race anchors on the half (§6.2). */
+    const resultFor = (required: boolean): ManualResult | null => (required ? toResult(result) : null)
 
     /** Runs a save. A thrown action (a dropped connection, a stale action after a deploy) is a failed save, never Next's error screen. */
     function run(action: () => Promise<RunningActionResult>, done: string) {
@@ -76,13 +76,15 @@ export function GoalBar({ today, plan, needsResult, onSaveGoalAction, onStartMai
 
     function saveGoal() {
         setOutcome(null)
-        const payload = validated(goalSchema(today).safeParse({ distance, goal_seconds: toSeconds(time), race_date: raceDate ?? '', result: resultToSend() }))
+        const required = needsResult[distance]
+        const payload = validated(goalSchema(today).safeParse({ distance, goal_seconds: toSeconds(time), race_date: raceDate ?? '', result: resultFor(required) }), required)
         if (payload) run(() => onSaveGoalAction(payload), 'Goal saved. Your plan is updated.')
     }
 
     function startMaintenance() {
         setOutcome(null)
-        const payload = validated(maintenanceSchema(today).safeParse({ result: resultToSend() }))
+        const required = needsResult.half
+        const payload = validated(maintenanceSchema(today).safeParse({ result: resultFor(required) }), required)
         if (payload) run(() => onStartMaintenanceAction(payload), 'Maintenance plan started.')
     }
 
@@ -106,7 +108,7 @@ export function GoalBar({ today, plan, needsResult, onSaveGoalAction, onStartMai
                     openAt="start"
                     error={errors.race_date}
                 />
-                {needsResult && <ResultFieldset value={result} onChange={setResult} today={today} errors={errors} required />}
+                {(needsResult[distance] || needsResult.half) && <ResultFieldset value={result} onChange={setResult} today={today} errors={errors} required />}
                 <div className="grid gap-2 sm:grid-cols-2">
                     <Button type="button" className="h-11" onClick={saveGoal} disabled={isPending}>
                         {isPending ? 'Saving…' : 'Save goal'}

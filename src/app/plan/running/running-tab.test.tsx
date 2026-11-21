@@ -9,9 +9,10 @@ const actions = {
     onSaveGoalAction: vi.fn().mockResolvedValue({ ok: true }),
     onStartMaintenanceAction: vi.fn().mockResolvedValue({ ok: true }),
     onSaveFitnessAction: vi.fn().mockResolvedValue({ ok: true }),
+    onReplanAction: vi.fn().mockResolvedValue({ status: 'done', message: 'Done.' }),
 }
-const FORM = { needsResult: false, result: null, hr: { max: null, rest: null, lthr: null }, placeholders: { max: null, rest: null, lthr: null } }
-const EMPTY: RunningView = { today: '2026-11-25', plan: null, status: null, startsOn: null, thisWeek: [], weeks: [], chart: [], form: FORM }
+const FORM = { needsResult: { '5k': false, '10k': false, half: false }, result: null, hr: { max: null, rest: null, lthr: null }, placeholders: { max: null, rest: null, lthr: null } }
+const EMPTY: RunningView = { today: '2026-11-25', plan: null, status: null, startsOn: null, thisWeek: [], weeks: [], chart: [], form: FORM, review: null }
 const FULL: RunningView = {
     ...EMPTY,
     plan: { kind: 'race', distance: 'half', goal_seconds: 6300, race_date: '2027-03-14' },
@@ -32,10 +33,16 @@ describe('RunningTab (§9.2)', () => {
         expect(screen.queryByRole('heading', { name: 'This week' })).not.toBeInTheDocument()
     })
 
-    it('with a plan, shows the status card, this week and the plan overview, in that order', () => {
+    it('with a plan, shows the status card, the latest review, this week and the plan overview, in that order', () => {
         render(<RunningTab view={FULL} {...actions} />)
         const headings = screen.getAllByRole('heading').map(h => h.textContent)
         expect(headings).toEqual(['This week', 'Plan overview'])
+        // The review card sits between the status card and This week (§9.2 order).
+        const status = screen.getByText('Half marathon plan')
+        const review = screen.getByText('Latest review')
+        expect(status.compareDocumentPosition(review) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+        expect(review.compareDocumentPosition(screen.getByRole('heading', { name: 'This week' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+        expect(screen.getByRole('button', { name: 'Review my run' })).toBeInTheDocument()
         expect(screen.getByText('Half marathon plan')).toBeInTheDocument()
         expect(screen.getByRole('button', { name: 'Edit fitness inputs' })).toBeInTheDocument()
     })

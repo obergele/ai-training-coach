@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { PASSWORD, checkStackIsUp, makeAdminClient, signIn } from '@/test/competition-fixtures'
-import { loadGenerationInputs, loadWorkouts, regeneratePlan } from './persist'
+import { lastTimeFrom, loadGenerationInputs, loadWorkouts, regeneratePlan } from './persist'
 import type { Fitness, RunningPlanRow } from './types'
 
 const stackIsUp = await checkStackIsUp()
@@ -13,6 +13,22 @@ const FITNESS: Fitness = {
 const TODAY = '2026-11-19'
 const TZ = 'Europe/Helsinki'
 const now = () => new Date('2026-11-19T07:30:00.000Z')
+
+describe('lastTimeFrom', () => {
+    const actual = (pace_at_hr: number | null, work_source: 'structure' | 'shape' | 'fallback' | null) =>
+        ({ distance_km: 9, moving_seconds: 2700, pace_s_per_km: 300, avg_hr: 160, flags: [], pace_at_hr, work_source })
+
+    it('takes the newest pace at HR per kind and environment, from structure or shape only (§6.4, R9)', () => {
+        expect(lastTimeFrom([
+            { kind: 'tempo', environment: 'outdoor', actual: actual(281, 'fallback') },
+            { kind: 'tempo', environment: 'outdoor', actual: actual(276, 'shape') },
+            { kind: 'tempo', environment: 'outdoor', actual: actual(290, 'structure') },
+            { kind: 'intervals', environment: 'treadmill', actual: actual(260, 'structure') },
+            { kind: 'intervals', environment: 'outdoor', actual: null },
+            { kind: 'race_pace', environment: 'outdoor', actual: actual(250, 'structure') },
+        ])).toEqual({ tempo: { outdoor: 276 }, intervals: { treadmill: 260 } })
+    })
+})
 
 describe.skipIf(!stackIsUp)('regeneratePlan', () => {
     const admin = makeAdminClient()
@@ -94,6 +110,22 @@ describe.skipIf(!stackIsUp)('regeneratePlan', () => {
         expect(kept.id).toBe(before.find(r => r.week_start === '2026-11-30' && r.slot === 2)!.id)
         expect(after.filter(r => r.week_start >= '2027-04-05')).toEqual([])
         expect(after.find(r => r.kind === 'race')).toMatchObject({ week_start: '2027-03-22', slot: 1 })
+    })
+
+    it('steers a later 3x10 by the pace at HR its last session held (§6.4, R9)', async () => {
+        await regeneratePlan(user, userId, plan, { fromWeek: '2026-11-23', today: TODAY, timezone: TZ, now })
+        const first = (await loadWorkouts(user, userId, plan.id)).find(r => r.week_start === '2026-11-23' && r.slot === 1)!
+        expect(first).toMatchObject({ kind: 'tempo', environment: 'outdoor' })
+        const done = await admin.from('running_workouts').update({
+            status: 'completed',
+            actual: { distance_km: 9, moving_seconds: 2700, pace_s_per_km: 300, avg_hr: 160, flags: [], pace_at_hr: 271, work_source: 'structure' },
+        }).eq('id', first.id)
+        expect(done.error).toBeNull()
+
+        await regeneratePlan(user, userId, plan, { fromWeek: '2026-11-30', today: TODAY, timezone: TZ, now })
+        const later = (await loadWorkouts(user, userId, plan.id)).filter(r => r.kind === 'tempo' && r.environment === 'outdoor' && r.week_start > '2026-11-23')
+        expect(later.length).toBeGreaterThan(0)
+        for (const r of later) expect(r.structure.segments.find(s => s.label === 'Main')!.steps[0].pace_s_per_km).toEqual([271, 271])
     })
 })
 

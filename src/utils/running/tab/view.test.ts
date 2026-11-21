@@ -25,17 +25,17 @@ function workout(id: string, week_start: string, slot: Slot, kind: WorkoutKind, 
 }
 
 const input = (over: Partial<ViewInput> = {}): ViewInput => ({
-    today: TODAY, plan: PLAN, workouts: [], sessions: [], runs: [], predictor: null, restingMedian: 49, categories: ['RUN', 'TREADMILL'], ...over,
+    today: TODAY, plan: PLAN, workouts: [], sessions: [], runs: [], predictor: null, restingMedian: 49, categories: ['RUN', 'TREADMILL'], reviews: [], timezone: 'Europe/Helsinki', ...over,
 })
 
 describe('buildRunningView', () => {
     it('with no plan, only the form, which asks for a result when Garmin has no race prediction', () => {
         expect(buildRunningView(input({ plan: null }))).toEqual({
-            today: TODAY, plan: null, status: null, startsOn: null, thisWeek: [], weeks: [], chart: [],
-            form: { needsResult: true, result: null, hr: { max: null, rest: null, lthr: null }, placeholders: { max: null, rest: 49, lthr: null } },
+            today: TODAY, plan: null, status: null, startsOn: null, thisWeek: [], weeks: [], chart: [], review: null,
+            form: { needsResult: { '5k': true, '10k': true, half: true }, result: null, hr: { max: null, rest: null, lthr: null }, placeholders: { max: null, rest: 49, lthr: null } },
         })
         const predictor = { date: '2026-11-24', race_pred_5k_seconds: 1300, race_pred_10k_seconds: 2700, race_pred_half_seconds: 6000 }
-        expect(buildRunningView(input({ plan: null, predictor })).form.needsResult).toBe(false)
+        expect(buildRunningView(input({ plan: null, predictor })).form.needsResult).toEqual({ '5k': false, '10k': false, half: false })
     })
 
     it("shows this week's runs with their day, distance, key target, status and the run itself", () => {
@@ -121,5 +121,33 @@ describe('seasonLabel', () => {
     it("names the season and the Sunday it ends on, by the Thursday rule", () => {
         expect(seasonLabel('2026-11-23')).toBe('Outdoor season until 29 Nov')
         expect(seasonLabel('2027-01-04')).toBe('Treadmill season until 28 Feb')
+    })
+})
+
+describe('buildRunningView: a restarted cutback rhythm (Wave 3 R2)', () => {
+    it('marks the cutback where the restart put it', () => {
+        const rows = [workout('a', '2026-11-16', 1, 'tempo', 9.5), workout('b', '2026-11-23', 1, 'tempo', 9.5)]
+        expect(buildRunningView(input({ workouts: rows })).weeks.map(w => w.markers)).toEqual([[], ['cutback']])
+        const restarted = buildRunningView(input({ plan: { ...PLAN, adjustments: { rhythm_from: '2026-11-16' } }, workouts: rows }))
+        expect(restarted.weeks.map(w => w.markers)).toEqual([['cutback'], []])
+    })
+})
+
+describe('buildRunningView: the result asked for, per distance (R23)', () => {
+    it('asks only for the distances Garmin has no prediction for, and never once a plan exists', () => {
+        const predictor = { date: '2026-11-24', race_pred_5k_seconds: null, race_pred_10k_seconds: 2700, race_pred_half_seconds: 6000 }
+        expect(buildRunningView(input({ plan: null, predictor })).form.needsResult).toEqual({ '5k': true, '10k': false, half: false })
+        expect(buildRunningView(input({ predictor: null })).form.needsResult).toEqual({ '5k': false, '10k': false, half: false })
+    })
+})
+
+describe('buildRunningView: the latest review (§9.2 item 3)', () => {
+    it("shows the latest review with its changes worded against the plan's workouts", () => {
+        const rows = [workout('w1', '2026-11-16', 1, 'tempo', 9.5, { status: 'missed' })]
+        const reviews = [{ status: 'done', summary: 'You missed the 3×10.', applied: [{ step: 'missed' as const, workout_id: 'w1' }], started_at: '2026-11-25T06:14:00Z' }]
+        expect(buildRunningView(input({ workouts: rows, reviews })).review).toEqual({
+            when: 'Wed 25 Nov, 08:14', summary: 'You missed the 3×10.', changes: ['Missed: tempo 9.5 (week of 16 Nov)'], status: null,
+        })
+        expect(buildRunningView(input({ plan: null, reviews })).review).toBeNull()
     })
 })

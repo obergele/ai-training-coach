@@ -14,7 +14,7 @@ const STATUS: StatusView = {
     warnings: ['No activity type in the Treadmill category: add one in Settings so the coach can schedule treadmill runs.'],
 }
 const FORM: FormView = {
-    needsResult: false, result: null,
+    needsResult: { '5k': false, '10k': false, half: false }, result: null,
     hr: { max: 188, rest: null, lthr: null },
     placeholders: { max: null, rest: 49, lthr: 171 },
 }

@@ -1,8 +1,10 @@
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import type { RunningView } from '@/utils/running/tab/view'
+import type { ReplanResult } from '../action-types'
 import type { RunningActionResult } from './action-types'
 import { GoalBar } from './goal-bar'
 import { PlanOverview } from './plan-overview'
+import { ReviewCard } from './review-card'
 import type { FitnessPayload, GoalPayload, MaintenancePayload } from './schemas'
 import { StatusCard } from './status-card'
 import { ThisWeek } from './this-week'
@@ -13,14 +15,14 @@ type RunningTabProps = {
     onSaveGoalAction: (payload: GoalPayload) => Promise<RunningActionResult>
     onStartMaintenanceAction: (payload: MaintenancePayload) => Promise<RunningActionResult>
     onSaveFitnessAction: (payload: FitnessPayload) => Promise<RunningActionResult>
+    onReplanAction: () => Promise<ReplanResult>
 }
 
 /**
  * The Running tab (running plan spec §9.2), top to bottom: the goal bar, the
- * status card, this week and the plan overview. The latest review card
- * (item 3) is Wave 3's.
+ * status card, the latest review, this week and the plan overview.
  */
-export function RunningTab({ view, onSaveGoalAction, onStartMaintenanceAction, onSaveFitnessAction }: RunningTabProps) {
+export function RunningTab({ view, onSaveGoalAction, onStartMaintenanceAction, onSaveFitnessAction, onReplanAction }: RunningTabProps) {
     if (!view) {
         return (
             <Alert variant="destructive">
@@ -42,6 +44,7 @@ export function RunningTab({ view, onSaveGoalAction, onStartMaintenanceAction, o
             {view.plan && view.status ? (
                 <>
                     <StatusCard status={view.status} form={view.form} today={view.today} onSaveFitnessAction={onSaveFitnessAction} />
+                    <ReviewCard review={view.review} onReplanAction={onReplanAction} />
                     <ThisWeek workouts={view.thisWeek} startsOn={view.startsOn} />
                     <PlanOverview weeks={view.weeks} chart={view.chart} />
                 </>

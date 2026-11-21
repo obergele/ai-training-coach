@@ -3,7 +3,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { PASSWORD, addActivityType, checkStackIsUp, makeAdminClient, signIn } from '@/test/competition-fixtures'
 import { GarminClient } from 'garmin-auth/client'
 import { loadPlannerContext } from './inputs'
-import { runMorningPlanner, type PlannerDeps } from './run'
+import { APPLY_RESERVE_MS, RUN_BUDGET_MS, runMorningPlanner, type PlannerDeps } from './run'
 import { CALENDAR_LINE, PUSH_COPY } from './copy'
 import type { AgentPlan, CoachResult } from './types'
 
@@ -300,6 +300,8 @@ describe.skipIf(!stackIsUp)('runMorningPlanner', () => {
         expect(result.status).toBe('done')
         expect(d.runningCoach).toHaveBeenCalledTimes(1)
         expect(d.runningCoach).toHaveBeenCalledWith(user, userId, expect.objectContaining({ client, plannerRunId: result.runId, timezone: 'Europe/Helsinki' }))
+        // R17: the stage gets the run deadline and keeps its slices out of the Morning Coach's reserve.
+        expect(vi.mocked(d.runningCoach).mock.calls[0][2].deadline).toBe(d.now().getTime() + RUN_BUDGET_MS - APPLY_RESERVE_MS)
         const stageOrder = vi.mocked(d.runningCoach).mock.invocationCallOrder[0]
         const coachOrder = vi.mocked(d.coach).mock.invocationCallOrder[0]
         expect(stageOrder).toBeLessThan(coachOrder)

@@ -483,7 +483,11 @@ WHERE NOT EXISTS (
 --
 -- The rows are hand-shaped, not the generator's output (Wave 2b plan, B16).
 -- Every run is lap-synced and reviewed, so a local stage run has nothing old
--- to match. No laps and no review row: the review card is Wave 3's.
+-- to match.
+-- Wave 3 (R27): this week's 3×10 has its structured laps and last week's
+-- long run its 1 km auto-laps; this week's long run is eased to 10 km, and
+-- today's done review describes both, so the Latest review card has
+-- something to show.
 -- ---------------------------------------------------------------------------
 
 INSERT INTO public.activity_types (id, user_id, name, has_distance, category, scores_points)
@@ -686,5 +690,64 @@ SELECT
     'generator'
 FROM built
 ON CONFLICT (user_id, week_start, slot) DO NOTHING;
+
+-- Wave 3 (R27). This week's 3×10, as the owner's structured session laps it (spike §8): warm-up, three
+-- 10-minute reps each split by the 1 km auto-lap, 2-minute recoveries, cool-down, the stop lap.
+INSERT INTO public.garmin_activity_laps
+    (user_id, garmin_activity_id, lap_index, duration_seconds, moving_seconds, distance_m, avg_speed_mps,
+     avg_hr, max_hr, avg_cadence, intensity_type, wkt_step_index, raw, fetched_at)
+SELECT '11111111-1111-4111-8111-111111111111', 9200000061, l.lap_index, l.seconds, l.seconds, l.metres,
+       round(l.metres / l.seconds, 3), l.hr, l.max_hr, 172, l.kind, l.step, '{}'::jsonb, now()
+FROM (VALUES
+    (1, 456, 1000, 130, 145, 'WARMUP', 0), (2, 444, 870, 140, 155, 'WARMUP', 0),
+    (3, 319, 1000, 158, 163, 'ACTIVE', 1), (4, 281, 830, 163, 165, 'ACTIVE', 1), (5, 120, 180, 145, 163, 'RECOVERY', 2),
+    (6, 347, 1000, 158, 164, 'ACTIVE', 1), (7, 253, 710, 164, 166, 'ACTIVE', 1), (8, 120, 170, 145, 164, 'RECOVERY', 2),
+    (9, 376, 1000, 159, 164, 'ACTIVE', 1), (10, 224, 580, 164, 165, 'ACTIVE', 1), (11, 120, 160, 145, 164, 'RECOVERY', 2),
+    (12, 559, 1000, 135, 150, 'COOLDOWN', 4), (13, 141, 190, 125, 130, 'COOLDOWN', 4), (14, 1, 3, 125, 125, 'ACTIVE', NULL)
+) AS l(lap_index, seconds, metres, hr, max_hr, kind, step)
+ON CONFLICT (user_id, garmin_activity_id, lap_index) DO NOTHING;
+
+-- Last week's long run, 11.73 km in 1 km auto-laps: no shape, no structure (§7.3).
+INSERT INTO public.garmin_activity_laps
+    (user_id, garmin_activity_id, lap_index, duration_seconds, moving_seconds, distance_m, avg_speed_mps,
+     avg_hr, max_hr, avg_cadence, raw, fetched_at)
+SELECT '11111111-1111-4111-8111-111111111111', 9200000052, n,
+       CASE WHEN n = 12 THEN 252 ELSE 345 END, CASE WHEN n = 12 THEN 252 ELSE 345 END,
+       CASE WHEN n = 12 THEN 730 ELSE 1000 END, CASE WHEN n = 12 THEN 2.897 ELSE 2.899 END,
+       140 + n, 148 + n, 166, '{}'::jsonb, now()
+FROM generate_series(1, 12) AS n
+ON CONFLICT (user_id, garmin_activity_id, lap_index) DO NOTHING;
+
+-- The 3×10's signals, as the review wrote them (R10).
+UPDATE public.running_workouts
+SET actual = actual || '{"flags": ["quality_strong"], "pace_at_hr": 358, "work_source": "structure", "softened": false}'::jsonb
+WHERE user_id = '11111111-1111-4111-8111-111111111111' AND garmin_activity_id = 9200000061;
+
+-- This week's long run, eased to 10 km by the review (R14): a plain long run, source review.
+UPDATE public.running_workouts
+SET distance_km = 10.0, est_minutes = 62, title = 'Long run 10 km', source = 'review',
+    structure = jsonb_set(structure, '{segments,0,steps,0,distance_m}', '10000'::jsonb)
+WHERE user_id = '11111111-1111-4111-8111-111111111111'
+  AND plan_id = 'e1000000-0000-4000-8000-000000000001'
+  AND week_start = date_trunc('week', CURRENT_DATE)::date AND slot = 2 AND status = 'planned' AND source = 'generator';
+
+-- Today's review: done, describing the 3×10 and the ease. The match step is stored but not shown (R22).
+INSERT INTO public.running_reviews (user_id, run_date, status, activities, applied, summary, model, input_tokens, output_tokens, started_at, finished_at)
+SELECT '11111111-1111-4111-8111-111111111111', CURRENT_DATE, 'done', '[9200000061]'::jsonb,
+       jsonb_build_array(
+           jsonb_build_object('step', 'match', 'garmin_activity_id', 9200000061, 'workout_id', q.id, 'via', 'week'),
+           jsonb_build_object('step', 'op', 'op', 'ease_workout', 'workout_id', l.id, 'to', 'shorter', 'from_title', 'Long run 12 km',
+               'distance_km', 10, 'week_start', to_char(date_trunc('week', CURRENT_DATE), 'YYYY-MM-DD'), 'scheduled', NULL)),
+       'A steady 3×10: your second-half HR stayed inside the band and you held the pace a little quicker than your recent sessions. Your legs have three hard weeks in them, so this week''s long run is shorter.',
+       'claude-opus-5-5', 9000, 400, now(), now()
+FROM public.running_workouts q, public.running_workouts l
+WHERE q.user_id = '11111111-1111-4111-8111-111111111111' AND q.week_start = date_trunc('week', CURRENT_DATE)::date AND q.slot = 1
+  AND l.user_id = '11111111-1111-4111-8111-111111111111' AND l.week_start = date_trunc('week', CURRENT_DATE)::date AND l.slot = 2
+  AND NOT EXISTS (SELECT 1 FROM public.running_reviews r WHERE r.user_id = '11111111-1111-4111-8111-111111111111');
+
+-- Wave 3 R3: the seed's missed workout is history, already reviewed (the migration's backfill ran before the seed).
+UPDATE public.running_workouts
+SET reviewed_at = now()
+WHERE user_id = '11111111-1111-4111-8111-111111111111' AND status = 'missed' AND reviewed_at IS NULL;
 
 DROP TABLE seed_running_week;

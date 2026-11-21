@@ -220,4 +220,18 @@ describe.skipIf(!stackIsUp)('saving the Running tab', () => {
             fitness: { source: 'manual', distance_m: 10_000, seconds: 2760, date: '2026-11-15', last_detrain_on: '2026-11-17' },
         })
     })
+
+    it("keeps a review's adjustments through a goal change and clears them on a change of kind (R2)", async () => {
+        const { user, userId } = await makeUser()
+        await seedRun(userId, '2026-11-10T08:00:00Z', 8)
+        expect(await saveGoal(user, userId, { distance: 'half', goal_seconds: 6300, race_date: '2027-04-11', result: RESULT }, CTX)).toMatchObject({ ok: true })
+        const adjustments = { rhythm_from: '2026-12-07' }
+        expect((await admin.from('running_plans').update({ adjustments }).eq('user_id', userId)).error).toBeNull()
+
+        expect(await saveGoal(user, userId, { distance: 'half', goal_seconds: 6200, race_date: '2027-04-11', result: null }, CTX)).toMatchObject({ ok: true })
+        expect((await planRow(userId))!.adjustments).toEqual(adjustments)
+
+        expect(await startMaintenancePlan(user, userId, { result: null }, CTX)).toMatchObject({ ok: true })
+        expect((await planRow(userId))!.adjustments).toEqual({})
+    })
 })

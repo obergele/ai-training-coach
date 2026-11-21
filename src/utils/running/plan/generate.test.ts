@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { generatePlan, PlanInvariantError, type GenerateInput, type GeneratePlan } from './generate'
+import { generatePlan, PlanInvariantError, structureContext, type GenerateInput, type GeneratePlan } from './generate'
 import type { Fitness, PlanWorkout, WorkoutDraft } from './types'
 import { floorHalf } from './volume'
 
@@ -256,5 +256,75 @@ describe('generatePlan: invariants', () => {
     it('renders pace-only targets without HR', () => {
         const noHr = generatePlan({ plan: HALF, hr: { max: null, rest: null, lthr: null }, fromWeek: '2026-11-23', volume: { recent_weekly_km: 22, longest_30d_km: 10 }, existing: [] })
         expect(slot(noHr.drafts, '2026-11-23', 1)!.notes).toBe('2 km easy (5:19–6:22/km). 3 × 6 min at 4:38–4:51/km, 2 min easy jog. 1.5 km easy.')
+    })
+})
+
+describe('generatePlan: a restarted cutback rhythm (Wave 3 R2)', () => {
+    // A maintenance plan from Monday 2 March 2026: four summer weeks, the first block a distance block.
+    const MAINT: GeneratePlan = {
+        kind: 'maintenance', distance: null, goal_seconds: null, race_date: null, start_week: '2026-03-02', fitness: fitness(45, '2026-02-20'),
+    }
+    const volume = { recent_weekly_km: 24, longest_30d_km: 10 }
+
+    it('makes the restart week a cutback and starts a new block the week after', () => {
+        const usual = generatePlan({ plan: MAINT, hr: HR, fromWeek: '2026-03-02', volume, existing: [] })
+        expect(usual.weeks.map(w => [w.phase, w.cutback])).toEqual([
+            ['maintenance_distance', false], ['maintenance_distance', false], ['maintenance_distance', false], ['maintenance_distance', true],
+        ])
+        // Without the rhythm in the invariants this throws: the cutback's long run would reset the chain.
+        const restarted = generatePlan({ plan: { ...MAINT, adjustments: { rhythm_from: '2026-03-09' } }, hr: HR, fromWeek: '2026-03-02', volume, existing: [] })
+        expect(restarted.weeks.map(w => [w.phase, w.cutback])).toEqual([
+            ['maintenance_distance', false], ['maintenance_distance', true], ['maintenance_pace', false], ['maintenance_pace', false],
+        ])
+        expect(slot(restarted.drafts, '2026-03-09', 2)!.distance_km).toBeLessThan(slot(restarted.drafts, '2026-03-02', 2)!.distance_km)
+    })
+})
+
+describe('generatePlan: a held progression (Wave 3 R2)', () => {
+    const MAINT: GeneratePlan = {
+        kind: 'maintenance', distance: null, goal_seconds: null, race_date: null, start_week: '2026-03-02', fitness: fitness(45, '2026-02-20'),
+    }
+    const volume = { recent_weekly_km: 24, longest_30d_km: 10 }
+    const hold = { from_week: '2026-03-02', until_week: '2026-03-09', km: 22, long_km: 10 }
+
+    it('keeps the long run at the held level and the weeks smaller while the hold lasts, then grows again', () => {
+        const usual = generatePlan({ plan: MAINT, hr: HR, fromWeek: '2026-03-02', volume, existing: [] })
+        const held = generatePlan({ plan: { ...MAINT, adjustments: { hold } }, hr: HR, fromWeek: '2026-03-02', volume, existing: [] })
+        expect(slot(usual.drafts, '2026-03-02', 2)!.distance_km).toBe(11)
+        for (const week of ['2026-03-02', '2026-03-09']) {
+            expect(slot(held.drafts, week, 2)!.distance_km).toBe(10)
+            expect(totals(held.drafts)[week]).toBeLessThan(totals(usual.drafts)[week])
+        }
+        expect(slot(held.drafts, '2026-03-16', 2)!.distance_km).toBeGreaterThan(10)
+    })
+
+    it('sizes a cutback week inside a hold from the held week before it, so it stays under the hold', () => {
+        const winter = { recent_weekly_km: 22, longest_30d_km: 10 }
+        expect(half.weeks.find(w => w.week_start === '2026-12-14')!.cutback).toBe(true)
+        // Held from the week of 30 November, as hold_progression would set it that week.
+        const covering = {
+            from_week: '2026-12-07', until_week: '2026-12-14',
+            km: totals(half.drafts)['2026-11-30'], long_km: slot(half.drafts, '2026-11-30', 2)!.distance_km,
+        }
+        const held = generatePlan({ plan: { ...HALF, adjustments: { hold: covering } }, hr: HR, fromWeek: '2026-11-23', volume: winter, existing: [] })
+        expect(held.weeks.find(w => w.week_start === '2026-12-14')!.cutback).toBe(true)
+        expect(totals(held.drafts)['2026-12-14']).toBeLessThanOrEqual(covering.km)
+        expect(slot(held.drafts, '2026-12-14', 2)!.distance_km).toBeLessThanOrEqual(covering.long_km)
+    })
+
+    it('ignores a hold that has ended', () => {
+        const ended = { ...hold, from_week: '2026-02-16', until_week: '2026-02-23' }
+        const usual = generatePlan({ plan: MAINT, hr: HR, fromWeek: '2026-03-02', volume, existing: [] })
+        const after = generatePlan({ plan: { ...MAINT, adjustments: { hold: ended } }, hr: HR, fromWeek: '2026-03-02', volume, existing: [] })
+        expect(after.drafts).toEqual(usual.drafts)
+    })
+})
+
+describe('structureContext', () => {
+    it('renders with the plan\'s zones, its environment and, for a race plan, the goal pace', () => {
+        const ctx = structureContext(HALF, HR, {}, 'treadmill')
+        expect(ctx).toMatchObject({ environment: 'treadmill', vdot: 45, goalPace: 284 })
+        expect(ctx.zones.hr.easy_cap).toBe(153)
+        expect(structureContext({ ...HALF, kind: 'maintenance', distance: null, goal_seconds: null, race_date: null }, HR, {}, 'outdoor').goalPace).toBeNull()
     })
 })

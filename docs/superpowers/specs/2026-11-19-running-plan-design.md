@@ -242,6 +242,7 @@ so the manual inputs survive.
 | `hr` | jsonb not null default `'{}'` | `{ max, rest, lthr }`, each `{ value, source: 'garmin' \| 'manual' }` |
 | `send_to_watch` | boolean not null default false | Wave 4 |
 | `start_week` | date not null | The Monday the plan's phases, cutback rhythm and maintenance blocks count from (§6.5, §6.7, §6.9). Added by the Wave 2a plan (its decision D2). |
+| `adjustments` | jsonb not null default `'{}'` | `{ hold?: { from_week, until_week, km, long_km }, rhythm_from? }`: the review's `hold_progression` and `cutback_next_week` (§7.6), which every later regeneration keeps. Cleared by a change of kind. Added by the Wave 3 plan (its decision R2). |
 | `generated_at`, `created_at`, `updated_at` | timestamptz | |
 
 A CHECK constraint ties the columns to the kind: `race` requires `distance`, `goal_seconds` and
@@ -273,6 +274,7 @@ rows can then never attach to another user's plan or workout (Wave 2a plan, deci
 | `garmin_activity_id` | bigint | composite FK `(user_id, garmin_activity_id)` → `garmin_activities` `ON DELETE SET NULL (garmin_activity_id)` |
 | `actual` | jsonb | the matched run: distance, moving time, average pace and HR, signal flags |
 | `source` | text, `generator` / `review` | |
+| `reviewed_at` | timestamptz | When a review covered this workout's `missed` outcome; NULL until then. Only missed rows use it. Added by the Wave 3 plan (R3). |
 | `created_at`, `updated_at` | timestamptz | |
 
 The generator writes by upsert on `(user_id, week_start, slot)`, which keeps workout ids
@@ -617,7 +619,9 @@ break one are a violation, sent back to the agent (§7.7).
 
 **There is something to review** when either:
 - a running activity has `laps_synced_at` set and `reviewed_at` still NULL; or
-- a workout was newly marked `missed` in this run.
+- a workout was newly marked `missed`: one whose `reviewed_at` is still NULL. A review that is
+  skipped or fails, or a stage that throws after the missed write, still sees it on the next run
+  (Wave 3 plan, R3).
 
 **There is nothing to review** otherwise: the row records `nothing_to_review` and no Claude call
 is made.
@@ -775,6 +779,10 @@ Each operation may appear at most once per review.
 2. `cutback_next_week` or `hold_progression`, followed by one regeneration.
 3. `ease_workout`, last, by id, onto the regenerated rows. Because ids are stable (§5.1), an
    ease is never overwritten by the regeneration.
+
+**An ease lasts until a regeneration rewrites its week.** The generator's prescription then
+comes back (owner decision 2026-11-21; Wave 3 plan, R4). The stage regenerates from next Monday,
+so an ease in the current week survives every morning's regeneration.
 
 ### 7.7 Validation, retry and outcome
 
