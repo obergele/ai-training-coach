@@ -33,7 +33,7 @@ describe.skipIf(!stackIsUp)('loadRunningView', () => {
 
     it('reads nothing but the form without a plan', async () => {
         const view = await loadRunningView(user, userId, TODAY, TZ)
-        expect(view).toMatchObject({ plan: null, status: null, form: { needsResult: true } })
+        expect(view).toMatchObject({ plan: null, status: null, form: { needsResult: { '5k': true, '10k': true, half: true } }, review: null })
     })
 
     it("reads the plan, its workouts, their sessions, the runs and the activity types into the view", async () => {
@@ -57,10 +57,15 @@ describe.skipIf(!stackIsUp)('loadRunningView', () => {
         // 23:30 UTC on Sunday 22 November is 01:30 on Monday 23 November in Helsinki: this week.
         const run = await admin.from('garmin_activities').insert({ user_id: userId, garmin_activity_id: stamp, started_at: '2026-11-22T23:30:00Z', sport: 'running', distance_km: 7 })
         expect(run.error).toBeNull()
+        const review = await admin.from('running_reviews').insert({
+            user_id: userId, run_date: TODAY, status: 'done', summary: 'Fine.', applied: [], started_at: `${TODAY}T06:00:00Z`,
+        })
+        expect(review.error).toBeNull()
 
         const view = await loadRunningView(user, userId, TODAY, TZ)
         expect(view.thisWeek.map(w => [w.slot, w.scheduled])).toEqual([[1, 'Thu 26 Nov'], [2, null], [3, null]])
         expect(view.chart.find(w => w.week_start === '2026-11-23')).toMatchObject({ actual_km: 7, planned_km: 26, remaining_km: 19 })
+        expect(view.review).toMatchObject({ summary: 'Fine.', changes: [] })
         expect(view.status!.warnings).not.toContain('No activity type in the Run category: add one in Settings so the coach can schedule outdoor runs.')
     })
 })

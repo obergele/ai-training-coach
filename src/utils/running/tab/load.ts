@@ -4,6 +4,7 @@ import { RUNNING_SPORTS } from '@/utils/garmin/sports'
 import { loadPlan, loadPredictor, loadRestingMedian, loadWorkouts } from '@/utils/running/plan/persist'
 import { addDays } from '@/utils/running/plan/season'
 import { chartRange } from './chart'
+import { type ReviewRow } from './review'
 import { buildRunningView, type RunningView } from './view'
 
 /**
@@ -41,6 +42,19 @@ async function loadRuns(supabase: SupabaseClient, userId: string, from: string, 
     return (data ?? []).map(r => ({ date: formatInTimeZone(r.started_at as string, timezone, 'yyyy-MM-dd'), km: Number(r.distance_km ?? 0) }))
 }
 
+/** The stage's rows that reviewed, failed or were skipped, newest first: the card needs the latest of each (R21). */
+async function loadReviews(supabase: SupabaseClient, userId: string): Promise<ReviewRow[]> {
+    const { data, error } = await supabase
+        .from('running_reviews')
+        .select('status, summary, applied, started_at')
+        .eq('user_id', userId)
+        .in('status', ['done', 'failed_final', 'skipped_budget', 'failed_retryable'])
+        .order('started_at', { ascending: false })
+        .limit(5)
+    if (error) throw new Error(`running_reviews read: ${error.code}`)
+    return (data ?? []) as ReviewRow[]
+}
+
 export async function loadRunningView(supabase: SupabaseClient, userId: string, today: string, timezone: string): Promise<RunningView> {
     const [plan, predictor, restingMedian, categories] = await Promise.all([
         loadPlan(supabase, userId),
@@ -48,11 +62,12 @@ export async function loadRunningView(supabase: SupabaseClient, userId: string, 
         loadRestingMedian(supabase, userId, today),
         loadCategories(supabase, userId),
     ])
-    if (!plan) return buildRunningView({ today, plan: null, workouts: [], sessions: [], runs: [], predictor, restingMedian, categories })
-    const [workouts, sessions, runs] = await Promise.all([
+    if (!plan) return buildRunningView({ today, plan: null, workouts: [], sessions: [], runs: [], predictor, restingMedian, categories, reviews: [], timezone })
+    const [workouts, sessions, runs, reviews] = await Promise.all([
         loadWorkouts(supabase, userId, plan.id),
         loadRunSessions(supabase, userId),
         loadRuns(supabase, userId, chartRange(plan, today).from, timezone),
+        loadReviews(supabase, userId),
     ])
-    return buildRunningView({ today, plan, workouts, sessions, runs, predictor, restingMedian, categories })
+    return buildRunningView({ today, plan, workouts, sessions, runs, predictor, restingMedian, categories, reviews, timezone })
 }
