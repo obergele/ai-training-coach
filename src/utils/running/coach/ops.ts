@@ -105,7 +105,7 @@ function evidence(workouts: readonly RunningWorkoutRow[], flag: string): number 
  */
 const notStarted = (ctx: ReviewContext) => weekStartOf(ctx.today) < ctx.plan.start_week
 
-/** R13: how many weeks from next Monday a hold may cover. Phases come from every row, so the recovery week before start_week still counts. */
+/** R13: how many weeks from next Monday a hold may cover. Phases come from every row, as reviewLimits' do. */
 function holdWeeksMax(rows: readonly RunningWorkoutRow[], today: string): number {
     const thisWeek = weekStartOf(today)
     const phase = phaseOf(rows, thisWeek)
@@ -122,7 +122,10 @@ function holdWeeksMax(rows: readonly RunningWorkoutRow[], today: string): number
 
 /** What validation will accept (§7.4 limits), so the model knows before it answers. */
 export function reviewLimits(ctx: ReviewContext): ReviewLimits {
-    // This week's and next week's phase come from every row, not only the plan's own: the week of a matched race is before start_week (I1).
+    // After a race, the not-started guard (`idle`) is what refuses the regenerating operations (I1). Phases still come
+    // from every row, not only the plan's own: this week's phase is its rows' phase wherever start_week sits. Today
+    // that changes no limit (a week before start_week is always idle), but if the guard is ever relaxed, the
+    // race's recovery week still refuses raise, cut and hold.
     const phases = [phaseOf(ctx.workouts, weekStartOf(ctx.today)), phaseOf(ctx.workouts, nextMonday(ctx.today))]
     const idle = notStarted(ctx)
     const taper = phases.some(p => p !== null && NO_FITNESS_CHANGE.includes(p))
@@ -222,9 +225,10 @@ export function planReviewOps(output: ReviewOutput, ctx: ReviewContext): OpsPlan
     if (adjustments) plan = { ...plan, adjustments }
 
     // One regeneration from next Monday; the generator checks the whole plan and a violation is the operations' (R5).
+    // Not when hold and cutback both came: the set is already refused, and their adjustments contradict each other.
     let rows: RunningWorkoutRow[] = [...ctx.workouts]
     let regeneration: OpsPlan['regeneration'] = null
-    if (fitness || adjustments) {
+    if ((fitness || adjustments) && !(hold && cutback)) {
         const fromWeek = next < plan.start_week ? plan.start_week : next
         try {
             const { drafts } = generatePlan({ plan, hr: ctx.hr, fromWeek, volume: ctx.volume, existing: [...ctx.workouts], lastTime: ctx.lastTime })

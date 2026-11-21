@@ -48,6 +48,13 @@ describe('reviewWithCoach (§3.2, §7.7, §7.8; R17)', () => {
         expect(result).toMatchObject({ kind: 'invalid', violations: ['x'] })
     })
 
+    it('names a review, not a plan, when a reply cannot be read', async () => {
+        const transport = vi.fn<StructuredTransport<ReviewOutput>>().mockResolvedValue(reply(null, { stopReason: 'max_tokens' }))
+        const result = await reviewWithCoach({ transport, brief: BRIEF, validate: ok, deadline: NOW + 200_000, now: () => NOW })
+        expect(result).toMatchObject({ kind: 'invalid', violations: ['The response could not be read as a review (stop reason: max_tokens).'] })
+        expect(transport.mock.calls[1][0].followUp).toContain('could not be read as a review')
+    })
+
     it('clamps the text before validating it (R29)', async () => {
         const long = { ...OUTPUT, assessment: 'x'.repeat(500) }
         const transport = vi.fn<StructuredTransport<ReviewOutput>>().mockResolvedValue(reply(long))

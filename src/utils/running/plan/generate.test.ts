@@ -298,6 +298,20 @@ describe('generatePlan: a held progression (Wave 3 R2)', () => {
         expect(slot(held.drafts, '2026-03-16', 2)!.distance_km).toBeGreaterThan(10)
     })
 
+    it('sizes a cutback week inside a hold from the held week before it, so it stays under the hold', () => {
+        const winter = { recent_weekly_km: 22, longest_30d_km: 10 }
+        expect(half.weeks.find(w => w.week_start === '2026-12-14')!.cutback).toBe(true)
+        // Held from the week of 30 November, as hold_progression would set it that week.
+        const covering = {
+            from_week: '2026-12-07', until_week: '2026-12-14',
+            km: totals(half.drafts)['2026-11-30'], long_km: slot(half.drafts, '2026-11-30', 2)!.distance_km,
+        }
+        const held = generatePlan({ plan: { ...HALF, adjustments: { hold: covering } }, hr: HR, fromWeek: '2026-11-23', volume: winter, existing: [] })
+        expect(held.weeks.find(w => w.week_start === '2026-12-14')!.cutback).toBe(true)
+        expect(totals(held.drafts)['2026-12-14']).toBeLessThanOrEqual(covering.km)
+        expect(slot(held.drafts, '2026-12-14', 2)!.distance_km).toBeLessThanOrEqual(covering.long_km)
+    })
+
     it('ignores a hold that has ended', () => {
         const ended = { ...hold, from_week: '2026-02-16', until_week: '2026-02-23' }
         const usual = generatePlan({ plan: MAINT, hr: HR, fromWeek: '2026-03-02', volume, existing: [] })

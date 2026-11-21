@@ -1,7 +1,14 @@
-import { describe, it, expect } from 'vitest'
-import type { ReviewOperation } from './ops-schema'
+import { describe, it, expect, vi } from 'vitest'
+import { generatePlan } from '@/utils/running/plan/generate'
+import { reviewOutputSchema, type ReviewOperation } from './ops-schema'
 import { planReviewOps, reviewLimits, upcomingWorkouts, validateReviewOps } from './ops'
 import { FITNESS, PLAN, ROWS, context, op, out, row, withQuality } from './__fixtures__/review-context'
+
+// The real generator, watched: one test checks that a refused set is not regenerated.
+vi.mock('@/utils/running/plan/generate', async importOriginal => {
+    const actual = await importOriginal<typeof import('@/utils/running/plan/generate')>()
+    return { ...actual, generatePlan: vi.fn(actual.generatePlan) }
+})
 
 describe('reviewLimits (§7.6, R12, R13)', () => {
     it('allows a raise on quality_strong in two of the last three quality runs, and no cut without quality_short', () => {
@@ -39,7 +46,9 @@ describe('reviewLimits: the morning after a race (I1)', () => {
             context({ plan: waiting })).violations).toEqual([])
     })
 
-    it('reads the recovery phase of this week from rows before start_week, so raise and cut are refused', () => {
+    // While this week is before start_week the not-started guard alone refuses these, so this pins the combined
+    // case (a recovery week before start_week) rather than the phase read on its own.
+    it('refuses raise and cut in a recovery week before start_week', () => {
         const recovery = (rows: ReturnType<typeof withQuality>) => rows.map(r => (r.week_start === '2026-03-16' ? { ...r, phase: 'recovery' as const } : r))
         const plan = { ...PLAN, start_week: '2026-03-23' }
         expect(reviewLimits(context({ plan, workouts: recovery(strong) }))).toMatchObject({ raise_allowed: false, cut_allowed: false, hold_weeks_max: 0 })
@@ -67,6 +76,16 @@ describe('planReviewOps: the limits', () => {
         ]))
     })
 
+    it('does not regenerate for a hold with a cutback, since the set is refused anyway', () => {
+        vi.mocked(generatePlan).mockClear()
+        const result = planReviewOps(out(op({ op: 'hold_progression', weeks: 1 }), op({ op: 'cutback_next_week' })), context())
+        expect(result.violations).toEqual(['operations: hold_progression and cutback_next_week cannot both apply; choose one.'])
+        expect(generatePlan).not.toHaveBeenCalled()
+        vi.mocked(generatePlan).mockClear()
+        expect(planReviewOps(out(op({ op: 'hold_progression', weeks: 1 })), context()).violations).toEqual([])
+        expect(generatePlan).toHaveBeenCalledTimes(1)
+    })
+
     it('bounds adjust_fitness and asks for the evidence', () => {
         const violations = (delta: number | null, workouts = withQuality([[], [], []])) =>
             planReviewOps(out(op({ op: 'adjust_fitness', vdot_delta: delta })), context({ workouts })).violations
@@ -79,6 +98,9 @@ describe('planReviewOps: the limits', () => {
 
     it('bounds hold_progression and cutback_next_week', () => {
         expect(planReviewOps(out(op({ op: 'hold_progression', weeks: 3 })), context()).violations).toEqual(['hold_progression: weeks must be 1 or 2.'])
+        // A fractional weeks parses (ops-schema.ts) and is refused here, with a violation the retry can act on.
+        expect(reviewOutputSchema.safeParse(out(op({ op: 'hold_progression', weeks: 1.5 }))).success).toBe(true)
+        expect(planReviewOps(out(op({ op: 'hold_progression', weeks: 1.5 })), context()).violations).toEqual(['hold_progression: weeks must be 1 or 2.'])
         expect(planReviewOps(out(op({ op: 'hold_progression', weeks: 2 })), context({ today: '2026-04-15' })).violations)
             .toEqual(['hold_progression: at most 1 week(s) can be held now (limits.hold_weeks_max).'])
         expect(planReviewOps(out(op({ op: 'cutback_next_week' })), context({ today: '2026-04-22' })).violations)

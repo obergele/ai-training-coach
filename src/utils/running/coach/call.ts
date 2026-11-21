@@ -44,6 +44,7 @@ export function reviewWithCoach(args: {
         validate: args.validate,
         retryMessage: reviewRetryMessage,
         clamp: clampReviewOutput,
+        readAs: 'a review',
         deadline: args.deadline,
         attemptTimeoutMs: REVIEW_ATTEMPT_MS,
         minAttemptMs: MIN_ATTEMPT_MS,

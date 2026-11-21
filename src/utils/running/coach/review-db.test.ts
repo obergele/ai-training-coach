@@ -119,6 +119,32 @@ describe.skipIf(!stackIsUp)('the review\'s reads and writes', () => {
         expect(nextWeek.map(w => w.id).sort()).toEqual(workouts.filter(w => w.week_start === '2026-11-09').map(w => w.id).sort())
     })
 
+    it('leaves the plan\'s fitness and adjustments as they were when a workout write fails, so a retry starts from them', async () => {
+        const { user, userId, plan } = await withPlan()
+        const workouts = await loadWorkouts(user, userId, plan.id)
+        const easy = workouts.find(w => w.week_start === '2026-11-02' && w.slot === 3)!
+        const ctx: ReviewContext = {
+            today: '2026-11-04', plan, hr: { max: 190, rest: 50, lthr: 172 }, volume: { recent_weekly_km: 20, longest_30d_km: 8 },
+            lastTime: {}, workouts, sessions: [],
+        }
+        const ops = planReviewOps({
+            assessment: 'a', rationale: 'r',
+            operations: [
+                { op: 'cutback_next_week', workout_id: null, to: null, distance_km: null, weeks: null, vdot_delta: null },
+                { op: 'ease_workout', workout_id: easy.id, to: 'shorter', distance_km: Math.round(easy.distance_km * 0.7 * 10) / 10, weeks: null, vdot_delta: null },
+            ],
+        }, ctx)
+        expect(ops.violations).toEqual([])
+        expect(ops.adjustments).toEqual({ rhythm_from: '2026-11-09' })
+        // The kind CHECK refuses the ease's write, after the regeneration has landed.
+        const failing = { ...ops, eases: ops.eases.map(e => ({ ...e, row: { ...e.row, kind: 'not_a_kind' as typeof e.row.kind } })) }
+
+        await expect(applyReviewOps(user, userId, ctx, failing, '2026-11-04T07:00:00.000Z')).rejects.toThrow(/^running_workouts ease: /)
+        const stored = await admin.from('running_plans').select('adjustments, fitness').eq('id', plan.id).single()
+        expect(stored.data!.adjustments).toEqual({})
+        expect(stored.data!.fitness).toEqual(FITNESS)
+    })
+
     it('applies nothing when the plan changed during the review, and says so (R16)', async () => {
         const { user, userId, plan } = await withPlan()
         const workouts = await loadWorkouts(user, userId, plan.id)

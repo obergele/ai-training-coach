@@ -158,6 +158,8 @@ export async function callWithRetry<T>(args: {
     validate: (value: T) => ValidationResult
     retryMessage: (rejected: T | null, violations: string[]) => string
     clamp: (value: T) => T
+    /** What a reply is read as, for the unreadable-reply violation: "a plan", "a review". */
+    readAs: string
     deadline: number
     attemptTimeoutMs: number
     minAttemptMs: number
@@ -191,7 +193,7 @@ export async function callWithRetry<T>(args: {
         if (reply.stopReason === 'refusal') {
             violations = ['The response was declined.']
         } else if (reply.parsed === null) {
-            violations = [`The response could not be read as a plan (stop reason: ${reply.stopReason ?? 'unknown'}).`]
+            violations = [`The response could not be read as ${args.readAs} (stop reason: ${reply.stopReason ?? 'unknown'}).`]
         } else {
             const value = args.clamp(reply.parsed)
             const verdict = args.validate(value)
@@ -222,6 +224,7 @@ export async function planWithCoach(args: {
         validate: args.validate,
         retryMessage,
         clamp: clampAgentPlan,
+        readAs: 'a plan',
         deadline: args.deadline,
         attemptTimeoutMs: ATTEMPT_TIMEOUT_MS,
         minAttemptMs: MIN_ATTEMPT_MS,

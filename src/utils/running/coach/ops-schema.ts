@@ -17,6 +17,9 @@ export const reviewOperationSchema = z.object({
     workout_id: z.string().nullable(),
     to: z.enum(EASE_TO).nullable(),
     distance_km: z.number().nullable(),
+    // Deliberately looser than the JSON schema's `integer`: a fractional reply still parses, and ops.ts rejects it
+    // with a violation the retry can act on ("weeks must be 1 or 2"). With .int() here, the whole reply would be
+    // unreadable and the retry would hear only that.
     weeks: z.number().nullable(),
     vdot_delta: z.number().nullable(),
 })

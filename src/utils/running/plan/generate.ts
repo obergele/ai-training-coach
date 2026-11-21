@@ -240,6 +240,9 @@ function sizeWeek(a: {
         block ? maintenanceCeilingKm(environment, tmCap) : PEAK_LONG_KM[input.plan.distance!],
         environment === 'treadmill' ? tmCap : Infinity,
     ))
+    // A hold (Wave 3 R2) needs no say over these two early returns. A taper week is never held: R13 stops a hold
+    // at the first taper or recovery week. A cutback inside a hold is sized from the week before it, which the hold
+    // already kept at or below its level, so the cutback can only come out smaller.
     if (week.phase === 'taper') {
         const sized = sizeTaperWeek({ peakKm: a.peak.km, peakLong: a.peak.long, qualityKm, summer })
         return { ...sized, long_km: Math.min(sized.long_km, longCap) }
