@@ -7,8 +7,10 @@ import { agentPlanSchema, type AgentPlan, type Brief, type CoachResult, type Coa
 /**
  * One structured Claude call, code holds the pen (spec §2 decision 7).
  *
- * anthropicTransport is the only function in the app that talks to the SDK;
- * everything else sees CoachTransport, which is what the tests fake.
+ * structuredTransport is the only function in the app that talks to the SDK;
+ * everything else sees a transport type, which is what the tests fake.
+ * The review (running plan spec §7.8) uses the same transport through
+ * structuredTransport, with its own prompt, schema and effort (Wave 3 R30).
  *
  * Timing (deviation D3): the SDK retries nothing (maxRetries 0) and every
  * attempt's timeout is the smaller of ATTEMPT_TIMEOUT_MS and the time left
@@ -26,41 +28,49 @@ export const ATTEMPT_TIMEOUT_MS = 110_000
 export const MIN_ATTEMPT_MS = 30_000
 
 export type CoachRequest = { brief: string; followUp: string | null }
-export type CoachReply = {
-    parsed: AgentPlan | null
+
+/** What one structured call sends besides the brief: Wave 3 R30's spec. */
+export type StructuredSpec<T> = {
+    system: string
+    schema: Record<string, unknown>
+    /** The reply's JSON as a T, or null when it is not one. */
+    parse: (json: unknown) => T | null
+    effort: 'low' | 'medium' | 'high'
+}
+export type StructuredReply<T> = {
+    parsed: T | null
     stopReason: string | null
     model: string
     inputTokens: number
     outputTokens: number
 }
-export type CoachTransport = (request: CoachRequest, options: { timeoutMs: number }) => Promise<CoachReply>
+export type StructuredTransport<T> = (request: CoachRequest, options: { timeoutMs: number }) => Promise<StructuredReply<T>>
 
-/**
- * The structured-output format, as a plain request field, with the schema
- * written out by hand in plan-schema.ts (the SDK's zod helper turned the
- * intensity enum into description text). The transport uses messages.create
- * and reads the reply itself, not beta.messages.parse, which THROWS when the
- * reply is not valid JSON or fails the schema (a reply cut off at
- * max_tokens, say): an unreadable reply comes back as parsed: null with its
- * real stop reason and gets the corrective retry, and only a genuine API
- * failure throws.
- */
-const PLAN_FORMAT = { type: 'json_schema' as const, schema: PLAN_JSON_SCHEMA }
+export type CoachReply = StructuredReply<AgentPlan>
+export type CoachTransport = StructuredTransport<AgentPlan>
 
-/** The reply's last text block as a plan, or null when it is not one. */
-function readPlan(response: Anthropic.Beta.BetaMessage): AgentPlan | null {
+/** The reply's last text block, parsed; null for a refusal or anything unreadable. */
+function readReply<T>(response: Anthropic.Beta.BetaMessage, parse: (json: unknown) => T | null): T | null {
     if (response.stop_reason === 'refusal') return null
     const text = response.content.findLast(block => block.type === 'text')?.text
     if (text === undefined) return null
     try {
-        const result = agentPlanSchema.safeParse(JSON.parse(text))
-        return result.success ? result.data : null
+        return parse(JSON.parse(text))
     } catch {
         return null
     }
 }
 
-export function anthropicTransport(client?: Anthropic): CoachTransport {
+/**
+ * The structured-output call, as a plain request field with a hand-written
+ * schema (see plan-schema.ts: the SDK's zod helper turned the intensity enum
+ * into description text). It uses messages.create and reads the reply itself,
+ * not beta.messages.parse, which THROWS when the reply is not valid JSON or
+ * fails the schema (a reply cut off at max_tokens, say): an unreadable reply
+ * comes back as parsed: null with its real stop reason and gets the corrective
+ * retry, and only a genuine API failure throws.
+ */
+export function structuredTransport<T>(spec: StructuredSpec<T>, client?: Anthropic): StructuredTransport<T> {
     let anthropic = client
     return async (request, { timeoutMs }) => {
         // Lazy: a missing ANTHROPIC_API_KEY fails this run with kind 'error',
@@ -75,7 +85,7 @@ export function anthropicTransport(client?: Anthropic): CoachTransport {
                 // structured-outputs is the beta beta.messages.parse used to add.
                 betas: ['server-side-fallback-2026-07-01', 'structured-outputs-2025-12-15'],
                 fallbacks: 'default',
-                system: SYSTEM_PROMPT,
+                system: spec.system,
                 messages: [
                     {
                         role: 'user',
@@ -86,20 +96,33 @@ export function anthropicTransport(client?: Anthropic): CoachTransport {
                         ],
                     },
                 ],
-                // Opus 5.5 defaults to medium; the spec asks for high.
-                output_config: { effort: 'high', format: PLAN_FORMAT },
+                // Opus 5.5 defaults to medium: each caller says what it wants.
+                output_config: { effort: spec.effort, format: { type: 'json_schema' as const, schema: spec.schema } },
             },
             { timeout: timeoutMs },
         )
         const usage = response.usage
         return {
-            parsed: readPlan(response),
+            parsed: readReply(response, spec.parse),
             stopReason: response.stop_reason,
             model: response.model,
             inputTokens: usage.input_tokens + (usage.cache_read_input_tokens ?? 0) + (usage.cache_creation_input_tokens ?? 0),
             outputTokens: usage.output_tokens,
         }
     }
+}
+
+/** The Morning Coach's transport: its prompt, its plan schema, effort high (spec §6). */
+export function anthropicTransport(client?: Anthropic): CoachTransport {
+    return structuredTransport<AgentPlan>({
+        system: SYSTEM_PROMPT,
+        schema: PLAN_JSON_SCHEMA,
+        parse: json => {
+            const result = agentPlanSchema.safeParse(json)
+            return result.success ? result.data : null
+        },
+        effort: 'high',
+    }, client)
 }
 
 function classify(error: unknown): 'transient' | 'error' {
@@ -117,28 +140,43 @@ function describe(error: unknown): string {
     return error instanceof Error ? error.name : 'unknown error'
 }
 
-export async function planWithCoach(args: {
-    transport: CoachTransport
-    brief: Brief
-    validate: (plan: AgentPlan) => ValidationResult
+export type CallResult<T> =
+    | ({ kind: 'ok'; value: T; firstViolations: string[] } & CoachUsage)
+    | ({ kind: 'invalid'; violations: string[] } & CoachUsage)
+    | ({ kind: 'transient'; error: string } & CoachUsage)
+    | ({ kind: 'error'; error: string } & CoachUsage)
+
+/**
+ * Two deadline-bounded attempts, the second with the first's violations
+ * (deviation D3). Each attempt's timeout is the smaller of attemptTimeoutMs
+ * and the time left; under minAttemptMs left there is no attempt, and the
+ * result is transient.
+ */
+export async function callWithRetry<T>(args: {
+    transport: StructuredTransport<T>
+    brief: string
+    validate: (value: T) => ValidationResult
+    retryMessage: (rejected: T | null, violations: string[]) => string
+    clamp: (value: T) => T
     deadline: number
+    attemptTimeoutMs: number
+    minAttemptMs: number
     now?: () => number
-}): Promise<CoachResult> {
+}): Promise<CallResult<T>> {
     const now = args.now ?? Date.now
-    const brief = briefMessage(args.brief)
     let usage: CoachUsage = { model: PLANNER_MODEL, inputTokens: 0, outputTokens: 0 }
     let followUp: string | null = null
     let firstViolations: string[] = []
 
     for (let attempt = 1; attempt <= 2; attempt++) {
-        const timeoutMs = Math.min(ATTEMPT_TIMEOUT_MS, args.deadline - now())
-        if (timeoutMs < MIN_ATTEMPT_MS) {
+        const timeoutMs = Math.min(args.attemptTimeoutMs, args.deadline - now())
+        if (timeoutMs < args.minAttemptMs) {
             return { kind: 'transient', error: 'deadline: no time left for a Claude attempt', ...usage }
         }
 
-        let reply: CoachReply
+        let reply: StructuredReply<T>
         try {
-            reply = await args.transport({ brief, followUp }, { timeoutMs })
+            reply = await args.transport({ brief: args.brief, followUp }, { timeoutMs })
         } catch (error) {
             return { kind: classify(error), error: describe(error), ...usage }
         }
@@ -149,24 +187,47 @@ export async function planWithCoach(args: {
         }
 
         let violations: string[]
-        let rejected: AgentPlan | null = null
+        let rejected: T | null = null
         if (reply.stopReason === 'refusal') {
             violations = ['The response was declined.']
         } else if (reply.parsed === null) {
             violations = [`The response could not be read as a plan (stop reason: ${reply.stopReason ?? 'unknown'}).`]
         } else {
-            const plan = clampAgentPlan(reply.parsed)
-            const verdict = args.validate(plan)
-            if (verdict.ok) return { kind: 'ok', plan, firstViolations, ...usage }
+            const value = args.clamp(reply.parsed)
+            const verdict = args.validate(value)
+            if (verdict.ok) return { kind: 'ok', value, firstViolations, ...usage }
             violations = verdict.violations
-            rejected = plan
+            rejected = value
         }
 
         if (attempt === 2) return { kind: 'invalid', violations, ...usage }
         firstViolations = violations
-        followUp = retryMessage(rejected, violations)
+        followUp = args.retryMessage(rejected, violations)
     }
 
     // Unreachable: the loop returns on every path of attempt 2.
     return { kind: 'error', error: 'coach loop fell through', ...usage }
+}
+
+export async function planWithCoach(args: {
+    transport: CoachTransport
+    brief: Brief
+    validate: (plan: AgentPlan) => ValidationResult
+    deadline: number
+    now?: () => number
+}): Promise<CoachResult> {
+    const result = await callWithRetry<AgentPlan>({
+        transport: args.transport,
+        brief: briefMessage(args.brief),
+        validate: args.validate,
+        retryMessage,
+        clamp: clampAgentPlan,
+        deadline: args.deadline,
+        attemptTimeoutMs: ATTEMPT_TIMEOUT_MS,
+        minAttemptMs: MIN_ATTEMPT_MS,
+        now: args.now,
+    })
+    if (result.kind !== 'ok') return result
+    const { value, ...rest } = result
+    return { ...rest, plan: value }
 }

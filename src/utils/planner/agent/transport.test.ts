@@ -4,6 +4,8 @@ import Anthropic from '@anthropic-ai/sdk'
 import { PLANNER_MODEL, anthropicTransport, type CoachRequest } from './call'
 import { PLAN_JSON_SCHEMA } from './plan-schema'
 import { agentPlan } from './__fixtures__/fixtures'
+import { REVIEW_SPEC, reviewTransport } from '@/utils/running/coach/call'
+import { REVIEW_JSON_SCHEMA } from '@/utils/running/coach/ops-schema'
 
 /**
  * anthropicTransport against the REAL SDK request/response path: only
@@ -106,5 +108,27 @@ describe('anthropicTransport', () => {
         expect(error).toBeInstanceOf(Anthropic.APIError)
         expect((error as InstanceType<typeof Anthropic.APIError>).status).toBe(529)
         expect(calls).toHaveLength(1)
+    })
+})
+
+describe('structuredTransport with the review spec (running plan spec §7.8, R30)', () => {
+    it('sends the review prompt and schema at effort medium, on the same model, betas and fallback', async () => {
+        const output = { assessment: 'Fine.', operations: [], rationale: 'None needed.' }
+        const { client, calls } = fakeClient(200, message(JSON.stringify(output), 'end_turn'))
+        const reply = await reviewTransport(client)({ brief: 'BRIEF', followUp: null }, { timeoutMs: 45_000 })
+
+        expect(reply).toMatchObject({ parsed: output, stopReason: 'end_turn', model: PLANNER_MODEL })
+        const { headers, body } = calls[0]
+        expect(headers.get('anthropic-beta')).toContain('server-side-fallback-2026-07-01')
+        expect(headers.get('anthropic-beta')).toContain('structured-outputs-2025-12-15')
+        expect(body).toMatchObject({ model: 'claude-opus-5-5', fallbacks: 'default', max_tokens: 16000, system: REVIEW_SPEC.system })
+        const outputConfig = body.output_config as { effort: string; format: Record<string, unknown> }
+        expect(outputConfig.effort).toBe('medium')
+        expect(outputConfig.format.schema).toEqual(JSON.parse(JSON.stringify(REVIEW_JSON_SCHEMA)))
+    })
+
+    it('returns parsed null for a reply that is not a review', async () => {
+        const { client } = fakeClient(200, message(JSON.stringify({ plan: [] }), 'end_turn'))
+        expect(await reviewTransport(client)({ brief: 'BRIEF', followUp: null }, { timeoutMs: 45_000 })).toMatchObject({ parsed: null })
     })
 })
