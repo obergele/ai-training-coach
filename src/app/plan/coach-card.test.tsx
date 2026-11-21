@@ -2,6 +2,7 @@ import { describe, it, expect, vi } from 'vitest'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { CoachCard } from './coach-card'
+import { REPLAN_THREW } from './use-replan'
 import type { CoachSummary } from '@/utils/planner/agent/summary'
 
 const summary: CoachSummary = {
@@ -51,5 +52,11 @@ describe('CoachCard', () => {
     it('keeps the button a 44 px touch target', () => {
         render(<CoachCard summary={summary} onReplanAction={vi.fn()} />)
         expect(screen.getByRole('button', { name: /re-plan now/i }).className).toContain('h-11')
+    })
+
+    it('says the coach could not be reached when Re-plan throws, instead of blanking the page (R21)', async () => {
+        render(<CoachCard summary={summary} onReplanAction={vi.fn().mockRejectedValue(new Error('Failed to fetch'))} />)
+        await userEvent.click(screen.getByRole('button', { name: /re-plan now/i }))
+        await waitFor(() => expect(screen.getByText(REPLAN_THREW)).toBeInTheDocument())
     })
 })
