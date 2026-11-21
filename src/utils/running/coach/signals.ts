@@ -219,7 +219,8 @@ function paceSteered(input: SignalInput, kind: 'race_pace' | 'long_finish', trea
     const flags: SignalFlag[] = []
     if (!treadmill) {
         if (mean(deltas) > PACE_SHORT_PCT) flags.push('quality_short')
-        else if (hits === deltas.length && repHr.length > 0 && repHr[repHr.length - 1] <= repHr[0] * (1 + HR_DRIFT_MAX)) flags.push('quality_strong')
+        // Fallback laps are pre-selected as fast, so 'strong' from them is biased; 'short' stays (Wave 3 plan R7, controller ruling).
+        else if (found.source !== 'fallback' && hits === deltas.length && repHr.length > 0 && repHr[repHr.length - 1] <= repHr[0] * (1 + HR_DRIFT_MAX)) flags.push('quality_strong')
     }
     return {
         work_source: found.source,

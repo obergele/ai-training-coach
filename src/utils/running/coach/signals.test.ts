@@ -159,4 +159,22 @@ describe('runSignals: race pace and long finish, steered by pace', () => {
         expect(runSignals(input({ laps: session(299, [160, 163, 166]), workout: racePace })).flags).toEqual([])
         expect(runSignals(input({ laps: session(310, [160, 162, 164]), workout: racePace })).flags).toEqual(['quality_short'])
     })
+
+    const unstructured = (pace: number, hrs: readonly number[]) =>
+        session(pace, hrs).map(l => ({ ...l, intensity_type: null, wkt_step_index: null }))
+
+    it('never raises strong from a fallback reading, whose laps are pre-selected as fast (R7)', () => {
+        const out = runSignals(input({ laps: unstructured(299, [160, 162, 164]), workout: racePace }))
+        expect(out.work_source).toBe('fallback')
+        expect(out.flags).not.toContain('quality_strong')
+    })
+
+    it('still raises short from a fallback reading', () => {
+        // The fallback only sees laps under 305 s/km (midpoint of E-fast 319 and T-slow 291 at VDOT 45), so a
+        // 3% miss is only visible against a faster target: 300 s/km against 285 is 5.3% slow.
+        const fast = { ...racePace, structure: main(3, { kind: 'work', distance_m: 3000, pace_s_per_km: [285, 285] }) }
+        const out = runSignals(input({ laps: unstructured(300, [160, 162, 164]), workout: fast }))
+        expect(out.work_source).toBe('fallback')
+        expect(out.flags).toEqual(['quality_short'])
+    })
 })
