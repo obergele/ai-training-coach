@@ -59,6 +59,11 @@ export type EffectiveHr = { max: number | null; rest: number | null; lthr: numbe
 
 export type ManualResult = { distance_m: number; seconds: number; date: string }
 
+/** §7.6 hold_progression (Wave 3 R2): volume and the long run held at one week's level, from_week to until_week (Mondays). */
+export type HoldAdjustment = { from_week: string; until_week: string; km: number; long_km: number }
+/** `running_plans.adjustments` (Wave 3 R2): what every later regeneration keeps. '{}' when nothing is adjusted. */
+export type PlanAdjustments = { hold?: HoldAdjustment; rhythm_from?: string }
+
 /** One `running_plans` row as the app reads it. */
 export type RunningPlanRow = {
     id: string
@@ -73,6 +78,8 @@ export type RunningPlanRow = {
     hr: HrInputs
     send_to_watch: boolean
     generated_at: string | null
+    /** Wave 3 R2. The database always returns it; optional so hand-built rows need not carry '{}'. */
+    adjustments?: PlanAdjustments
 }
 
 /** What the generator decides for one slot of one week, before the row has an id. */
@@ -90,13 +97,21 @@ export type WorkoutDraft = {
     notes: string
 }
 
-/** `running_workouts.actual`: the matched run (§5.1). Wave 3 fills `flags`. */
+/** Wave 3 R7: where a quality run's reps came from. Only structure and shape give a reference. */
+export type WorkSource = 'structure' | 'shape' | 'fallback'
+
+/** `running_workouts.actual`: the matched run (§5.1). The review adds the flags and R10's fields. */
 export type WorkoutActual = {
     distance_km: number | null
     moving_seconds: number | null
     pace_s_per_km: number | null
     avg_hr: number | null
     flags: string[]
+    /** §7.3: the pace held over the reps' second halves, whole s/km (R6, R9). */
+    pace_at_hr?: number | null
+    work_source?: WorkSource | null
+    /** R11: the Morning Coach softened the session, so the run was judged as an easy run. */
+    softened?: boolean
 }
 
 /** A workout as the invariants and the reconcile see it: a draft plus its row state. */
@@ -129,4 +144,6 @@ export type PlanWeek = {
     season: Season
     phase: Phase
     cutback: boolean
+    /** Wave 3 R2: the cutback a review asked for (cutback_next_week). It never holds a time trial. */
+    restart?: boolean
 }
