@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterAll } from 'vitest'
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { PASSWORD, checkStackIsUp, makeAdminClient, signIn } from '@/test/competition-fixtures'
 import type { Fitness } from '@/utils/running/plan/types'
@@ -67,5 +67,21 @@ describe.skipIf(!stackIsUp)('loadRunningView', () => {
         expect(view.chart.find(w => w.week_start === '2026-11-23')).toMatchObject({ actual_km: 7, planned_km: 26, remaining_km: 19 })
         expect(view.review).toMatchObject({ summary: 'Fine.', changes: [] })
         expect(view.status!.warnings).not.toContain('No activity type in the Run category: add one in Settings so the coach can schedule outdoor runs.')
+    })
+
+    it('shows the tab with no review when the running_reviews read fails (M6)', async () => {
+        // Every query on running_reviews answers with an error; every other table is the real one.
+        const failing = { data: null, error: { code: 'XX000' } }
+        const chain: object = new Proxy({}, { get: (_t, prop) => (prop === 'then' ? (resolve: (v: unknown) => void) => resolve(failing) : () => chain) })
+        const broken = new Proxy(user, { get: (target, prop) => (prop === 'from' ? (table: string) => (table === 'running_reviews' ? chain : target.from(table)) : Reflect.get(target, prop)) })
+        const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+        try {
+            const view = await loadRunningView(broken as SupabaseClient, userId, TODAY, TZ)
+            expect(view.plan).not.toBeNull()
+            expect(view.review).toBeNull()
+            expect(logged).toHaveBeenCalledWith('Running tab reviews read failed:', 'running_reviews read: XX000')
+        } finally {
+            logged.mockRestore()
+        }
     })
 })

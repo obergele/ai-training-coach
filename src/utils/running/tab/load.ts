@@ -63,11 +63,17 @@ export async function loadRunningView(supabase: SupabaseClient, userId: string, 
         loadCategories(supabase, userId),
     ])
     if (!plan) return buildRunningView({ today, plan: null, workouts: [], sessions: [], runs: [], predictor, restingMedian, categories, reviews: [], timezone })
+    // M6: the review card is an extra. A failed read leaves it at "No review yet" instead of failing the tab (as R24 does for the Morning Coach).
+    const reviewsOrNone = loadReviews(supabase, userId).catch((err: unknown): ReviewRow[] => {
+        const step = err instanceof Error ? err.message : 'unknown'
+        console.error('Running tab reviews read failed:', step)
+        return []
+    })
     const [workouts, sessions, runs, reviews] = await Promise.all([
         loadWorkouts(supabase, userId, plan.id),
         loadRunSessions(supabase, userId),
         loadRuns(supabase, userId, chartRange(plan, today).from, timezone),
-        loadReviews(supabase, userId),
+        reviewsOrNone,
     ])
     return buildRunningView({ today, plan, workouts, sessions, runs, predictor, restingMedian, categories, reviews, timezone })
 }
