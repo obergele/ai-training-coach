@@ -24,6 +24,37 @@ describe('loadRunningInput: a failed read', () => {
             warning: 'running plan not read (running_plans read: 42501): runs planned from the weekly targets',
         })
     })
+
+    it('keeps the runs when only the review summary cannot be read (R24)', async () => {
+        const results: Record<string, { data: unknown; error: { code: string } | null }> = {
+            running_plans: { data: { id: 'p', race_date: null }, error: null },
+            running_workouts: {
+                data: [{
+                    id: 'w', week_start: '2026-10-05', slot: 1, phase: 'maintenance_distance', environment: 'outdoor', kind: 'easy',
+                    intensity: 'easy', est_minutes: 36, title: 'Easy', notes: 'Easy.', structure: { segments: [] }, status: 'planned',
+                }],
+                error: null,
+            },
+            running_reviews: { data: null, error: { code: '42P01' } },
+            planned_sessions: { data: [], error: null },
+        }
+        /** A query that answers its table's result however it is chained or awaited. */
+        const query = (result: { data: unknown; error: { code: string } | null }) => {
+            const q: Record<string, unknown> = {}
+            for (const method of ['select', 'eq', 'gte', 'lte', 'lt', 'in', 'not', 'order', 'limit']) q[method] = () => q
+            q.maybeSingle = async () => result
+            q.then = (resolve: (r: unknown) => unknown, reject: (e: unknown) => unknown) => Promise.resolve(result).then(resolve, reject)
+            return q
+        }
+        const client = { from: (table: string) => query(results[table]) } as unknown as SupabaseClient
+
+        const out = await loadRunningInput(client, 'user', CLOCK)
+
+        expect(out.warning).toBe('running review not read (running_reviews read: 42P01)')
+        expect(out.running).toMatchObject({ race_date: null, lastReview: null })
+        expect(out.running!.workouts.map(w => w.id)).toEqual(['w'])
+        expect(out.earlierRunRows).toEqual([])
+    })
 })
 
 describe.skipIf(!stackIsUp)('loadRunningInput', () => {

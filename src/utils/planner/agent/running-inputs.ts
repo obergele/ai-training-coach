@@ -13,6 +13,8 @@ import { PLAN_ROW_COLUMNS, type PlanRow, type PlannerClock, type RunWorkoutInput
  * Never fails the run (spec §3.3, plan decision C2): a failed read answers
  * running null with a warning naming the step and code, and the coach plans
  * runs from the weekly targets as it did before the plan existed.
+ *
+ * A failed read of today's review summary alone keeps the runs: lastReview is null and a warning says so (Wave 3 R24).
  */
 
 export type RunningLoad = { running: RunningInput | null; earlierRunRows: PlanRow[]; warning: string | null }
@@ -60,7 +62,9 @@ export async function loadRunningInput(supabase: SupabaseClient, userId: string,
                 .maybeSingle(),
         ])
         if (workouts.error) throw new Error(`running_workouts read: ${workouts.error.code}`)
-        if (review.error) throw new Error(`running_reviews read: ${review.error.code}`)
+        // R24 (Wave 2c carry-forward): a missing summary must not cost the runs. Without the workouts the coach
+        // would plan runs from the weekly targets and the diff would cancel the window's linked run sessions.
+        const reviewWarning = review.error ? `running review not read (running_reviews read: ${review.error.code})` : null
 
         const rows = (workouts.data ?? []).map(row => toRunWorkout(row as Record<string, unknown>))
         const planned = rows.filter(w => w.status === 'planned').map(w => w.id)
@@ -81,10 +85,10 @@ export async function loadRunningInput(supabase: SupabaseClient, userId: string,
             running: {
                 race_date: (plan.data.race_date as string | null) ?? null,
                 workouts: rows,
-                lastReview: (review.data?.summary as string | null | undefined) ?? null,
+                lastReview: review.error ? null : ((review.data?.summary as string | null | undefined) ?? null),
             },
             earlierRunRows,
-            warning: null,
+            warning: reviewWarning,
         }
     } catch (err) {
         return { running: null, earlierRunRows: [], warning: `running plan not read (${stepOf(err)}): runs planned from the weekly targets` }
