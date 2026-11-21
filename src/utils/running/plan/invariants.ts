@@ -96,6 +96,12 @@ export function checkPlanInvariants(workouts: readonly PlanWorkout[], ctx: Invar
             if (long!.status === 'planned' && long!.distance_km > limit + KM_EPSILON) {
                 violations.push(`2: week ${week} long run ${long!.distance_km} km is over its limit ${limit.toFixed(2)} km`)
             }
+            // R26 (Wave 2a carry-forward): §6.7's first week targets max(recent volume, its runs' minimum sizes),
+            // so it may total more than the recent volume only with its easy run at the 4 km floor. A week with a
+            // completed or missed run is not sized by the generator (its km are fixed), so the bound does not apply.
+            if (first && rows.every(r => r.status === 'planned') && total(rows) > ctx.volume.recent_weekly_km + KM_EPSILON && easy && easy.distance_km > EASY_MIN_KM + KM_EPSILON) {
+                violations.push(`3: week ${week} is the first week and totals ${total(rows).toFixed(2)} km, over the recent ${ctx.volume.recent_weekly_km.toFixed(2)} km a week`)
+            }
             if (!first) {
                 const cap = rampFactor(week) * lastFullKm
                 const atMinimum = (!easy || easy.distance_km <= EASY_MIN_KM + KM_EPSILON) && long!.distance_km <= refLong + KM_EPSILON

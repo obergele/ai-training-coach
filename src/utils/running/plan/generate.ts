@@ -15,7 +15,8 @@ import {
     type StructureContext,
 } from './structure'
 import type {
-    EffectiveHr, Environment, PlanWeek, PlanWorkout, RunningPlanRow, Slot, Structure, VolumeInputs, WorkoutDraft, WorkoutKind,
+    EffectiveHr, Environment, HoldAdjustment, PlanAdjustments, PlanWeek, PlanWorkout, RunningPlanRow, Slot, Structure, VolumeInputs,
+    WorkoutDraft, WorkoutKind,
 } from './types'
 import {
     fillEasy, floorHalf, longRunCap, rampFactor, sizeCutbackWeek, sizeProgressingWeek, sizeRaceWeek, sizeTaperWeek, treadmillCapKm,
@@ -59,6 +60,22 @@ export class PlanInvariantError extends Error {
     constructor(readonly violations: string[]) {
         super(`generated plan breaks ${violations.length} invariant(s): ${violations.join('; ')}`)
         this.name = 'PlanInvariantError'
+    }
+}
+
+/** The hold a review set (§7.6 hold_progression, Wave 3 R2) when it covers this week; an ended hold is ignored. */
+export function activeHold(adjustments: PlanAdjustments | undefined, week: string): HoldAdjustment | null {
+    const hold = adjustments?.hold
+    return hold && week >= hold.from_week && week <= hold.until_week ? hold : null
+}
+
+/** What an ease renders a run with (Wave 3 R14): the plan's zones and goal pace, in the run's environment. */
+export function structureContext(plan: GeneratePlan, hr: EffectiveHr, lastTime: LastTimePaces, environment: Environment): StructureContext {
+    return {
+        zones: buildZones(plan.fitness.vdot, hr, lastTime),
+        environment,
+        vdot: plan.fitness.vdot,
+        goalPace: plan.kind === 'race' ? goalPaceOf(plan.distance!, plan.goal_seconds!) : null,
     }
 }
 
@@ -239,10 +256,16 @@ function sizeWeek(a: {
     } else {
         long = longRunCap({ reference: state.refLong, peak: PEAK_LONG_KM[input.plan.distance!], environment, treadmillCapKm: tmCap })
     }
-    const cap = state.first ? null : rampFactor(week.week_start) * state.lastFullKm
-    const target = cap ?? Math.max(input.volume.recent_weekly_km, qualityKm + long + (summer ? EASY_MIN_KM : 0))
+    // §7.6 hold_progression (Wave 3 R2): no growth while the hold lasts. The long run and the week stay at
+    // the held level, never above what the caps already allow, and the first week never above its own target.
+    const hold = activeHold(input.plan.adjustments, week.week_start)
+    if (hold) long = Math.min(long, hold.long_km)
+    const rampCap = state.first ? null : rampFactor(week.week_start) * state.lastFullKm
+    const firstTarget = Math.max(input.volume.recent_weekly_km, qualityKm + long + (summer ? EASY_MIN_KM : 0))
+    const cap = hold ? Math.min(rampCap ?? firstTarget, hold.km) : rampCap
+    const target = cap ?? firstTarget
     const easy = !summer ? null
-        : block && state.refEasy !== null && !state.first ? maintenanceEasy(block, state.refEasy)
+        : block && state.refEasy !== null && !state.first ? (hold ? state.refEasy : maintenanceEasy(block, state.refEasy))
         : fillEasy(target, qualityKm, long)
     return sizeProgressingWeek({ qualityKm, long, referenceLong: state.refLong, easy, cap })
 }

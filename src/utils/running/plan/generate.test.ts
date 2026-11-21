@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { generatePlan, PlanInvariantError, type GenerateInput, type GeneratePlan } from './generate'
+import { generatePlan, PlanInvariantError, structureContext, type GenerateInput, type GeneratePlan } from './generate'
 import type { Fitness, PlanWorkout, WorkoutDraft } from './types'
 import { floorHalf } from './volume'
 
@@ -277,5 +277,40 @@ describe('generatePlan: a restarted cutback rhythm (Wave 3 R2)', () => {
             ['maintenance_distance', false], ['maintenance_distance', true], ['maintenance_pace', false], ['maintenance_pace', false],
         ])
         expect(slot(restarted.drafts, '2026-03-09', 2)!.distance_km).toBeLessThan(slot(restarted.drafts, '2026-03-02', 2)!.distance_km)
+    })
+})
+
+describe('generatePlan: a held progression (Wave 3 R2)', () => {
+    const MAINT: GeneratePlan = {
+        kind: 'maintenance', distance: null, goal_seconds: null, race_date: null, start_week: '2026-03-02', fitness: fitness(45, '2026-02-20'),
+    }
+    const volume = { recent_weekly_km: 24, longest_30d_km: 10 }
+    const hold = { from_week: '2026-03-02', until_week: '2026-03-09', km: 22, long_km: 10 }
+
+    it('keeps the long run at the held level and the weeks smaller while the hold lasts, then grows again', () => {
+        const usual = generatePlan({ plan: MAINT, hr: HR, fromWeek: '2026-03-02', volume, existing: [] })
+        const held = generatePlan({ plan: { ...MAINT, adjustments: { hold } }, hr: HR, fromWeek: '2026-03-02', volume, existing: [] })
+        expect(slot(usual.drafts, '2026-03-02', 2)!.distance_km).toBe(11)
+        for (const week of ['2026-03-02', '2026-03-09']) {
+            expect(slot(held.drafts, week, 2)!.distance_km).toBe(10)
+            expect(totals(held.drafts)[week]).toBeLessThan(totals(usual.drafts)[week])
+        }
+        expect(slot(held.drafts, '2026-03-16', 2)!.distance_km).toBeGreaterThan(10)
+    })
+
+    it('ignores a hold that has ended', () => {
+        const ended = { ...hold, from_week: '2026-02-16', until_week: '2026-02-23' }
+        const usual = generatePlan({ plan: MAINT, hr: HR, fromWeek: '2026-03-02', volume, existing: [] })
+        const after = generatePlan({ plan: { ...MAINT, adjustments: { hold: ended } }, hr: HR, fromWeek: '2026-03-02', volume, existing: [] })
+        expect(after.drafts).toEqual(usual.drafts)
+    })
+})
+
+describe('structureContext', () => {
+    it('renders with the plan\'s zones, its environment and, for a race plan, the goal pace', () => {
+        const ctx = structureContext(HALF, HR, {}, 'treadmill')
+        expect(ctx).toMatchObject({ environment: 'treadmill', vdot: 45, goalPace: 284 })
+        expect(ctx.zones.hr.easy_cap).toBe(153)
+        expect(structureContext({ ...HALF, kind: 'maintenance', distance: null, goal_seconds: null, race_date: null }, HR, {}, 'outdoor').goalPace).toBeNull()
     })
 })

@@ -32,7 +32,7 @@ const PLAN: PlanWorkout[] = [
 const ctx: InvariantContext = {
     plan: { kind: 'race', distance: 'half', race_date: '2027-04-11', start_week: '2027-03-01' },
     fromWeek: '2027-03-01',
-    volume: { recent_weekly_km: 20, longest_30d_km: 8 },
+    volume: { recent_weekly_km: 20.5, longest_30d_km: 8 },
     treadmillCapKm: 14.14,
     previous: [],
     previousRace: null,
@@ -60,7 +60,7 @@ describe('checkPlanInvariants', () => {
         expect(checkPlanInvariants(edit('2027-03-01', 2, { distance_km: 9 }), ctx)).toContain('2: week 2027-03-01 long run 9 km is over its limit 8.80 km')
         expect(checkPlanInvariants(edit('2027-03-15', 2, { environment: 'treadmill' }), { ...ctx, treadmillCapKm: 9 }))
             .toContain('2: week 2027-03-15 treadmill long run 9.5 km is over 90 minutes')
-        expect(checkPlanInvariants(PLAN, { ...ctx, volume: { recent_weekly_km: 20, longest_30d_km: 18 } })).toEqual([])
+        expect(checkPlanInvariants(PLAN, { ...ctx, volume: { recent_weekly_km: 20.5, longest_30d_km: 18 } })).toEqual([])
     })
 
     it('2: a treadmill cutback long run is held to the 90-minute cap', () => {
@@ -69,7 +69,7 @@ describe('checkPlanInvariants', () => {
             ? { ...r, phase: 'build' as const, ...(r.slot === 2 ? { environment: 'treadmill' as const, distance_km: 15, structure: byKm(15) } : {}) }
             : r))
         const cutbackCtx: InvariantContext = {
-            ...ctx, plan: { ...ctx.plan, start_week: '2027-02-08' }, volume: { recent_weekly_km: 20, longest_30d_km: 8.5 },
+            ...ctx, plan: { ...ctx.plan, start_week: '2027-02-08' }, volume: { recent_weekly_km: 20.5, longest_30d_km: 8.5 },
         }
         expect(checkPlanInvariants(cutbackPlan, cutbackCtx)).toEqual(['2: week 2027-03-01 treadmill long run 15 km is over 90 minutes'])
     })
@@ -188,5 +188,14 @@ describe('checkPlanInvariants: a restarted cutback rhythm (Wave 3 R2)', () => {
 
     it('skips the restart week like any cutback', () => {
         expect(checkPlanInvariants(weeks, { ...mctx, plan: { ...mctx.plan, rhythm_from: '2027-03-08' } })).toEqual([])
+    })
+})
+
+describe('checkPlanInvariants: the first week (Wave 3 R26)', () => {
+    it('3: the first week totals at most the recent weekly volume, unless its easy run is at its 4 km floor', () => {
+        const lower = { ...ctx, volume: { ...ctx.volume, recent_weekly_km: 19 } }
+        expect(checkPlanInvariants(PLAN, lower)).toContain('3: week 2027-03-01 is the first week and totals 20.50 km, over the recent 19.00 km a week')
+        const atFloor = edit('2027-03-01', 3, { distance_km: 4 })
+        expect(checkPlanInvariants(atFloor, lower).filter(v => v.includes('first week'))).toEqual([])
     })
 })
