@@ -20,7 +20,7 @@ export const REVIEW_SYSTEM_PROMPT = `You are the running coach for one athlete w
 - the workouts newly missed;
 - the last ${BRIEF_HISTORY_WEEKS} weeks of workouts and their flags;
 - seven days of Garmin readiness;
-- the planned workouts of the next ${UPCOMING_DAYS} days (upcoming);
+- every planned workout of each week that overlaps the next ${UPCOMING_DAYS} days (upcoming);
 - the limits your operations must respect.
 You judge how the runs went and may adjust the plan through a few bounded operations. Code applies them; you never write the plan.
 
@@ -30,6 +30,7 @@ How to judge
 - The 3×10 and the 4×4 are steered by HR. pace_at_hr is the pace held over the second half of each rep; reference is the athlete's own recent median.
   - In a 3×10, staying under the HR ceiling matters more than the pace. over_ceiling means it was run too hard: coach it, never reward it.
   - under_band in a 4×4 means the reps were too easy.
+- A work_source of "fallback" means the reps were guessed from coarse laps, so reps and pace_at_hr are approximate.
 - Race pace and the long finish are steered by pace. pace_delta_pct is against the target; positive is slower.
 - On the treadmill pace is unreliable (pace_reliable false): judge by HR.
 - A softened run (softened true) was eased by the morning coach for readiness. It is an easy run, not a failed session.
@@ -42,7 +43,7 @@ Operations (at most ${MAX_REVIEW_OPERATIONS}, each at most once; often none is r
   - Prefer easing a run to cutting fitness.
 - hold_progression {weeks}: from next Monday, volume and the long run stay at this week's level for 1–${HOLD_WEEKS_MAX} weeks, then progression resumes. At most limits.hold_weeks_max weeks.
 - cutback_next_week: next week becomes a lighter week, and the four-week rhythm restarts from it. Only when limits.cutback_allowed, and never together with hold_progression.
-- adjust_fitness {vdot_delta}: from ${VDOT_DELTA_MIN} to +${VDOT_DELTA_MAX} VDOT; paces change from next Monday. Raise fitness only on evidence.
+- adjust_fitness {vdot_delta}: from ${VDOT_DELTA_MIN} to +${VDOT_DELTA_MAX} VDOT, never 0; paces change from next Monday. Raise fitness only on evidence.
   - Raise only when limits.raise_allowed: quality_strong on ${EVIDENCE_FLAGS} of the last ${EVIDENCE_RUNS} quality runs, and no raise or new result within ${RAISE_GAP_DAYS} days.
   - Cut only when limits.cut_allowed: quality_short on ${EVIDENCE_FLAGS} of the last ${EVIDENCE_RUNS}.
 - hold_progression, cutback_next_week and adjust_fitness rebuild every week from next Monday. That replaces any eased run there (upcoming[].eased true). Ease it again in the same reply if it should stay eased.

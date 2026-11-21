@@ -127,6 +127,30 @@ describe('runSignals: the 4×4, steered by HR', () => {
         expect(out.flags).toEqual(['quality_strong'])
     })
 
+    describe('auto-lapped 1 km runs, where only the HR fallback can read the reps (I2)', () => {
+        // Warm-up, sixteen 1 km laps whose averages blend work and recovery just under the 170 bpm lower edge, cool-down.
+        const blended = steady([[360, 1000, 130], ...Array.from({ length: 16 }, (_, i) => [250, 1000, 159 + (i % 10)] as const), [360, 1000, 125]])
+        const band = hrZones({ max: 190, rest: 50, lthr: null })
+
+        it('flags nothing when the laps never reach the band', () => {
+            const out = runSignals(input({ laps: blended, distance_km: 18, workout: fourByFour, hr: band }))
+            expect(out).toMatchObject({ reps: 0, work_source: null })
+            expect(out.flags).not.toContain('quality_short')
+        })
+
+        it('flags nothing when there is no band at all', () => {
+            const out = runSignals(input({ laps: blended, distance_km: 18, workout: fourByFour, hr: hrZones({ max: null, rest: null, lthr: null }) }))
+            expect(out.flags).not.toContain('quality_short')
+        })
+
+        it('never raises short from a fallback that finds fewer laps than the prescribed reps', () => {
+            const two = steady([[360, 1000, 130], ...Array.from({ length: 12 }, (_, i) => [250, 1000, i === 3 || i === 8 ? 174 : 150] as const), [360, 1000, 125]])
+            const out = runSignals(input({ laps: two, distance_km: 14, workout: fourByFour, hr: band }))
+            expect(out).toMatchObject({ work_source: 'fallback', reps: 2, reps_prescribed: 4 })
+            expect(out.flags).not.toContain('quality_short')
+        })
+    })
+
     it('reads a 3×10 run on a 4×4 day by the fallback, so its reps never become a 4×4 reference (R7)', () => {
         const out = runSignals(input({ laps: laps(splits3x10), workout: fourByFour, hr: hrZones({ max: 190, rest: 50, lthr: null }), reference: 300 }))
         expect(out).toMatchObject({ work_source: 'fallback', reference: null })

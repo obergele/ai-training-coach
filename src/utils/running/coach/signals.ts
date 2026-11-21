@@ -147,13 +147,15 @@ function hrSteered(input: SignalInput, kind: 'tempo' | 'intervals', treadmill: b
     const band: HrBand | null = kind === 'tempo' ? input.hr.tempo : input.hr.intervals
     const prescribed = mainOf(input.workout!.structure)?.repeat ?? null
     const found = findReps(input.laps, kind, l => band !== null && l.avg_hr !== null && l.avg_hr >= band[0])
-    if (!found) return { reps: 0, reps_prescribed: prescribed, flags: prescribed !== null ? ['quality_short'] : [] }
+    // I2: nothing found is not evidence of a short session. Auto-laps blur the reps, and without a band there is nothing to match them to.
+    if (!found) return { reps: 0, reps_prescribed: prescribed, flags: [] }
 
     const repHr = found.reps.map(r => secondHalf(r).hr).filter((h): h is number => h !== null)
     const pace = paceAtHr(found.reps)
     // R7: a fallback reading is too coarse to compare with a reference.
     const reference = found.source === 'fallback' ? null : input.reference
-    const fewer = prescribed !== null && found.reps.length < prescribed
+    // I2: a fallback count is a guess from coarse laps, so it never proves fewer reps than prescribed.
+    const fewer = found.source !== 'fallback' && prescribed !== null && found.reps.length < prescribed
     const flags: SignalFlag[] = []
     if (band !== null && repHr.length > 0) {
         const inBand = mean(repHr) >= band[0] && mean(repHr) <= band[1]
