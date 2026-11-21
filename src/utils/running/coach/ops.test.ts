@@ -23,6 +23,33 @@ describe('reviewLimits (§7.6, R12, R13)', () => {
     })
 })
 
+describe('reviewLimits: the morning after a race (I1)', () => {
+    const strong = withQuality([['quality_strong'], ['quality_strong'], []])
+    const short = withQuality([['quality_short'], ['quality_short'], []])
+
+    it('allows no regenerating operation while the plan has not started, and still allows an ease', () => {
+        const waiting = { ...PLAN, start_week: '2026-03-30' }
+        expect(reviewLimits(context({ plan: waiting, workouts: strong }))).toMatchObject({ raise_allowed: false, cut_allowed: false, hold_weeks_max: 0, cutback_allowed: false })
+        expect(reviewLimits(context({ plan: waiting, workouts: short }))).toMatchObject({ cut_allowed: false })
+        const violations = (o: ReviewOperation) => planReviewOps(out(o), context({ plan: waiting, workouts: short })).violations
+        expect(violations(op({ op: 'cutback_next_week' }))).toEqual(['cutback_next_week: next week cannot be a cutback (limits.cutback_allowed is false).'])
+        expect(violations(op({ op: 'adjust_fitness', vdot_delta: -1 }))).toEqual(['adjust_fitness: cutting is not allowed now (limits.cut_allowed is false).'])
+        expect(violations(op({ op: 'hold_progression', weeks: 1 }))).toEqual(['hold_progression: at most 0 week(s) can be held now (limits.hold_weeks_max).'])
+        expect(planReviewOps(out(op({ op: 'ease_workout', workout_id: '2026-03-30:2', to: 'shorter', distance_km: Math.round(row('2026-03-30:2').distance_km * 0.6 * 10 + 1) / 10 })),
+            context({ plan: waiting })).violations).toEqual([])
+    })
+
+    it('reads the recovery phase of this week from rows before start_week, so raise and cut are refused', () => {
+        const recovery = (rows: ReturnType<typeof withQuality>) => rows.map(r => (r.week_start === '2026-03-16' ? { ...r, phase: 'recovery' as const } : r))
+        const plan = { ...PLAN, start_week: '2026-03-23' }
+        expect(reviewLimits(context({ plan, workouts: recovery(strong) }))).toMatchObject({ raise_allowed: false, cut_allowed: false, hold_weeks_max: 0 })
+        const refused = planReviewOps(out(op({ op: 'adjust_fitness', vdot_delta: 0.5 })), context({ plan, workouts: recovery(strong) }))
+        expect(refused.violations).toEqual(['adjust_fitness: raising is not allowed now (limits.raise_allowed is false).'])
+        expect(planReviewOps(out(op({ op: 'adjust_fitness', vdot_delta: -1 })), context({ plan, workouts: recovery(short) })).violations)
+            .toEqual(['adjust_fitness: cutting is not allowed now (limits.cut_allowed is false).'])
+    })
+})
+
 describe('upcomingWorkouts', () => {
     it('lists the planned workouts of every week overlapping today to today + 13', () => {
         expect([...new Set(upcomingWorkouts(context()).map(w => w.week_start))]).toEqual(['2026-03-16', '2026-03-23', '2026-03-30'])
@@ -84,6 +111,14 @@ describe('planReviewOps: application, in memory (§7.6 order)', () => {
         expect(plan.regeneration!.fromWeek).toBe('2026-03-23')
         const quality = plan.regeneration!.drafts.find(d => d.week_start === '2026-03-30' && d.slot === 1)!
         expect(quality.distance_km).toBeLessThan(row('2026-03-30:1').distance_km)
+    })
+
+    it('refuses a raise that rounds to no change, so last_raise_on is never stamped for it (M3)', () => {
+        const ctx = context({ workouts: withQuality([['quality_strong'], ['quality_strong'], []]) })
+        const plan = planReviewOps(out(op({ op: 'adjust_fitness', vdot_delta: 0.04 })), ctx)
+        expect(plan.violations).toEqual(['adjust_fitness: vdot_delta changes nothing after rounding.'])
+        expect(plan.fitness).toBeNull()
+        expect(plan.applied).toEqual([])
     })
 
     it('stamps last_raise_on when fitness rises', () => {

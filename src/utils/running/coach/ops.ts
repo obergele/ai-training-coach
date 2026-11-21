@@ -98,7 +98,14 @@ function evidence(workouts: readonly RunningWorkoutRow[], flag: string): number 
         .filter(w => w.actual?.flags.includes(flag)).length
 }
 
-/** R13: how many weeks from next Monday a hold may cover. */
+/**
+ * The plan has not started: the reconcile moved start_week past this week (the morning after a race matched).
+ * The regenerating operations are refused then (I1): a regeneration would rebuild the after-race block without
+ * its long-run cap, so only ease_workout, which regenerates nothing, stays allowed.
+ */
+const notStarted = (ctx: ReviewContext) => weekStartOf(ctx.today) < ctx.plan.start_week
+
+/** R13: how many weeks from next Monday a hold may cover. Phases come from every row, so the recovery week before start_week still counts. */
 function holdWeeksMax(rows: readonly RunningWorkoutRow[], today: string): number {
     const thisWeek = weekStartOf(today)
     const phase = phaseOf(rows, thisWeek)
@@ -115,8 +122,9 @@ function holdWeeksMax(rows: readonly RunningWorkoutRow[], today: string): number
 
 /** What validation will accept (§7.4 limits), so the model knows before it answers. */
 export function reviewLimits(ctx: ReviewContext): ReviewLimits {
-    const rows = own(ctx)
-    const phases = [phaseOf(rows, weekStartOf(ctx.today)), phaseOf(rows, nextMonday(ctx.today))]
+    // This week's and next week's phase come from every row, not only the plan's own: the week of a matched race is before start_week (I1).
+    const phases = [phaseOf(ctx.workouts, weekStartOf(ctx.today)), phaseOf(ctx.workouts, nextMonday(ctx.today))]
+    const idle = notStarted(ctx)
     const taper = phases.some(p => p !== null && NO_FITNESS_CHANGE.includes(p))
     const { last_raise_on, last_reanchor_on } = ctx.plan.fitness
     const recent = [last_raise_on, last_reanchor_on].some(d => d !== null && d !== undefined && daysBetween(d, ctx.today) < RAISE_GAP_DAYS)
@@ -126,10 +134,10 @@ export function reviewLimits(ctx: ReviewContext): ReviewLimits {
         min_shorten_fraction: MIN_SHORTEN_FRACTION,
         vdot_delta_min: VDOT_DELTA_MIN,
         vdot_delta_max: VDOT_DELTA_MAX,
-        raise_allowed: !taper && !recent && evidence(ctx.workouts, 'quality_strong') >= EVIDENCE_FLAGS,
-        cut_allowed: !taper && evidence(ctx.workouts, 'quality_short') >= EVIDENCE_FLAGS,
-        hold_weeks_max: holdWeeksMax(rows, ctx.today),
-        cutback_allowed: next !== null && CUTBACK_PHASES.includes(next),
+        raise_allowed: !idle && !taper && !recent && evidence(ctx.workouts, 'quality_strong') >= EVIDENCE_FLAGS,
+        cut_allowed: !idle && !taper && evidence(ctx.workouts, 'quality_short') >= EVIDENCE_FLAGS,
+        hold_weeks_max: idle ? 0 : holdWeeksMax(ctx.workouts, ctx.today),
+        cutback_allowed: !idle && next !== null && CUTBACK_PHASES.includes(next),
         taper_weeks: ctx.plan.kind === 'race' && ctx.plan.distance ? TAPER_WEEKS[ctx.plan.distance] : null,
     }
 }
@@ -174,9 +182,13 @@ export function planReviewOps(output: ReviewOutput, ctx: ReviewContext): OpsPlan
             violations.push('adjust_fitness: cutting is not allowed now (limits.cut_allowed is false).')
         } else {
             const vdot = Math.min(VDOT_MAX, Math.max(VDOT_MIN, roundVdot(plan.fitness.vdot + delta)))
-            fitness = { ...plan.fitness, vdot, last_raise_on: delta > 0 ? ctx.today : plan.fitness.last_raise_on }
-            applied.push({ step: 'op', op: 'adjust_fitness', vdot_from: plan.fitness.vdot, vdot_to: vdot })
-            plan = { ...plan, fitness }
+            if (vdot === plan.fitness.vdot) {
+                violations.push('adjust_fitness: vdot_delta changes nothing after rounding.')
+            } else {
+                fitness = { ...plan.fitness, vdot, last_raise_on: delta > 0 ? ctx.today : plan.fitness.last_raise_on }
+                applied.push({ step: 'op', op: 'adjust_fitness', vdot_from: plan.fitness.vdot, vdot_to: vdot })
+                plan = { ...plan, fitness }
+            }
         }
     }
 
