@@ -17,8 +17,8 @@ import type { ShapeKind, SignalLap } from './shape'
  */
 
 export const SIGNAL_LAP_COLUMNS = 'garmin_activity_id, lap_index, duration_seconds, moving_seconds, distance_m, avg_speed_mps, avg_hr, max_hr, avg_cadence, elevation_gain_m, intensity_type, wkt_step_index'
-/** Laps are read for this many activities at a time, far under PostgREST's 1,000-row cap. */
-const LAP_CHUNK = 20
+/** Laps are read for this many activities at a time: a long auto-lapped run has 25-45 laps, so ten stay well under PostgREST's 1,000-row cap. */
+const LAP_CHUNK = 10
 /** §7.4: seven days of the Morning Coach's readiness rows. */
 const READINESS_DAYS = 7
 const READINESS_COLUMNS = 'date, resting_hr, hrv_last_night, hrv_weekly_avg, hrv_status, sleep_score, sleep_minutes, body_battery_wake, stress_avg, training_readiness, training_status, acute_load, load_ratio, vo2max, steps'

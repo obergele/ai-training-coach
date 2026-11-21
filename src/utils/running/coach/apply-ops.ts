@@ -11,8 +11,11 @@ import type { AppliedOp, OpsPlan, ReviewContext } from './ops'
 
 export const PLAN_CHANGED_WARNING = 'review: the plan changed during the review; its operations were not applied'
 
-/** The plan fields a save writes: if any changed since the review read the plan, its operations no longer fit it (R16). */
-const GUARDED = ['kind', 'distance', 'goal_seconds', 'race_date', 'start_week', 'fitness', 'adjustments'] as const
+/**
+ * The plan fields a save writes: if any changed since the review read the plan, its operations no longer fit it (R16).
+ * `hr` and `manual_result` are in: saveFitness writes `hr`, and the review's drafts render their HR targets from it.
+ */
+const GUARDED = ['kind', 'distance', 'goal_seconds', 'race_date', 'start_week', 'fitness', 'adjustments', 'hr', 'manual_result'] as const
 
 /** JSON with every object's keys sorted, so jsonb's own key order never reads as a change. */
 export function stableJson(value: unknown): string {
@@ -60,14 +63,6 @@ export async function applyReviewOps(
         return { applied: [], warning: PLAN_CHANGED_WARNING }
     }
 
-    if (ops.fitness || ops.adjustments) {
-        const { error } = await supabase
-            .from('running_plans')
-            .update({ ...(ops.fitness ? { fitness: ops.fitness } : {}), ...(ops.adjustments ? { adjustments: ops.adjustments } : {}), updated_at: now })
-            .eq('user_id', userId)
-            .eq('id', ctx.plan.id)
-        if (error) throw new Error(`running_plans review: ${error.code}`)
-    }
     if (ops.regeneration) {
         await writeGenerated(supabase, userId, ctx.plan, ctx.workouts, ops.regeneration.drafts, ops.regeneration.fromWeek, now)
     }
@@ -82,6 +77,16 @@ export async function applyReviewOps(
             .eq('id', id)
             .eq('status', 'planned')
         if (error) throw new Error(`running_workouts ease: ${error.code}`)
+    }
+    // M2: the plan's fitness and adjustments go LAST. Every earlier write is derived from the plan as it was read, so
+    // if one fails the plan is unchanged, the retry recomputes from the same fitness, and adjust_fitness applies at most once.
+    if (ops.fitness || ops.adjustments) {
+        const { error } = await supabase
+            .from('running_plans')
+            .update({ ...(ops.fitness ? { fitness: ops.fitness } : {}), ...(ops.adjustments ? { adjustments: ops.adjustments } : {}), updated_at: now })
+            .eq('user_id', userId)
+            .eq('id', ctx.plan.id)
+        if (error) throw new Error(`running_plans review: ${error.code}`)
     }
     return { applied: ops.applied, warning: null }
 }

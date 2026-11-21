@@ -5,7 +5,8 @@ import splits3x10 from '@/utils/garmin/__fixtures__/splits-3x10.json'
 import { PLANNER_MODEL, type CallResult } from '@/utils/planner/agent/call'
 import type { ReviewRun } from './apply-reconcile'
 import type { ReviewOutput } from './ops-schema'
-import { COACH_RESERVE_MS, REVIEW_FAILED_SUMMARY, REVIEW_SLICE_MS, runReview, type ReviewDeps } from './review'
+import { PLAN_CHANGED_WARNING } from './apply-ops'
+import { COACH_RESERVE_MS, PLAN_CHANGED_SUMMARY, REVIEW_FAILED_SUMMARY, REVIEW_SLICE_MS, runReview, type ReviewDeps } from './review'
 import type { ReviewData } from './review-load'
 import { PLAN, VOLUME, op, withQuality } from './__fixtures__/review-context'
 
@@ -59,6 +60,14 @@ describe('runReview (§7.1, §7.7, §11)', () => {
         expect(brief.reviewed.map(r => r.workout?.id)).toEqual(['2026-03-16:1'])
         expect(out.signals).toEqual([{ garmin_activity_id: 1, signals: expect.objectContaining({ reps: 3 }) }])
         expect(d.stamp).toHaveBeenCalledWith(DB, 'u', { activities: [1], missed: [] }, NOW.toISOString())
+    })
+
+    it('does not claim operations the R16 guard dropped: the summary says the plan changed (M7)', async () => {
+        const d = deps({ apply: vi.fn<ReviewDeps['apply']>().mockResolvedValue({ applied: [], warning: PLAN_CHANGED_WARNING }) })
+        const out = await review(d)
+        expect(out).toMatchObject({ status: 'done', applied: [], warnings: [PLAN_CHANGED_WARNING], summary: `A steady 3×10. ${PLAN_CHANGED_SUMMARY}` })
+        expect(PLAN_CHANGED_SUMMARY).toBe('The plan changed while the review ran, so its changes were not applied.')
+        expect(d.stamp).toHaveBeenCalledTimes(1)
     })
 
     it('skips the call, and stamps nothing, when the slice and the Morning Coach\'s reserve do not fit (R17)', async () => {

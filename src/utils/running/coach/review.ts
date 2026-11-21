@@ -33,6 +33,8 @@ export const REVIEW_SLICE_MS = 60_000
 export const COACH_RESERVE_MS = 140_000
 /** §7.7. */
 export const REVIEW_FAILED_SUMMARY = "The review couldn't adjust the plan; it stands as it was."
+/** M7: appended to the assessment when the R16 guard dropped the operations, so the card never claims changes that were not made. */
+export const PLAN_CHANGED_SUMMARY = 'The plan changed while the review ran, so its changes were not applied.'
 
 export type ReviewStatus = 'nothing_to_review' | 'skipped_budget' | 'done' | 'failed_retryable' | 'failed_final'
 
@@ -172,7 +174,7 @@ export async function runReview(
         ...base,
         ...usage,
         status: 'done',
-        summary: result.value.assessment,
+        summary: done.warning ? `${result.value.assessment} ${PLAN_CHANGED_SUMMARY}` : result.value.assessment,
         output: result.value,
         applied: done.applied,
         violations: result.firstViolations.length > 0 ? result.firstViolations : null,
