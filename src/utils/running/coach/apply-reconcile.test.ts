@@ -154,7 +154,7 @@ describe.skipIf(!stackIsUp)('applyReconcile', () => {
     })
 
     it('turns the plan into maintenance once the race is run', async () => {
-        const { user, userId, plan } = await withPlan({ kind: 'race', distance: '5k', goal_seconds: 1400, race_date: '2026-11-29', start_week: '2026-11-23' })
+        const { user, userId, plan } = await withPlan({ kind: 'race', distance: '5k', goal_seconds: 1400, race_date: '2026-11-29', start_week: '2026-11-23', adjustments: { hold: { from_week: '2026-11-23', until_week: '2026-11-30', km: 20, long_km: 8 } } })
         await regeneratePlan(user, userId, plan, { fromWeek: '2026-11-23', today: '2026-11-23', timezone: TZ, now: at('2026-11-23T06:00:00Z') })
         const run = await seedRun(userId, '2026-11-29T08:00:00Z', 5, [{ distance_m: 5000, duration_seconds: 1350 }])
 
@@ -165,6 +165,8 @@ describe.skipIf(!stackIsUp)('applyReconcile', () => {
             kind: 'maintenance', distance: null, goal_seconds: null, race_date: null, start_week: '2026-12-07',
             fitness: { vdot: 43.4, source: 'race', date: '2026-11-29' },
         })
+        // A change of kind clears the race plan's adjustments (R2).
+        expect((await planRow(userId)).adjustments).toEqual({})
         const rows = await loadWorkouts(user, userId, plan.id)
         expect(rows.filter(w => w.week_start >= '2026-12-07').map(w => [w.week_start, w.slot, w.phase])).toEqual([
             ['2026-12-07', 1, 'maintenance_distance'], ['2026-12-07', 2, 'maintenance_distance'],

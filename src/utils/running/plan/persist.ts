@@ -5,14 +5,14 @@ import type { PredictorRow } from './anchor'
 import { RECENT_WEEKS, RESTING_HR_DAYS } from './constants'
 import { generatePlan, type GenerateInput } from './generate'
 import { addDays, weekStartOf } from './season'
-import type { PlanWorkout, RunningPlanRow, RunningWorkoutRow, VolumeInputs, WorkoutDraft } from './types'
+import type { Environment, PlanWorkout, RunningPlanRow, RunningWorkoutRow, VolumeInputs, WorkoutActual, WorkoutDraft } from './types'
 import { volumeInputs } from './volume'
 import { effectiveHr, medianRestingHr, type LastTimePaces } from './zones'
 
 /**
  * Reads what the generator needs, runs it, and writes the result (running
  * plan spec §5.1). The one entry point for every regeneration: the Running
- * Coach stage now, the Running tab's actions in Wave 2b, operations in Wave 3.
+ * Coach stage now, the Running tab's actions in Wave 2b, operations in Wave 3 through `writeGenerated` (R15).
  *
  * - Upserts on (user_id, week_start, slot), so workout ids stay stable and
  *   planned_sessions links survive.
@@ -121,6 +121,44 @@ export async function loadGenerationInputs(supabase: SupabaseClient, userId: str
     return { volume, restingMedian }
 }
 
+/** Rows read for the guide paces: enough for years of 3×10s and 4×4s. */
+const LAST_TIME_ROWS = 200
+
+type LastTimeRow = { kind: string; environment: Environment; actual: WorkoutActual | null }
+
+/**
+ * The guide paces (§6.4, Wave 3 R9), pure: per kind and environment, the
+ * newest completed 3×10 or 4×4 whose review recorded a pace at HR from its
+ * structure or its shape. Rows come newest first.
+ */
+export function lastTimeFrom(rows: readonly LastTimeRow[]): LastTimePaces {
+    const out: { tempo: Partial<Record<Environment, number>>; intervals: Partial<Record<Environment, number>> } = { tempo: {}, intervals: {} }
+    for (const r of rows) {
+        if (r.kind !== 'tempo' && r.kind !== 'intervals') continue
+        const pace = r.actual?.pace_at_hr
+        const source = r.actual?.work_source
+        if (typeof pace !== 'number' || !(source === 'structure' || source === 'shape')) continue
+        if (out[r.kind][r.environment] === undefined) out[r.kind][r.environment] = pace
+    }
+    const keep = (paces: Partial<Record<Environment, number>>) => (Object.keys(paces).length > 0 ? paces : undefined)
+    return { ...(keep(out.tempo) ? { tempo: out.tempo } : {}), ...(keep(out.intervals) ? { intervals: out.intervals } : {}) }
+}
+
+/** The guide paces from the athlete's completed workouts, every plan's. No laps are read. */
+export async function loadLastTimePaces(supabase: SupabaseClient, userId: string): Promise<LastTimePaces> {
+    const { data, error } = await supabase
+        .from('running_workouts')
+        .select('kind, environment, actual')
+        .eq('user_id', userId)
+        .eq('status', 'completed')
+        .in('kind', ['tempo', 'intervals'])
+        .order('week_start', { ascending: false })
+        .order('slot', { ascending: false })
+        .limit(LAST_TIME_ROWS)
+    if (error) throw new Error(`running_workouts last time: ${error.code}`)
+    return lastTimeFrom((data ?? []) as LastTimeRow[])
+}
+
 export async function regeneratePlan(
     supabase: SupabaseClient,
     userId: string,
@@ -131,6 +169,7 @@ export async function regeneratePlan(
     const fromWeek = opts.fromWeek < plan.start_week ? plan.start_week : opts.fromWeek
     const existing = await loadWorkouts(supabase, userId, plan.id)
     const { volume, restingMedian } = await loadGenerationInputs(supabase, userId, opts.today, opts.timezone)
+    const lastTime = opts.lastTime ?? await loadLastTimePaces(supabase, userId)
 
     const { drafts } = generatePlan({
         plan,
@@ -138,10 +177,30 @@ export async function regeneratePlan(
         fromWeek,
         volume,
         existing: existing as PlanWorkout[],
-        lastTime: opts.lastTime,
+        lastTime,
         afterRace: opts.afterRace,
     })
+    const { written, deleted } = await writeGenerated(supabase, userId, plan, existing, drafts, fromWeek, now)
+    return { drafts, written, deleted }
+}
 
+/**
+ * Writes a generation (§5.1). It upserts the drafts as planned generator rows,
+ * keeping ids. It deletes the planned rows from fromWeek on that the
+ * generation no longer has, and stamps generated_at. A row a review eased is
+ * replaced like any planned row (owner decision R4). The review writes its
+ * checked regeneration through this, so what was validated is what is
+ * written (R15).
+ */
+export async function writeGenerated(
+    supabase: SupabaseClient,
+    userId: string,
+    plan: Pick<RunningPlanRow, 'id'>,
+    existing: readonly RunningWorkoutRow[],
+    drafts: readonly WorkoutDraft[],
+    fromWeek: string,
+    now: string,
+): Promise<{ written: number; deleted: number }> {
     if (drafts.length > 0) {
         const rows = drafts.map(d => ({
             ...d, user_id: userId, plan_id: plan.id, status: 'planned', source: 'generator',
@@ -160,5 +219,5 @@ export async function regeneratePlan(
 
     const { error } = await supabase.from('running_plans').update({ generated_at: now, updated_at: now }).eq('user_id', userId).eq('id', plan.id)
     if (error) throw new Error(`running_plans update: ${error.code}`)
-    return { drafts, written: drafts.length, deleted: stale.length }
+    return { written: drafts.length, deleted: stale.length }
 }

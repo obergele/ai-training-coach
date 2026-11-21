@@ -153,7 +153,7 @@ export async function applyReconcile(supabase: SupabaseClient, userId: string, o
             fitness: outcome.fitness,
             updated_at: stamp,
             ...(outcome.transition
-                ? { kind: 'maintenance' as const, distance: null, goal_seconds: null, race_date: null, start_week: outcome.transition.start_week }
+                ? { kind: 'maintenance' as const, distance: null, goal_seconds: null, race_date: null, start_week: outcome.transition.start_week, adjustments: {} }
                 : {}),
         }
         : null

@@ -32,11 +32,11 @@ export function saveErrorCode(err: unknown): string {
     return `unexpected: ${err instanceof Error ? err.name : 'unknown'}`
 }
 
-type PlanFields = Pick<RunningPlanRow, 'kind' | 'distance' | 'goal_seconds' | 'race_date' | 'start_week' | 'fitness' | 'manual_result'>
+type PlanFields = Pick<RunningPlanRow, 'kind' | 'distance' | 'goal_seconds' | 'race_date' | 'start_week' | 'fitness' | 'manual_result' | 'adjustments'>
 
 /** The fields writePlan writes, as the plan holds them: what a failed save restores. */
 const planFieldsOf = (p: RunningPlanRow): PlanFields => ({
-    kind: p.kind, distance: p.distance, goal_seconds: p.goal_seconds, race_date: p.race_date, start_week: p.start_week, fitness: p.fitness, manual_result: p.manual_result,
+    kind: p.kind, distance: p.distance, goal_seconds: p.goal_seconds, race_date: p.race_date, start_week: p.start_week, fitness: p.fitness, manual_result: p.manual_result, adjustments: p.adjustments ?? {},
 })
 
 /**
@@ -123,7 +123,9 @@ async function writePlan(
     // existing plan puts its row back instead, so the next save sees the old kind and goal; the
     // planned rows a change of kind cleared stay gone, and that next save regenerates them.
     if (!current) await stampHistoryReviewed(supabase, userId, start, ctx.timezone, stamp.toISOString())
-    const plan = await upsertPlan(supabase, userId, { kind, ...goal, start_week: start, ...anchor }, stamp.toISOString())
+    // R2: a review's hold and rhythm belong to this kind of plan; a change of kind starts without them.
+    const adjustments = current && current.kind === kind ? (current.adjustments ?? {}) : {}
+    const plan = await upsertPlan(supabase, userId, { kind, ...goal, start_week: start, ...anchor, adjustments }, stamp.toISOString())
     try {
         if (current && current.kind !== kind) await clearPlannedFrom(supabase, userId, plan.id, start)
         await regeneratePlan(supabase, userId, plan, { fromWeek: from, today: ctx.today, timezone: ctx.timezone, now: () => stamp })
