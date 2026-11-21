@@ -52,8 +52,8 @@ export function afterRaceLong(peakLongKm: number): number {
 }
 
 /** The last week of the block that holds `weekStart`. */
-export function blockEnd(startWeek: string, weekStart: string): string {
-    const { position } = maintenancePosition(startWeek, weekStart)
+export function blockEnd(startWeek: string, weekStart: string, rhythmFrom: string | null = null): string {
+    const { position } = maintenancePosition(startWeek, weekStart, rhythmFrom)
     return addWeeks(weekStart, MAINTENANCE_BLOCK_WEEKS - 1 - position)
 }
 

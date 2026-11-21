@@ -32,7 +32,7 @@ import { buildZones, type LastTimePaces, type Zones } from './zones'
  * throws `PlanInvariantError`.
  */
 
-export type GeneratePlan = Pick<RunningPlanRow, 'kind' | 'distance' | 'goal_seconds' | 'race_date' | 'start_week' | 'fitness'>
+export type GeneratePlan = Pick<RunningPlanRow, 'kind' | 'distance' | 'goal_seconds' | 'race_date' | 'start_week' | 'fitness' | 'adjustments'>
 
 export type GenerateInput = {
     plan: GeneratePlan
@@ -114,7 +114,7 @@ export function generatePlan(input: GenerateInput): GenerateResult {
     let weeks: PlanWeek[]
     let choices: WeekChoice[]
     if (plan.kind === 'race') {
-        const all = raceWeeks(plan.distance!, plan.start_week, plan.race_date!)
+        const all = raceWeeks(plan.distance!, plan.start_week, plan.race_date!, plan.adjustments?.rhythm_from ?? null)
         // Weeks before fromWeek keep the trials their rows hold (any status: a missed trial week was still
         // one), so a re-anchor that ages the anchor differently cannot shift the ramps after them.
         const pastTrials = new Set(input.existing
@@ -193,7 +193,7 @@ export function generatePlan(input: GenerateInput): GenerateResult {
         ...plannedDrafts,
     ]
     const violations = checkPlanInvariants(whole, {
-        plan: { kind: plan.kind, distance: plan.distance, race_date: plan.race_date, start_week: plan.start_week },
+        plan: { kind: plan.kind, distance: plan.distance, race_date: plan.race_date, start_week: plan.start_week, rhythm_from: plan.adjustments?.rhythm_from ?? null },
         fromWeek,
         volume: input.volume,
         treadmillCapKm: tmCap,
@@ -255,19 +255,20 @@ function sizeWeek(a: {
  */
 function maintenanceLayout(input: GenerateInput, fromWeek: string, state: State, tmCap: number): { weeks: PlanWeek[]; choices: WeekChoice[] } {
     const start = input.plan.start_week
+    const rhythm = input.plan.adjustments?.rhythm_from ?? null
     const known = new Map<number, BlockType>()
     let lastExisting = fromWeek
     for (const row of input.existing) {
         if (row.week_start < start) continue
         if (row.week_start > lastExisting) lastExisting = row.week_start
         const type = blockTypeOf(row.phase)
-        if (type && row.week_start < fromWeek) known.set(maintenancePosition(start, row.week_start).block, type)
+        if (type && row.week_start < fromWeek) known.set(maintenancePosition(start, row.week_start, rhythm).block, type)
     }
-    const end = blockEnd(start, lastExisting)
+    const end = blockEnd(start, lastExisting, rhythm)
     const weeks: PlanWeek[] = []
     const choices: WeekChoice[] = []
     for (let week = fromWeek; week <= end; week = addWeeks(week, 1)) {
-        const { block, position } = maintenancePosition(start, week)
+        const { block, position } = maintenancePosition(start, week, rhythm)
         const season = seasonOf(week)
         if (!known.has(block)) {
             const ceiling = maintenanceCeilingKm(environmentOf(season), tmCap)
@@ -276,7 +277,7 @@ function maintenanceLayout(input: GenerateInput, fromWeek: string, state: State,
         }
         const type = known.get(block)!
         weeks.push({ week_start: week, index: block * MAINTENANCE_BLOCK_WEEKS + position, season, phase: blockPhase(type), cutback: position === 3 })
-        choices.push({ quality: maintenanceChoice(type, position), long: { kind: 'long' } })
+        choices.push({ quality: maintenanceChoice(type, position, week === rhythm), long: { kind: 'long' } })
     }
     return { weeks, choices }
 }

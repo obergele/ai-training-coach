@@ -123,3 +123,12 @@ describe('seasonLabel', () => {
         expect(seasonLabel('2027-01-04')).toBe('Treadmill season until 28 Feb')
     })
 })
+
+describe('buildRunningView: a restarted cutback rhythm (Wave 3 R2)', () => {
+    it('marks the cutback where the restart put it', () => {
+        const rows = [workout('a', '2026-11-16', 1, 'tempo', 9.5), workout('b', '2026-11-23', 1, 'tempo', 9.5)]
+        expect(buildRunningView(input({ workouts: rows })).weeks.map(w => w.markers)).toEqual([[], ['cutback']])
+        const restarted = buildRunningView(input({ plan: { ...PLAN, adjustments: { rhythm_from: '2026-11-16' } }, workouts: rows }))
+        expect(restarted.weeks.map(w => w.markers)).toEqual([['cutback'], []])
+    })
+})

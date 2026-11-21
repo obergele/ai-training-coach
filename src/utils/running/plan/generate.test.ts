@@ -258,3 +258,24 @@ describe('generatePlan: invariants', () => {
         expect(slot(noHr.drafts, '2026-11-23', 1)!.notes).toBe('2 km easy (5:19–6:22/km). 3 × 6 min at 4:38–4:51/km, 2 min easy jog. 1.5 km easy.')
     })
 })
+
+describe('generatePlan: a restarted cutback rhythm (Wave 3 R2)', () => {
+    // A maintenance plan from Monday 2 March 2026: four summer weeks, the first block a distance block.
+    const MAINT: GeneratePlan = {
+        kind: 'maintenance', distance: null, goal_seconds: null, race_date: null, start_week: '2026-03-02', fitness: fitness(45, '2026-02-20'),
+    }
+    const volume = { recent_weekly_km: 24, longest_30d_km: 10 }
+
+    it('makes the restart week a cutback and starts a new block the week after', () => {
+        const usual = generatePlan({ plan: MAINT, hr: HR, fromWeek: '2026-03-02', volume, existing: [] })
+        expect(usual.weeks.map(w => [w.phase, w.cutback])).toEqual([
+            ['maintenance_distance', false], ['maintenance_distance', false], ['maintenance_distance', false], ['maintenance_distance', true],
+        ])
+        // Without the rhythm in the invariants this throws: the cutback's long run would reset the chain.
+        const restarted = generatePlan({ plan: { ...MAINT, adjustments: { rhythm_from: '2026-03-09' } }, hr: HR, fromWeek: '2026-03-02', volume, existing: [] })
+        expect(restarted.weeks.map(w => [w.phase, w.cutback])).toEqual([
+            ['maintenance_distance', false], ['maintenance_distance', true], ['maintenance_pace', false], ['maintenance_pace', false],
+        ])
+        expect(slot(restarted.drafts, '2026-03-09', 2)!.distance_km).toBeLessThan(slot(restarted.drafts, '2026-03-02', 2)!.distance_km)
+    })
+})

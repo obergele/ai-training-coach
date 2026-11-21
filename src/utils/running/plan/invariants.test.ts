@@ -164,3 +164,29 @@ describe('an earlier goal\'s rows before the start week (Wave 2b B5)', () => {
         expect(checkPlanInvariants([...oldPeak, ...short], shortCtx)).toEqual([])
     })
 })
+
+describe('checkPlanInvariants: a restarted cutback rhythm (Wave 3 R2)', () => {
+    const M = (week: string, long: number, easy: number): PlanWorkout[] => [
+        row(week, 1, 'maintenance_distance', 'tempo', 8),
+        row(week, 2, 'maintenance_distance', 'long', long),
+        row(week, 3, 'maintenance_distance', 'easy_strides', easy),
+    ]
+    // 8 March is a cutback only under a restart there; 22 March only under the start week's rhythm.
+    const weeks = [...M('2027-03-01', 8.5, 4), ...M('2027-03-08', 6.5, 4), ...M('2027-03-15', 9, 5), ...M('2027-03-22', 9.5, 5)]
+    const mctx: InvariantContext = {
+        ...ctx,
+        plan: { kind: 'maintenance', distance: null, race_date: null, start_week: '2027-03-01' },
+        volume: { recent_weekly_km: 20.5, longest_30d_km: 8 },
+    }
+
+    it('chains through a week the start rhythm does not cut back', () => {
+        expect(checkPlanInvariants(weeks, mctx)).toEqual([
+            '2: week 2027-03-15 long run 9 km is over its limit 7.15 km',
+            '3: week 2027-03-15 totals 22.00 km, over 1.1 × 18.50 km',
+        ])
+    })
+
+    it('skips the restart week like any cutback', () => {
+        expect(checkPlanInvariants(weeks, { ...mctx, plan: { ...mctx.plan, rhythm_from: '2027-03-08' } })).toEqual([])
+    })
+})

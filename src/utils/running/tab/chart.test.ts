@@ -52,3 +52,15 @@ describe('weeklyDistanceSeries (§9.3)', () => {
         expect(byWeek.get('2026-11-23')!.marker).toBeNull()
     })
 })
+
+describe('weeklyDistanceSeries: a restarted cutback rhythm (Wave 3 R2)', () => {
+    it('marks the cutback where the restart put it', () => {
+        const plan = { kind: 'race' as const, start_week: '2026-11-02', race_date: '2027-03-14', adjustments: { rhythm_from: '2026-11-16' } }
+        const rows = [
+            { week_start: '2026-11-16', distance_km: 20, kind: 'tempo' as const, phase: 'build' as const },
+            { week_start: '2026-11-23', distance_km: 20, kind: 'tempo' as const, phase: 'build' as const },
+        ]
+        const series = weeklyDistanceSeries([], rows, plan, '2026-11-25')
+        expect(series.filter(w => w.marker === 'cutback').map(w => w.week_start)).toEqual(['2026-11-16'])
+    })
+})

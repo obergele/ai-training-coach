@@ -1,7 +1,7 @@
 import { EASY_MIN_KM, LONGEST_FLOOR_KM, PEAK_LONG_KM, RACE_DISTANCE_M, RACE_WEEK_EASY_MIN, RACE_WEEK_EASY_STRIDES_MIN, RACE_WEEK_FACTOR, TAPER_WEEK_FACTOR, LONG_RAMP, LONG_STEP_KM } from './constants'
 import { maintenanceCeilingKm } from './maintenance'
-import { isCutbackWeek } from './phases'
-import { seasonOf, slotsOf, weekStartOf, weeksBetween } from './season'
+import { isCutbackWeek, rhythmIndex } from './phases'
+import { seasonOf, slotsOf, weekStartOf } from './season'
 import type { Phase, PlanKind, PlanWorkout, RaceDistance, VolumeInputs } from './types'
 import { KM_EPSILON, rampFactor } from './volume'
 
@@ -13,7 +13,7 @@ import { KM_EPSILON, rampFactor } from './volume'
  */
 
 export type InvariantContext = {
-    plan: { kind: PlanKind; distance: RaceDistance | null; race_date: string | null; start_week: string }
+    plan: { kind: PlanKind; distance: RaceDistance | null; race_date: string | null; start_week: string; rhythm_from?: string | null }
     /** The first week the change touched: the long-run, ramp and taper checks start here. */
     fromWeek: string
     /** The references for the first week from `fromWeek` (§6.7: every regeneration re-anchors on actual runs). */
@@ -73,7 +73,7 @@ export function checkPlanInvariants(workouts: readonly PlanWorkout[], ctx: Invar
         const rows = byWeek.get(week)!
         const phase = rows[0].phase
         const progressing = PROGRESSING.includes(phase)
-        const cutback = isCutbackWeek(weeksBetween(ctx.plan.start_week, week), phase)
+        const cutback = isCutbackWeek(rhythmIndex(ctx.plan.start_week, week, ctx.plan.rhythm_from ?? null), phase)
         const long = slot(rows, 2)
         const easy = slot(rows, 3)
         const peak = isLong(long)
