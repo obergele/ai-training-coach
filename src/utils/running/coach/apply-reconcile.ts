@@ -6,14 +6,16 @@ import { extensionFrom } from '@/utils/running/plan/maintenance'
 import { loadWorkouts, regeneratePlan } from '@/utils/running/plan/persist'
 import { addDays, nextMonday } from '@/utils/running/plan/season'
 import type { RunningPlanRow } from '@/utils/running/plan/types'
-import { reconcile, type AppliedStep, type ReconcileActivity, type ReconcileLap } from './reconcile'
+import { reconcile, type AppliedStep, type ReconcileActivity } from './reconcile'
+import { SIGNAL_LAP_COLUMNS, toSignalLap } from './review-load'
+import type { SignalLap } from './shape'
 
 /**
  * The reconcile against the database (running plan spec §7.2): reads what
- * `reconcile` needs, writes what it decided, regenerates once, extends a
- * maintenance plan, and stamps `reviewed_at`. Wave 2a has no review call, so
- * a run with something new is `done` here; Wave 3 puts the Claude call
- * between the code steps and the stamp.
+ * `reconcile` needs, writes what it decided, regenerates once, and extends a
+ * maintenance plan. It never stamps `reviewed_at`: the review does, by its
+ * status (§11, Wave 3 R19), and every step here replays idempotently on a
+ * retry (Wave 2a).
  *
  * Every write runs under the caller's session and names user_id. A database
  * error throws `Error('<table> <step>: <code>')`; the stage records it.
@@ -27,13 +29,28 @@ export type ApplyReconcileOptions = {
     /** The stage fetched changed Garmin HR values; it stores them after this returns. Regenerate from next Monday even with nothing else new. */
     hrChanged: boolean
     now: () => Date
+    /** R20: holds the steps decided, from before the first write, so a throw still records them. */
+    progress?: { applied: AppliedStep[] }
+}
+
+/** A run the review covers: matched (workout_id set) or unplanned, with its full laps. */
+export type ReviewRun = {
+    garmin_activity_id: number
+    date: string
+    sport: string | null
+    distance_km: number | null
+    laps: SignalLap[]
+    workout_id: string | null
 }
 
 export type ApplyReconcileResult = {
-    status: 'done' | 'nothing_to_review'
     applied: AppliedStep[]
     /** The Garmin activity ids processed, for `running_reviews.activities`. */
     activities: number[]
+    /** The runs the review covers (R18): never a held race-day run. */
+    runs: ReviewRun[]
+    /** The plan as the reconcile left it: its fitness, kind and start week after any re-anchor or transition. */
+    plan: RunningPlanRow
 }
 
 /** Older runs than this change no detraining factor: past 72 days it is flat. */
@@ -57,24 +74,17 @@ export async function applyReconcile(supabase: SupabaseClient, userId: string, o
     if (pending.error) throw new Error(`garmin_activities read: ${pending.error.code}`)
     const ids = (pending.data ?? []).map(a => Number(a.garmin_activity_id))
 
-    const lapsById = new Map<number, ReconcileLap[]>()
+    const lapsById = new Map<number, SignalLap[]>()
     if (ids.length > 0) {
         const laps = await supabase
             .from('garmin_activity_laps')
-            .select('garmin_activity_id, lap_index, duration_seconds, moving_seconds, distance_m, intensity_type, wkt_step_index')
+            .select(SIGNAL_LAP_COLUMNS)
             .eq('user_id', userId)
             .in('garmin_activity_id', ids)
         if (laps.error) throw new Error(`garmin_activity_laps read: ${laps.error.code}`)
         for (const l of laps.data ?? []) {
             const id = Number(l.garmin_activity_id)
-            lapsById.set(id, [...(lapsById.get(id) ?? []), {
-                lap_index: l.lap_index as number,
-                duration_seconds: l.duration_seconds === null ? null : Number(l.duration_seconds),
-                moving_seconds: l.moving_seconds === null ? null : Number(l.moving_seconds),
-                distance_m: l.distance_m === null ? null : Number(l.distance_m),
-                intensity_type: l.intensity_type as string | null,
-                wkt_step_index: l.wkt_step_index as number | null,
-            }])
+            lapsById.set(id, [...(lapsById.get(id) ?? []), toSignalLap(l as unknown as Record<string, unknown>)])
         }
     }
 
@@ -127,6 +137,7 @@ export async function applyReconcile(supabase: SupabaseClient, userId: string, o
         pendingDates: (unsynced.data ?? []).map(a => localDate(a.started_at as string)),
     })
     const applied = [...outcome.applied]
+    if (opts.progress) opts.progress.applied = applied
 
     for (const m of outcome.matches) {
         const { error } = await supabase
@@ -186,15 +197,11 @@ export async function applyReconcile(supabase: SupabaseClient, userId: string, o
         }
     }
 
-    if (outcome.reviewed.length > 0) {
-        const { error } = await supabase
-            .from('garmin_activities')
-            .update({ reviewed_at: stamp })
-            .eq('user_id', userId)
-            .in('garmin_activity_id', outcome.reviewed)
-        if (error) throw new Error(`garmin_activities reviewed: ${error.code}`)
-    }
-
-    const somethingNew = outcome.reviewed.length > 0 || outcome.missed.length > 0
-    return { status: somethingNew ? 'done' : 'nothing_to_review', applied, activities: outcome.reviewed }
+    const workoutOf = new Map(outcome.matches.map(m => [m.garmin_activity_id, m.workout_id]))
+    const reviewed = new Set(outcome.reviewed)
+    const runs: ReviewRun[] = activities.filter(a => reviewed.has(a.garmin_activity_id)).map(a => ({
+        garmin_activity_id: a.garmin_activity_id, date: a.date, sport: a.sport, distance_km: a.distance_km,
+        laps: lapsById.get(a.garmin_activity_id) ?? [], workout_id: workoutOf.get(a.garmin_activity_id) ?? null,
+    }))
+    return { applied, activities: outcome.reviewed, runs, plan }
 }

@@ -6,8 +6,9 @@ import type { fetchHrInputs } from '@/utils/garmin/hr'
 import type { syncLaps } from '@/utils/garmin/laps'
 import { SupabaseTokenStore } from '@/utils/garmin/token-store'
 import type { RunningPlanRow } from '@/utils/running/plan/types'
-import type { applyReconcile } from './apply-reconcile'
+import type { applyReconcile, ApplyReconcileResult } from './apply-reconcile'
 import { HR_FETCH_SLICE_MS, LAP_SYNC_SLICE_MS, runRunningCoach, type RunningCoachDeps } from './run'
+import type { runReview, ReviewOutcome } from './review'
 
 const stackIsUp = await checkStackIsUp()
 
@@ -24,12 +25,21 @@ describe.skipIf(!stackIsUp)('runRunningCoach', () => {
     const now = () => start
     let save: MockInstance<SupabaseTokenStore['save']>
 
+    const NOTHING: ReviewOutcome = {
+        status: 'nothing_to_review', summary: null, applied: [], signals: null, brief: null, output: null, violations: null,
+        model: null, input_tokens: null, output_tokens: null, error: null, warnings: [],
+    }
+    const reviewing = (over: Partial<ReviewOutcome> = {}) => vi.fn<typeof runReview>().mockResolvedValue({ ...NOTHING, ...over })
+    const reconciled = (over: Partial<ApplyReconcileResult> = {}) =>
+        vi.fn<typeof applyReconcile>().mockImplementation(async (_s, _u, opts) => ({ applied: [], activities: [], runs: [], plan: opts.plan, ...over }))
+
     /** Deps that do nothing: no laps, no HR, nothing to review. Override one at a time. */
     function deps(over: Partial<RunningCoachDeps> = {}): RunningCoachDeps {
         return {
             syncLaps: vi.fn<typeof syncLaps>().mockResolvedValue({ synced: 0, warnings: [], error: null }),
             fetchHrInputs: vi.fn<typeof fetchHrInputs>().mockResolvedValue({ values: { max: null, lthr: null }, warnings: [] }),
-            applyReconcile: vi.fn<typeof applyReconcile>().mockResolvedValue({ status: 'nothing_to_review', applied: [], activities: [] }),
+            applyReconcile: reconciled(),
+            review: reviewing(),
             ...over,
         }
     }
@@ -63,7 +73,7 @@ describe.skipIf(!stackIsUp)('runRunningCoach', () => {
     }
 
     const args = (plannerRunId: string, client: GarminClient | null) =>
-        ({ client, plannerRunId, today: '2026-11-19', timezone: 'Europe/Helsinki', now })
+        ({ client, plannerRunId, today: '2026-11-19', timezone: 'Europe/Helsinki', now, deadline: start.getTime() + 260_000 })
 
     let noPlan: Awaited<ReturnType<typeof makeUser>>
     let withPlan: Awaited<ReturnType<typeof makeUser>>
@@ -173,9 +183,8 @@ describe.skipIf(!stackIsUp)('runRunningCoach', () => {
         it('fetches HR into the plan without touching a manual value, and hands the plan to the reconcile', async () => {
             const d = deps({
                 fetchHrInputs: vi.fn<typeof fetchHrInputs>().mockResolvedValue({ values: { max: 190, lthr: 172 }, warnings: [] }),
-                applyReconcile: vi.fn<typeof applyReconcile>().mockResolvedValue({
-                    status: 'done', applied: [{ step: 'unplanned', garmin_activity_id: 7 }], activities: [7],
-                }),
+                applyReconcile: reconciled({ applied: [{ step: 'unplanned', garmin_activity_id: 7 }], activities: [7] }),
+                review: reviewing({ status: 'done' }),
             })
             const client = new GarminClient()
             const result = await runRunningCoach(withPlan.user, withPlan.userId, args(withPlan.plannerRunId, client), d)
@@ -263,7 +272,7 @@ describe.skipIf(!stackIsUp)('runRunningCoach', () => {
             expect(await hrOf()).toEqual({ ...manualOnly, lthr: { value: 172, source: 'garmin' } })
         })
 
-        it("keeps the reconcile's status when the HR write then fails, and says so in a warning", async () => {
+        it("keeps the review's status when the HR write then fails, and says so in a warning", async () => {
             // Its own user, so the fetched HR is a change and the stage attempts the write.
             const fresh = await makeUser(true)
             // The stage's running_plans update is turned into a real CHECK violation (23514); every other query passes through.
@@ -283,7 +292,8 @@ describe.skipIf(!stackIsUp)('runRunningCoach', () => {
             try {
                 const d = deps({
                     fetchHrInputs: vi.fn<typeof fetchHrInputs>().mockResolvedValue({ values: { max: 190, lthr: 172 }, warnings: [] }),
-                    applyReconcile: vi.fn<typeof applyReconcile>().mockResolvedValue({ status: 'done', applied: [], activities: [] }),
+                    applyReconcile: reconciled(),
+                    review: reviewing({ status: 'done' }),
                 })
                 const result = await runRunningCoach(fresh.user, fresh.userId, args(fresh.plannerRunId, new GarminClient()), d)
 
@@ -303,13 +313,14 @@ describe.skipIf(!stackIsUp)('runRunningCoach', () => {
             const d = deps({
                 fetchHrInputs: vi.fn<typeof fetchHrInputs>().mockResolvedValue({ values: { max: 190, lthr: 172 }, warnings: [] }),
                 // The Running tab saves a manual resting HR while the stage sits between its read and its write.
-                applyReconcile: vi.fn<typeof applyReconcile>().mockImplementation(async () => {
+                applyReconcile: vi.fn<typeof applyReconcile>().mockImplementation(async (_s, _u, opts) => {
                     const { error } = await admin.from('running_plans')
                         .update({ hr: { max: { value: 186, source: 'manual' }, rest: { value: 52, source: 'manual' } } })
                         .eq('user_id', fresh.userId)
                     expect(error).toBeNull()
-                    return { status: 'done', applied: [], activities: [] }
+                    return { applied: [], activities: [], runs: [], plan: opts.plan }
                 }),
+                review: reviewing({ status: 'done' }),
             })
             const result = await runRunningCoach(fresh.user, fresh.userId, args(fresh.plannerRunId, new GarminClient()), d)
 
@@ -320,6 +331,57 @@ describe.skipIf(!stackIsUp)('runRunningCoach', () => {
                 rest: { value: 52, source: 'manual' },
                 lthr: { value: 172, source: 'garmin' },
             })
+        })
+
+        it('hands the review the reconciled plan and runs, and records what it did', async () => {
+            const fresh = await makeUser(true)
+            const run = { garmin_activity_id: 7, date: '2026-11-18', sport: 'running', distance_km: 8, laps: [], workout_id: null }
+            const applied = [{ step: 'op' as const, op: 'cutback_next_week' as const, week: '2026-11-23' }]
+            const d = deps({
+                applyReconcile: reconciled({ applied: [{ step: 'unplanned', garmin_activity_id: 7 }], activities: [7], runs: [run] }),
+                review: reviewing({ status: 'done', summary: 'A good week.', applied, model: 'claude-opus-5-5', input_tokens: 900, output_tokens: 200, violations: ['x'] }),
+            })
+            const result = await runRunningCoach(fresh.user, fresh.userId, args(fresh.plannerRunId, new GarminClient()), d)
+
+            const call = vi.mocked(d.review).mock.calls[0][2]
+            expect(call).toMatchObject({ runs: [run], today: '2026-11-19', deadline: start.getTime() + 260_000 })
+            expect(call.plan.user_id).toBe(fresh.userId)
+            expect(result).toMatchObject({ status: 'done', summary: 'A good week.' })
+            const row = await admin.from('running_reviews').select('status, applied, summary, model, input_tokens, output_tokens, violations').eq('id', result.reviewId!).single()
+            expect(row.data).toEqual({
+                status: 'done', applied: [{ step: 'unplanned', garmin_activity_id: 7 }, ...applied], summary: 'A good week.',
+                model: 'claude-opus-5-5', input_tokens: 900, output_tokens: 200, violations: ['x'],
+            })
+        })
+
+        it("ends every slice 140 s before the Morning Coach's deadline (R17)", async () => {
+            const d = deps()
+            const tight = { ...args(withPlan.plannerRunId, new GarminClient()), deadline: start.getTime() + 150_000 }
+            await runRunningCoach(withPlan.user, withPlan.userId, tight, d)
+            expect(vi.mocked(d.syncLaps).mock.calls[0][3]).toMatchObject({ deadline: start.getTime() + 10_000 })
+            expect(vi.mocked(d.fetchHrInputs).mock.calls[0][1]).toMatchObject({ deadline: start.getTime() + 10_000 })
+        })
+
+        it('records the steps the reconcile decided when it then throws (R20)', async () => {
+            const d = deps({
+                applyReconcile: vi.fn<typeof applyReconcile>().mockImplementation(async (_s, _u, opts) => {
+                    opts.progress!.applied = [{ step: 'missed', workout_id: 'w1' }]
+                    throw new Error('running_workouts missed: 23514')
+                }),
+            })
+            const result = await runRunningCoach(withPlan.user, withPlan.userId, args(withPlan.plannerRunId, new GarminClient()), d)
+            expect(d.review).not.toHaveBeenCalled()
+            expect(await reviewRow(result.reviewId!)).toMatchObject({
+                status: 'failed_retryable', error: 'running_workouts missed: 23514', applied: [{ step: 'missed', workout_id: 'w1' }],
+            })
+        })
+
+        it('records a review that throws as failed_retryable, by its step', async () => {
+            const d = deps({ review: vi.fn<typeof runReview>().mockRejectedValue(new Error('running_workouts signals: 42501')) })
+            const result = await runRunningCoach(withPlan.user, withPlan.userId, args(withPlan.plannerRunId, new GarminClient()), d)
+            expect(result.status).toBe('failed_retryable')
+            expect(await reviewRow(result.reviewId!)).toMatchObject({ status: 'failed_retryable', error: 'running_workouts signals: 42501' })
+            expect(save).toHaveBeenCalledTimes(1)
         })
     })
 })

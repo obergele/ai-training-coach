@@ -1,4 +1,4 @@
-import { describe, it, expect, afterAll } from 'vitest'
+import { describe, it, expect, afterAll, vi } from 'vitest'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { PASSWORD, checkStackIsUp, makeAdminClient, signIn } from '@/test/competition-fixtures'
 import { loadWorkouts, regeneratePlan } from '@/utils/running/plan/persist'
@@ -73,7 +73,7 @@ describe.skipIf(!stackIsUp)('applyReconcile', () => {
         return data as RunningPlanRow
     }
 
-    it('matches a run, marks the rest of an ended week missed and stamps reviewed_at; then has nothing to review', async () => {
+    it('matches a run and marks the rest of an ended week missed, stamping nothing; a replay matches the same row', async () => {
         // An anchor three days before the run: no detraining gap.
         const { user, userId, plan } = await withPlan({ kind: 'race', distance: 'half', goal_seconds: 6000, race_date: '2027-04-11', start_week: '2026-11-16', fitness: { ...FITNESS, date: '2026-11-15' } })
         await regeneratePlan(user, userId, plan, { fromWeek: '2026-11-16', today: '2026-11-16', timezone: TZ, now: at('2026-11-16T06:00:00Z') })
@@ -82,7 +82,6 @@ describe.skipIf(!stackIsUp)('applyReconcile', () => {
         const run = await seedRun(userId, '2026-11-18T06:00:00Z', long.distance_km)
 
         const first = await applyReconcile(user, userId, { plan, today: '2026-11-26', timezone: TZ, hrChanged: false, now: at('2026-11-26T06:00:00Z') })
-        expect(first.status).toBe('done')
         expect(first.activities).toEqual([run])
         expect(first.applied).toEqual([
             { step: 'match', garmin_activity_id: run, workout_id: long.id, via: 'week' },
@@ -92,10 +91,12 @@ describe.skipIf(!stackIsUp)('applyReconcile', () => {
         const after = (await loadWorkouts(user, userId, plan.id)).filter(w => w.week_start === '2026-11-16')
         expect(after.map(w => [w.slot, w.status])).toEqual([[1, 'missed'], [2, 'completed'], [3, 'missed']])
         expect(after.find(w => w.slot === 2)).toMatchObject({ garmin_activity_id: run, actual: { distance_km: long.distance_km, avg_hr: 150, flags: [] } })
-        expect(await reviewedAt(userId, run)).toBe('2026-11-26T06:00:00+00:00')
+        expect(first.runs).toEqual([expect.objectContaining({ garmin_activity_id: run, workout_id: long.id, date: '2026-11-18' })])
+        expect(await reviewedAt(userId, run)).toBeNull() // The review stamps it (R20).
 
         const second = await applyReconcile(user, userId, { plan, today: '2026-11-26', timezone: TZ, hrChanged: false, now: at('2026-11-26T07:00:00Z') })
-        expect(second).toEqual({ status: 'nothing_to_review', applied: [], activities: [] })
+        // The run is still unreviewed, so the replay matches it to the row that already carries it.
+        expect(second).toMatchObject({ applied: [{ step: 'match', garmin_activity_id: run, workout_id: long.id, via: 'existing' }], activities: [run] })
     })
 
     it('marks nothing missed in a week whose run is still waiting for its laps, and does once they arrive', async () => {
@@ -106,7 +107,7 @@ describe.skipIf(!stackIsUp)('applyReconcile', () => {
         const run = await seedUnsyncedRun(userId, '2026-11-18T06:00:00Z', long.distance_km)
 
         const waiting = await applyReconcile(user, userId, { plan, today: '2026-11-26', timezone: TZ, hrChanged: false, now: at('2026-11-26T06:00:00Z') })
-        expect(waiting).toEqual({ status: 'nothing_to_review', applied: [], activities: [] })
+        expect(waiting).toMatchObject({ applied: [], activities: [], runs: [] })
         expect((await loadWorkouts(user, userId, plan.id)).filter(w => w.week_start === '2026-11-16').map(w => w.status)).toEqual(['planned', 'planned', 'planned'])
 
         const synced = await admin.from('garmin_activities').update({ laps_synced_at: '2026-11-27T05:00:00Z' }).eq('user_id', userId).eq('garmin_activity_id', run)
@@ -199,7 +200,7 @@ describe.skipIf(!stackIsUp)('applyReconcile', () => {
         expect(retry.applied).toContainEqual({ step: 'reanchor_skipped', garmin_activity_id: run, reason: 'already anchored' })
         expect(retry.applied.some(s => s.step === 'maintenance')).toBe(false)
         expect((await planRow(userId)).fitness).toEqual(stored.fitness)
-        expect(await reviewedAt(userId, run)).toBe('2026-11-30T13:00:00+00:00')
+        expect(await reviewedAt(userId, run)).toBeNull()
     })
 
     it('adds a maintenance block when fewer than two weeks of planned workouts remain', async () => {
@@ -207,7 +208,6 @@ describe.skipIf(!stackIsUp)('applyReconcile', () => {
         await regeneratePlan(user, userId, plan, { fromWeek: '2026-11-02', today: '2026-11-02', timezone: TZ, now: at('2026-11-02T06:00:00Z') })
 
         const out = await applyReconcile(user, userId, { plan, today: '2026-11-26', timezone: TZ, hrChanged: false, now: at('2026-11-26T06:00:00Z') })
-        expect(out.status).toBe('done')
         expect(out.applied.filter(s => s.step === 'missed')).toHaveLength(9)
         expect(out.applied.at(-1)).toEqual({ step: 'extend', from_week: '2026-11-30' })
         const rows = await loadWorkouts(user, userId, plan.id)
@@ -222,8 +222,31 @@ describe.skipIf(!stackIsUp)('applyReconcile', () => {
         const withHr: RunningPlanRow = { ...plan, hr: { max: { value: 190, source: 'garmin' }, lthr: { value: 172, source: 'garmin' } } }
 
         const out = await applyReconcile(user, userId, { plan: withHr, today: '2026-11-26', timezone: TZ, hrChanged: true, now: at('2026-11-26T06:00:00Z') })
-        expect(out).toEqual({ status: 'nothing_to_review', applied: [{ step: 'regenerate', from_week: '2026-11-30' }], activities: [] })
+        expect(out).toMatchObject({ applied: [{ step: 'regenerate', from_week: '2026-11-30' }], activities: [], runs: [] })
         const tempo = (await loadWorkouts(user, userId, plan.id)).find(w => w.kind === 'tempo')!
         expect(tempo.notes).toContain('158–167 bpm')
+    })
+
+    it('reports the steps it decided before a write fails (R20)', async () => {
+        const { user, userId, plan } = await withPlan({ kind: 'race', distance: 'half', goal_seconds: 6000, race_date: '2027-04-11', start_week: '2026-11-16', fitness: { ...FITNESS, date: '2026-11-15' } })
+        await regeneratePlan(user, userId, plan, { fromWeek: '2026-11-16', today: '2026-11-16', timezone: TZ, now: at('2026-11-16T06:00:00Z') })
+        const progress = { applied: [] as Awaited<ReturnType<typeof applyReconcile>>['applied'] }
+        // Every running_workouts update now writes an impossible date, so the first write (the missed one) fails (22007).
+        const realFrom = user.from.bind(user)
+        const spy = vi.spyOn(user, 'from').mockImplementation((table: string) => {
+            const builder = realFrom(table)
+            if (table === 'running_workouts') {
+                const realUpdate = builder.update.bind(builder)
+                vi.spyOn(builder, 'update').mockImplementation(() => realUpdate({ week_start: 'not a date' }))
+            }
+            return builder
+        })
+        try {
+            await expect(applyReconcile(user, userId, { plan, today: '2026-11-26', timezone: TZ, hrChanged: false, now: at('2026-11-26T06:00:00Z'), progress }))
+                .rejects.toThrow(/^running_workouts missed: /)
+            expect(progress.applied.filter(s => s.step === 'missed')).toHaveLength(3)
+        } finally {
+            spy.mockRestore()
+        }
     })
 })
