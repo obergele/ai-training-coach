@@ -1,0 +1,497 @@
+{
+  "today": {
+    "date": "2026-03-18",
+    "weekday": "Wednesday",
+    "timezone": "Europe/Helsinki"
+  },
+  "plan": {
+    "kind": "maintenance",
+    "distance": null,
+    "goal_seconds": null,
+    "race_date": null,
+    "weeks_to_race": null,
+    "phase": "maintenance_distance",
+    "fitness": {
+      "vdot": 45,
+      "source": "manual",
+      "confidence": "high",
+      "date": "2026-02-20"
+    },
+    "goal_status": null,
+    "zones": {
+      "easy_cap": 153,
+      "tempo": [
+        158,
+        167
+      ],
+      "intervals": [
+        170,
+        180
+      ],
+      "source": "lthr"
+    },
+    "paces": {
+      "E": [
+        319,
+        382
+      ],
+      "T": [
+        278,
+        291
+      ],
+      "I": [
+        251,
+        257
+      ],
+      "goal": null
+    }
+  },
+  "reviewed": [
+    {
+      "date": "2026-03-16",
+      "environment": "outdoor",
+      "sport": "running",
+      "softened": false,
+      "workout": {
+        "id": "2026-03-16:1",
+        "kind": "tempo",
+        "title": "2×10 min",
+        "structure": {
+          "segments": [
+            {
+              "label": "Warm-up",
+              "steps": [
+                {
+                  "kind": "warmup",
+                  "distance_m": 2000,
+                  "hr_max": 153
+                }
+              ]
+            },
+            {
+              "label": "Main",
+              "repeat": 2,
+              "steps": [
+                {
+                  "kind": "work",
+                  "seconds": 600,
+                  "hr_range": [
+                    158,
+                    167
+                  ],
+                  "pace_s_per_km": [
+                    278,
+                    278
+                  ]
+                },
+                {
+                  "kind": "recover",
+                  "seconds": 120
+                }
+              ]
+            },
+            {
+              "label": "Cool-down",
+              "steps": [
+                {
+                  "kind": "cooldown",
+                  "distance_m": 1500,
+                  "hr_max": 153
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "laps": [
+        {
+          "i": 1,
+          "km": 1,
+          "sec": 456,
+          "pace": 456,
+          "hr": 130,
+          "max_hr": 145,
+          "cad": 169,
+          "gain": 6,
+          "type": "WARMUP",
+          "step": 0
+        },
+        {
+          "i": 2,
+          "km": 0.87,
+          "sec": 444,
+          "pace": 510,
+          "hr": 140,
+          "max_hr": 155,
+          "cad": 149,
+          "gain": 4,
+          "type": "WARMUP",
+          "step": 0
+        },
+        {
+          "i": 3,
+          "km": 1,
+          "sec": 319,
+          "pace": 319,
+          "hr": 160,
+          "max_hr": 165,
+          "cad": 181,
+          "gain": 4,
+          "type": "ACTIVE",
+          "step": 1
+        },
+        {
+          "i": 4,
+          "km": 0.83,
+          "sec": 281,
+          "pace": 339,
+          "hr": 170,
+          "max_hr": 170,
+          "cad": 182,
+          "gain": 0,
+          "type": "ACTIVE",
+          "step": 1
+        },
+        {
+          "i": 5,
+          "km": 0.18,
+          "sec": 120,
+          "pace": 667,
+          "hr": 145,
+          "max_hr": 170,
+          "cad": 88,
+          "gain": 0,
+          "type": "RECOVERY",
+          "step": 2
+        },
+        {
+          "i": 6,
+          "km": 1,
+          "sec": 347,
+          "pace": 347,
+          "hr": 160,
+          "max_hr": 170,
+          "cad": 181,
+          "gain": 8,
+          "type": "ACTIVE",
+          "step": 1
+        },
+        {
+          "i": 7,
+          "km": 0.71,
+          "sec": 253,
+          "pace": 356,
+          "hr": 170,
+          "max_hr": 170,
+          "cad": 182,
+          "gain": 0,
+          "type": "ACTIVE",
+          "step": 1
+        },
+        {
+          "i": 8,
+          "km": 0.17,
+          "sec": 120,
+          "pace": 706,
+          "hr": 145,
+          "max_hr": 170,
+          "cad": 66,
+          "gain": 0,
+          "type": "RECOVERY",
+          "step": 2
+        },
+        {
+          "i": 9,
+          "km": 1,
+          "sec": 376,
+          "pace": 376,
+          "hr": 160,
+          "max_hr": 165,
+          "cad": 180,
+          "gain": 7,
+          "type": "ACTIVE",
+          "step": 1
+        },
+        {
+          "i": 10,
+          "km": 0.58,
+          "sec": 224,
+          "pace": 386,
+          "hr": 165,
+          "max_hr": 165,
+          "cad": 181,
+          "gain": 1,
+          "type": "ACTIVE",
+          "step": 1
+        },
+        {
+          "i": 11,
+          "km": 0.16,
+          "sec": 120,
+          "pace": 750,
+          "hr": 145,
+          "max_hr": 165,
+          "cad": 79,
+          "gain": 0,
+          "type": "RECOVERY",
+          "step": 2
+        },
+        {
+          "i": 12,
+          "km": 1,
+          "sec": 559,
+          "pace": 559,
+          "hr": 135,
+          "max_hr": 150,
+          "cad": 133,
+          "gain": 6,
+          "type": "COOLDOWN",
+          "step": 4
+        },
+        {
+          "i": 13,
+          "km": 0.19,
+          "sec": 141,
+          "pace": 742,
+          "hr": 125,
+          "max_hr": 130,
+          "cad": 88,
+          "gain": 7,
+          "type": "COOLDOWN",
+          "step": 4
+        },
+        {
+          "i": 14,
+          "km": 0,
+          "sec": 1,
+          "pace": 333,
+          "hr": 125,
+          "max_hr": 125,
+          "cad": 110,
+          "gain": 0,
+          "type": "ACTIVE",
+          "step": null
+        }
+      ],
+      "signals": {
+        "completion_ratio": 1.12,
+        "hr_share_above_cap": null,
+        "avg_hr": null,
+        "easy_cap": null,
+        "decoupling": null,
+        "work_source": "structure",
+        "reps": 3,
+        "reps_prescribed": 2,
+        "rep_hr": [
+          169.5,
+          169.2,
+          164.4
+        ],
+        "pace_at_hr": 358,
+        "reference": null,
+        "pace_delta_pct": null,
+        "hit_rate": null,
+        "pace_reliable": true,
+        "softened": false,
+        "flags": [
+          "over_ceiling"
+        ]
+      }
+    }
+  ],
+  "missed": [],
+  "history": [
+    {
+      "week_start": "2026-03-02",
+      "slot": 1,
+      "kind": "tempo",
+      "title": "2×10 min",
+      "status": "completed",
+      "flags": []
+    },
+    {
+      "week_start": "2026-03-02",
+      "slot": 2,
+      "kind": "long",
+      "title": "Long run 11 km",
+      "status": "planned",
+      "flags": []
+    },
+    {
+      "week_start": "2026-03-02",
+      "slot": 3,
+      "kind": "easy_strides",
+      "title": "Easy 4.5 km + strides",
+      "status": "planned",
+      "flags": []
+    },
+    {
+      "week_start": "2026-03-09",
+      "slot": 1,
+      "kind": "intervals",
+      "title": "3×4 min",
+      "status": "completed",
+      "flags": []
+    },
+    {
+      "week_start": "2026-03-09",
+      "slot": 2,
+      "kind": "long",
+      "title": "Long run 12 km",
+      "status": "planned",
+      "flags": []
+    },
+    {
+      "week_start": "2026-03-09",
+      "slot": 3,
+      "kind": "easy_strides",
+      "title": "Easy 5 km + strides",
+      "status": "planned",
+      "flags": []
+    },
+    {
+      "week_start": "2026-03-16",
+      "slot": 1,
+      "kind": "tempo",
+      "title": "2×10 min",
+      "status": "completed",
+      "flags": []
+    }
+  ],
+  "readiness": [
+    {
+      "date": "2026-03-18",
+      "resting_hr": 48,
+      "hrv_last_night": 62,
+      "hrv_weekly_avg": 60,
+      "hrv_status": "BALANCED",
+      "sleep_score": 81,
+      "sleep_minutes": 455,
+      "body_battery_wake": 78,
+      "stress_avg": 24,
+      "training_readiness": 70,
+      "training_status": "PRODUCTIVE",
+      "acute_load": 410,
+      "load_ratio": 1.05,
+      "vo2max": 51,
+      "steps": 9000
+    }
+  ],
+  "upcoming": [
+    {
+      "id": "2026-03-16:2",
+      "week_start": "2026-03-16",
+      "slot": 2,
+      "kind": "long",
+      "title": "Long run 13 km",
+      "distance_km": 13,
+      "est_minutes": 76,
+      "intensity": "easy",
+      "phase": "maintenance_distance",
+      "scheduled": "2026-03-19",
+      "eased": false
+    },
+    {
+      "id": "2026-03-16:3",
+      "week_start": "2026-03-16",
+      "slot": 3,
+      "kind": "easy_strides",
+      "title": "Easy 5.5 km + strides",
+      "distance_km": 5.5,
+      "est_minutes": 38,
+      "intensity": "easy",
+      "phase": "maintenance_distance",
+      "scheduled": null,
+      "eased": false
+    },
+    {
+      "id": "2026-03-23:1",
+      "week_start": "2026-03-23",
+      "slot": 1,
+      "kind": "intervals",
+      "title": "3×4 min",
+      "distance_km": 7.91,
+      "est_minutes": 41,
+      "intensity": "hard",
+      "phase": "maintenance_distance",
+      "scheduled": null,
+      "eased": false
+    },
+    {
+      "id": "2026-03-23:2",
+      "week_start": "2026-03-23",
+      "slot": 2,
+      "kind": "long",
+      "title": "Long run 9.5 km",
+      "distance_km": 9.5,
+      "est_minutes": 56,
+      "intensity": "easy",
+      "phase": "maintenance_distance",
+      "scheduled": null,
+      "eased": false
+    },
+    {
+      "id": "2026-03-23:3",
+      "week_start": "2026-03-23",
+      "slot": 3,
+      "kind": "easy_strides",
+      "title": "Easy 4 km + strides",
+      "distance_km": 4,
+      "est_minutes": 29,
+      "intensity": "easy",
+      "phase": "maintenance_distance",
+      "scheduled": null,
+      "eased": false
+    },
+    {
+      "id": "2026-03-30:1",
+      "week_start": "2026-03-30",
+      "slot": 1,
+      "kind": "tempo",
+      "title": "3×10 min",
+      "distance_km": 11,
+      "est_minutes": 56,
+      "intensity": "moderate",
+      "phase": "maintenance_pace",
+      "scheduled": null,
+      "eased": false
+    },
+    {
+      "id": "2026-03-30:2",
+      "week_start": "2026-03-30",
+      "slot": 2,
+      "kind": "long",
+      "title": "Long run 10 km",
+      "distance_km": 10,
+      "est_minutes": 59,
+      "intensity": "easy",
+      "phase": "maintenance_pace",
+      "scheduled": null,
+      "eased": false
+    },
+    {
+      "id": "2026-03-30:3",
+      "week_start": "2026-03-30",
+      "slot": 3,
+      "kind": "easy_strides",
+      "title": "Easy 4 km + strides",
+      "distance_km": 4,
+      "est_minutes": 29,
+      "intensity": "easy",
+      "phase": "maintenance_pace",
+      "scheduled": null,
+      "eased": false
+    }
+  ],
+  "limits": {
+    "max_operations": 3,
+    "min_shorten_fraction": 0.6,
+    "vdot_delta_min": -2,
+    "vdot_delta_max": 0.5,
+    "raise_allowed": false,
+    "cut_allowed": false,
+    "hold_weeks_max": 2,
+    "cutback_allowed": true,
+    "taper_weeks": null
+  }
+}
