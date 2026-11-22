@@ -1,35 +1,26 @@
-import { MAIN_SETS, maintenanceChoice, raceWeekChoices, type QualityChoice, type WeekChoice } from './catalogue'
-import {
-    AFTER_RACE_WINDOW_WEEKS, EASY_MIN_KM, INTENSITY_BY_KIND, MAINTENANCE_BLOCK_WEEKS, PEAK_LONG_KM, RACE_WEEK_STRIDE_COUNT, RECOVERY_MINUTES,
-    STRIDE_COUNT,
-} from './constants'
+import { afterRaceReferences } from './after-race'
+import { MAIN_SETS, raceWeekChoices, type QualityChoice, type WeekChoice } from './catalogue'
+import { INTENSITY_BY_KIND, RACE_WEEK_STRIDE_COUNT, RECOVERY_MINUTES, STRIDE_COUNT } from './constants'
 import { checkPlanInvariants, PROGRESSING } from './invariants'
-import {
-    afterRaceLong, blockEnd, blockPhase, blockTypeOf, maintenanceCeilingKm, maintenanceEasy, maintenanceLong,
-    nextBlockType, type BlockType,
-} from './maintenance'
-import { maintenancePosition, raceWeeks, rhythmRestarts } from './phases'
+import { raceWeeks, rhythmRestarts } from './phases'
 import { renderWorkout } from './render'
-import { addWeeks, environmentOf, seasonOf, slotsOf } from './season'
+import { environmentOf, slotsOf } from './season'
 import {
     easyStructure, estimate, goalPaceOf, longFinishKm, longStructure, qualityStructure, raceStructure, timeTrialStructure,
     type StructureContext,
 } from './structure'
 import type {
-    EffectiveHr, Environment, HoldAdjustment, PlanAdjustments, PlanWeek, PlanWorkout, RunningPlanRow, Slot, Structure, VolumeInputs,
-    WorkoutDraft, WorkoutKind,
+    EffectiveHr, Environment, PlanWeek, PlanWorkout, RunningPlanRow, Slot, Structure, VolumeInputs, WorkoutDraft, WorkoutKind,
 } from './types'
-import {
-    fillEasy, floorHalf, longRunCap, rampFactor, sizeCutbackWeek, sizeProgressingWeek, sizeRaceWeek, sizeTaperWeek, treadmillCapKm,
-    type WeekSizing,
-} from './volume'
+import { sizeRaceWeek, treadmillCapKm } from './volume'
+import { maintenanceLayout, sizeWeek, type GenerationState } from './week-sizing'
 import { buildZones, type LastTimePaces, type Zones } from './zones'
 
 /**
  * The plan generator (running plan spec §3.1, §6). Pure. It builds the
  * workouts of every week from `fromWeek` on, re-anchoring on actual runs for
  * the first of them (§6.7), within the plan's own progression in the
- * after-race window (§6.9), and never alters a completed or missed workout:
+ * after-race window (§6.9) (a lead-in drafted, never checked: Wave 6 U7), and never alters a completed or missed workout:
  * such a slot is kept as it is and counts toward its week's volume. Every
  * result is checked with `checkPlanInvariants`; a violation is a bug and
  * throws `PlanInvariantError`.
@@ -63,11 +54,6 @@ export class PlanInvariantError extends Error {
     }
 }
 
-/** The hold a review set (§7.6 hold_progression, Wave 3 R2) when it covers this week; an ended hold is ignored. */
-export function activeHold(adjustments: PlanAdjustments | undefined, week: string): HoldAdjustment | null {
-    const hold = adjustments?.hold
-    return hold && week >= hold.from_week && week <= hold.until_week ? hold : null
-}
 
 /** What an ease renders a run with (Wave 3 R14): the plan's zones and goal pace, in the run's environment. */
 export function structureContext(plan: GeneratePlan, hr: EffectiveHr, lastTime: LastTimePaces, environment: Environment): StructureContext {
@@ -79,15 +65,6 @@ export function structureContext(plan: GeneratePlan, hr: EffectiveHr, lastTime: 
     }
 }
 
-type State = {
-    first: boolean
-    refLong: number
-    refEasy: number | null
-    lastFullKm: number
-    prevKm: number
-    prevLong: number
-    peak: { km: number; long: number } | null
-}
 
 function makeDraft(week: PlanWeek, slot: Slot, kind: WorkoutKind, environment: Environment, structure: Structure, zones: Zones): WorkoutDraft {
     const { distance_km, est_minutes } = estimate(structure, zones)
@@ -109,44 +86,14 @@ function qualityDraft(week: PlanWeek, choice: QualityChoice, ctx: StructureConte
 
 const weekKm = (rows: readonly { distance_km: number }[]) => Math.round(rows.reduce((s, r) => s + r.distance_km, 0) * 100) / 100
 
-/**
- * The after-race window (spec §6.9; Wave 5 V2). For a few weeks after a race, longest_30d_km still holds
- * the race plan's long runs (only the race itself is left out). So a maintenance generation that starts
- * after the after-race week, and no later than AFTER_RACE_WINDOW_WEEKS after it, takes its long-run
- * references from a lead-in instead: the same generation run from the after-race week, as if every
- * planned long run had been run, with completed and missed long runs as they are. `refLong` is the last
- * progressing, non-cutback long run before `fromWeek`; `prevLong` is the long run of the week before it.
- * Null outside the window. The caller takes the lesser of each and longest_30d_km.
- *
- * The lead-in uses today's volume inputs, so a longest_30d_km that has fallen since the after-race week
- * restarts its progression lower; the caller's `min` bounds the result by it anyway.
- *
- * Null, too, for a plan that starts after its after-race week (Wave 5, final review). generatePlan clamps
- * `fromWeek` up to the plan's start_week, so the lead-in would start inside the window again and recurse
- * until the stack overflowed. No code path stores such a plan today; if one ever did, it would generate
- * without a lead-in.
- */
-function afterRaceReferences(input: GenerateInput, fromWeek: string): { refLong: number; prevLong: number } | null {
-    const afterRace = input.plan.kind === 'maintenance' ? input.plan.adjustments?.after_race : undefined
-    if (!afterRace || afterRace.week < input.plan.start_week) return null
-    if (fromWeek <= afterRace.week || fromWeek > addWeeks(afterRace.week, AFTER_RACE_WINDOW_WEEKS)) return null
-    // This call starts at the after-race week itself, which is outside the window: it takes no lead-in of its own.
-    const lead = generatePlan({ ...input, fromWeek: afterRace.week })
-    const kept = new Map(input.existing.filter(r => r.slot === 2 && r.status !== 'planned').map(r => [r.week_start, r.distance_km]))
-    const drafted = new Map(lead.drafts.filter(d => d.slot === 2).map(d => [d.week_start, d.distance_km]))
-    let refLong = input.volume.longest_30d_km
-    let prevLong = input.volume.longest_30d_km
-    for (const week of lead.weeks) {
-        if (week.week_start >= fromWeek) break
-        const km = kept.get(week.week_start) ?? drafted.get(week.week_start)
-        if (km === undefined) continue
-        prevLong = km
-        if (PROGRESSING.includes(week.phase) && !week.cutback) refLong = km
-    }
-    return { refLong, prevLong }
-}
+/** What draftPlan returns: the result, and what the check of it needs. */
+type Drafted = GenerateResult & { fromWeek: string; refLong: number }
 
-export function generatePlan(input: GenerateInput): GenerateResult {
+/**
+ * Drafts every week from `fromWeek` on, without checking the result (Wave 6 U7). generatePlan checks
+ * what it returns; the after-race lead-in is drafted with this alone, since its drafts are never written.
+ */
+function draftPlan(input: GenerateInput): Drafted {
     const { plan } = input
     const fromWeek = input.fromWeek < plan.start_week ? plan.start_week : input.fromWeek
     const zones = buildZones(plan.fitness.vdot, input.hr, input.lastTime ?? {})
@@ -155,10 +102,11 @@ export function generatePlan(input: GenerateInput): GenerateResult {
     const locked = new Map(input.existing.filter(r => r.status !== 'planned').map(r => [`${r.week_start}:${r.slot}`, r]))
 
     // V2 (Wave 5): inside the after-race window the long-run references stay within the plan's own progression.
-    const lead = afterRaceReferences(input, fromWeek)
+    // U7 (Wave 6): the lead-in is drafted, never checked; only the plan that is written is.
+    const lead = afterRaceReferences(input, fromWeek, draftPlan)
     const longest = input.volume.longest_30d_km
     const refLong = lead ? Math.min(lead.refLong, longest) : longest
-    const state: State = {
+    const state: GenerationState = {
         first: true,
         refLong,
         refEasy: null,
@@ -245,6 +193,13 @@ export function generatePlan(input: GenerateInput): GenerateResult {
         state.first = false
     })
 
+    return { drafts, weeks, treadmillCapKm: tmCap, fromWeek, refLong }
+}
+
+export function generatePlan(input: GenerateInput): GenerateResult {
+    const { plan } = input
+    const { drafts, weeks, treadmillCapKm: tmCap, fromWeek, refLong } = draftPlan(input)
+
     // Check the whole plan as it will stand: earlier weeks as they are, kept slots, then the drafts.
     const plannedDrafts: PlanWorkout[] = drafts.map(d => ({ ...d, status: 'planned' as const }))
     const whole: PlanWorkout[] = [
@@ -262,96 +217,4 @@ export function generatePlan(input: GenerateInput): GenerateResult {
     })
     if (violations.length > 0) throw new PlanInvariantError(violations)
     return { drafts, weeks, treadmillCapKm: tmCap }
-}
-
-/** Slot 2 and slot 3 of a week that is neither recovery nor race week. */
-function sizeWeek(a: {
-    week: PlanWeek
-    qualityKm: number
-    environment: Environment
-    state: State
-    peak: { km: number; long: number }
-    input: GenerateInput
-    tmCap: number
-}): WeekSizing {
-    const { week, qualityKm, environment, state, input, tmCap } = a
-    const summer = week.season === 'summer'
-    const block = blockTypeOf(week.phase)
-    // A taper or cutback long run is a fraction of an earlier one, which may have run outdoors:
-    // it is still held to the peak and, on the treadmill, to 90 minutes (invariant 2).
-    const longCap = floorHalf(Math.min(
-        block ? maintenanceCeilingKm(environment, tmCap) : PEAK_LONG_KM[input.plan.distance!],
-        environment === 'treadmill' ? tmCap : Infinity,
-    ))
-    // A hold (Wave 3 R2) needs no say over these two early returns. A taper week is never held: R13 stops a hold
-    // at the first taper or recovery week. A cutback inside a hold is sized from the week before it, which the hold
-    // already kept at or below its level, so the cutback can only come out smaller.
-    if (week.phase === 'taper') {
-        const sized = sizeTaperWeek({ peakKm: a.peak.km, peakLong: a.peak.long, qualityKm, summer })
-        return { ...sized, long_km: Math.min(sized.long_km, longCap) }
-    }
-    if (week.cutback) {
-        const sized = sizeCutbackWeek({ previousKm: state.prevKm, previousLong: state.prevLong, qualityKm, summer })
-        return { ...sized, long_km: Math.min(sized.long_km, longCap) }
-    }
-
-    let long: number
-    if (block) {
-        long = maintenanceLong(block, state.refLong, environment, maintenanceCeilingKm(environment, tmCap), tmCap)
-        // W14: the after-race week is capped whenever it is generated, not only by the transition.
-        const afterRace = input.plan.adjustments?.after_race
-        if (afterRace && week.week_start === afterRace.week) long = Math.min(long, afterRaceLong(afterRace.peak_long_km))
-    } else {
-        long = longRunCap({ reference: state.refLong, peak: PEAK_LONG_KM[input.plan.distance!], environment, treadmillCapKm: tmCap })
-    }
-    // §7.6 hold_progression (Wave 3 R2): no growth while the hold lasts. The long run and the week stay at
-    // the held level, never above what the caps already allow, and the first week never above its own target.
-    const hold = activeHold(input.plan.adjustments, week.week_start)
-    if (hold) long = Math.min(long, hold.long_km)
-    const rampCap = state.first ? null : rampFactor(week.week_start) * state.lastFullKm
-    const firstTarget = Math.max(input.volume.recent_weekly_km, qualityKm + long + (summer ? EASY_MIN_KM : 0))
-    const cap = hold ? Math.min(rampCap ?? firstTarget, hold.km) : rampCap
-    const target = cap ?? firstTarget
-    const easy = !summer ? null
-        : block && state.refEasy !== null && !state.first ? (hold ? state.refEasy : maintenanceEasy(block, state.refEasy))
-        : fillEasy(target, qualityKm, long)
-    return sizeProgressingWeek({ qualityKm, long, referenceLong: state.refLong, easy, cap })
-}
-
-/**
- * A maintenance plan's weeks from `fromWeek` to the end of its last block
- * (at least the block that holds `fromWeek`; never shorter than what exists).
- * Block types come from the rows that already exist in a block; a new block
- * alternates from the one before it, or starts with distance.
- */
-function maintenanceLayout(input: GenerateInput, fromWeek: string, state: State, tmCap: number): { weeks: PlanWeek[]; choices: WeekChoice[] } {
-    const start = input.plan.start_week
-    const restarts = rhythmRestarts(input.plan.adjustments)
-    // W14: the after-race week's block starts as a distance block whenever its type is not already known.
-    const afterRace = input.plan.adjustments?.after_race ?? null
-    const afterRaceBlock = afterRace ? maintenancePosition(start, afterRace.week, restarts).block : null
-    const known = new Map<number, BlockType>()
-    let lastExisting = fromWeek
-    for (const row of input.existing) {
-        if (row.week_start < start) continue
-        if (row.week_start > lastExisting) lastExisting = row.week_start
-        const type = blockTypeOf(row.phase)
-        if (type && row.week_start < fromWeek) known.set(maintenancePosition(start, row.week_start, restarts).block, type)
-    }
-    const end = blockEnd(start, lastExisting, restarts)
-    const weeks: PlanWeek[] = []
-    const choices: WeekChoice[] = []
-    for (let week = fromWeek; week <= end; week = addWeeks(week, 1)) {
-        const { block, position } = maintenancePosition(start, week, restarts)
-        const season = seasonOf(week)
-        if (!known.has(block)) {
-            const ceiling = maintenanceCeilingKm(environmentOf(season), tmCap)
-            const type = block === afterRaceBlock ? 'distance' : nextBlockType(known.get(block - 1) ?? null, state.refLong, ceiling)
-            known.set(block, type)
-        }
-        const type = known.get(block)!
-        weeks.push({ week_start: week, index: block * MAINTENANCE_BLOCK_WEEKS + position, season, phase: blockPhase(type), cutback: position === 3 })
-        choices.push({ quality: maintenanceChoice(type, position, restarts.includes(week)), long: { kind: 'long' } })
-    }
-    return { weeks, choices }
 }

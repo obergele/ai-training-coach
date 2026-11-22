@@ -226,6 +226,7 @@ export function planReviewOps(output: ReviewOutput, ctx: ReviewContext): OpsPlan
     if (adjustments) plan = { ...plan, adjustments }
 
     // One regeneration from next Monday; the generator checks the whole plan and a violation is the operations' (R5).
+    // The after-race lead-in is never checked (Wave 6 U7), so no violation of its own can land here.
     // Not when hold and cutback both came: the set is already refused, and their adjustments contradict each other.
     let rows: RunningWorkoutRow[] = [...ctx.workouts]
     let regeneration: OpsPlan['regeneration'] = null
