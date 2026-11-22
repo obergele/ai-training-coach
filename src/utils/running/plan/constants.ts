@@ -226,3 +226,7 @@ export const HOLD_WEEKS_MAX = 2
 export const EASY_HR_RANGE_BPM = 20
 /** W5: a single pace widens by this many s/km either side into a pace target, so the watch does not alert all the way through. */
 export const PACE_TARGET_TOLERANCE_S = 5
+/** §10.1: the watch holds the runs of today and the next six days. */
+export const WATCH_WINDOW_DAYS = 7
+/** W4: a workout whose day is this many days past is deleted from Garmin (owner decision 2026-11-22). */
+export const WATCH_PRUNE_DAYS = 14
