@@ -1032,7 +1032,7 @@ Added by the Wave 4 plan (`docs/superpowers/plans/2026-11-22-running-plan-wave-4
   reconcile stores the entry's id too, and deletes the entry before the workout.
 - **Cancelled rows (W3).** A cancelled row survives until both the calendar and the watch have
   removed their copies; whichever finishes last deletes the row. `retirePlanRows` cancels a
-  row holding an event **or** a workout, and deletes only a row holding neither.
+  row holding an event **or** a workout, and deletes only a row holding neither. *(Superseded by U4: the sweep deletes the row.)*
 - **Failures (W8).** A Garmin error stops the reconcile, as a calendar error does. A session
   whose payload cannot be built is skipped, and the others still go.
 
@@ -1046,7 +1046,7 @@ Added by the Wave 5 plan (`docs/superpowers/plans/2026-11-22-running-plan-wave-5
     first, and skips the session.
   - **A removal** writes (clears the ids, or deletes a cancelled row) only while the row still
     holds the workout **and the schedule entry** it read. A row another run has changed since
-    stays tracked, and a later run removes it.
+    stays tracked, and a later run removes it. *(Since U4 a removal only clears; the sweep deletes.)*
 - **Stamp failures (V4).** A database error on either stamp makes the run withdraw what it has
   just put on Garmin, the fresh workout and its entry once scheduled, before it reports the
   error. The accepted residuals below are the cases this does not cover.
@@ -1088,6 +1088,18 @@ Added by the Wave 6 plan (`docs/superpowers/plans/2026-11-22-running-plan-wave-6
   No reconcile decides to delete a row on an earlier read any more. A row stranded by an
   earlier failure goes at the next sweep; before, nothing deleted it for a user with no Google
   connection. This replaces W3's "whichever finishes last deletes the row".
+- **Accepted residuals after Wave 6** (final review; each needs two runs, or a failure, inside one
+  round trip):
+  - **The calendar's pass B 404 clear is not compare-and-set.** Two calendar runs overlapping on
+    an event deleted by hand: one re-inserts and stamps through pass C, then the other's pass-B
+    clear erases that stamp, so the new event is orphaned. Carried to Wave 7.
+  - **A U5 withdrawal that fails** leaves its event on the calendar with no row; the run reports
+    `calendar delete: <status>`.
+  - **A recreate's first stamp that fails** (not lost) inside the U2 race: its stale mark can land
+    before the other run's second stamp, leaving the row "synced" on a deleted workout.
+  - **Token rotation.** A manual save or clear now also loads the stored Garmin tokens and saves
+    them after its writes; overlapping a morning run that rotated them, it can write stale tokens
+    back. The switch and Re-plan already had this.
 - **The calendar's insert stamp (U5; the owner's decision, 2026-11-22).** `syncPlanToCalendar`'s
   pass C writes a new event's id only while the row holds none. A write that matches no row has
   lost it: the session was retired and deleted meanwhile, or another calendar run stamped its own
@@ -1136,7 +1148,7 @@ A softened session sends its softened variant. The spike pins the exact payload 
   which updates the column and runs the reconcile at once.
 - **A manual plan change** (added by the Wave 6 plan, U6; the owner's decision, 2026-11-22).
   The weekly planner's save and **Clear plan** retire sessions that may be on the watch. Each
-  runs the reconcile right after its retire, with the stored tokens, and quietly: the change
+  runs the reconcile once its retire is done (a save, once its new rows are written, so a slow Garmin call never sits between the retire and the insert), with the stored tokens, and quietly: the change
   already stands, nothing new is shown, a failure is logged by step and status, and the next
   morning run reconciles again.
 
