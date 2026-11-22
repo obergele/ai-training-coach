@@ -350,7 +350,7 @@ export async function runMorningPlanner(
             commitments: commitmentSlots(inputs.profile.commitments, clock.today),
             clock,
         })
-        const applied = await applyPlanDiff(supabase, userId, diff, inputs.planRows)
+        const applied = await applyPlanDiff(supabase, userId, diff)
         if (!applied.ok) {
             return await finish('failed_retryable', { sync_error: syncError, brief, output: coach.plan, violations, error: applied.error, ...usage }, { alert: true })
         }

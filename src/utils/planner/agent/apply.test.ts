@@ -50,7 +50,7 @@ describe.skipIf(!stackIsUp)('applyPlanDiff', () => {
             update: [{ id: edited.id, patch: { planned_time: '07:30:00', duration_minutes: 50, title: 'Easy run + strides', notes: '6×20 s strides.', intensity: 'easy' } }],
             cancel: [syncedGone.id, bareGone.id],
             insert: [{ activity_type_id: runId, planned_date: '2026-10-11', planned_time: '09:00:00', duration_minutes: 90, title: 'Long run', notes: 'Easy.', intensity: 'easy', source: 'agent' }],
-        }, [kept, edited, syncedGone, bareGone])
+        })
 
         expect(result.ok).toBe(true)
         if (!result.ok) return
@@ -69,7 +69,7 @@ describe.skipIf(!stackIsUp)('applyPlanDiff', () => {
     })
 
     it('does nothing for an empty diff', async () => {
-        expect(await applyPlanDiff(user, userId, { keep: [], update: [], cancel: [], insert: [] }, [])).toEqual({
+        expect(await applyPlanDiff(user, userId, { keep: [], update: [], cancel: [], insert: [] })).toEqual({
             ok: true,
             changes: { kept: [], updated: [], cancelled: [], inserted: [] },
         })
