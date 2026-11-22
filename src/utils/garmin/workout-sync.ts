@@ -32,12 +32,14 @@ export type WatchSyncOptions = {
     today: string
     /** The morning sync's client, already refreshed. Without one, the stored tokens are loaded. */
     client?: GarminClient | null
-    /** Epoch ms: no Garmin call starts after it. */
+    /** Epoch ms: no row starts after it. */
     deadline?: number
     now?: () => Date
 }
 
 type Bookkeeping = Pick<WatchRow, 'garmin_workout_id' | 'garmin_schedule_id' | 'garmin_synced_at'>
+/** send() found its session deleted mid-run. */
+const SKIPPED = Symbol('skipped')
 const CLEARED: Bookkeeping = { garmin_workout_id: null, garmin_schedule_id: null, garmin_synced_at: null }
 
 /** A connectapi 404 means the workout or the entry is gone already; a 404 from the token refresh says nothing about it. */
@@ -56,7 +58,7 @@ export async function syncWorkoutsToGarmin(supabase: SupabaseClient, userId: str
     // 2. Every row holding a workout, and, while sending is on, the window's run sessions.
     const held = await supabase.from('planned_sessions').select(WATCH_ROW_COLUMNS).eq('user_id', userId).not('garmin_workout_id', 'is', null)
     if (held.error) return fail(`planned_sessions read: ${held.error.code}`)
-    const rows = new Map(((held.data ?? []) as unknown as WatchRow[]).map(row => [row.id, row]))
+    const rows = new Map(((held.data ?? []) as WatchRow[]).map(row => [row.id, row]))
     if (sendToWatch) {
         const live = await supabase
             .from('planned_sessions')
@@ -67,12 +69,23 @@ export async function syncWorkoutsToGarmin(supabase: SupabaseClient, userId: str
             .gte('planned_date', opts.today)
             .lte('planned_date', watchWindowEnd(opts.today))
         if (live.error) return fail(`planned_sessions read: ${live.error.code}`)
-        for (const row of (live.data ?? []) as unknown as WatchRow[]) rows.set(row.id, row)
+        for (const row of (live.data ?? []) as WatchRow[]) rows.set(row.id, row)
     }
     const work = planWatchSync([...rows.values()], { today: opts.today, sendToWatch })
-    if (work.create.length + work.recreate.length + work.remove.length === 0) {
-        return sendToWatch ? { status: 'synced', ...counts } : { status: 'off' }
+    const nothingToDo = work.create.length + work.recreate.length + work.remove.length === 0
+    if (nothingToDo && !sendToWatch) return { status: 'off' }
+
+    // The stored tokens, once: needed for any work, and by a switch that is on, so a missing connection shows.
+    let stored: string | null = null
+    if (!opts.client) {
+        try {
+            stored = await new SupabaseTokenStore(supabase, userId).load()
+        } catch (err) {
+            return fail(err instanceof Error ? err.message : 'token load failed')
+        }
+        if (!stored) return { status: 'disconnected' }
     }
+    if (nothingToDo) return { status: 'synced', ...counts }
 
     // 3. The workouts the payloads are built from: the row's own structure, an eased one included.
     const needed = [...work.create, ...work.recreate].map(row => row.running_workout_id!)
@@ -84,21 +97,14 @@ export async function syncWorkoutsToGarmin(supabase: SupabaseClient, userId: str
             .eq('user_id', userId)
             .in('id', needed)
         if (error) return fail(`running_workouts read: ${error.code}`)
-        for (const workout of (data ?? []) as unknown as PayloadWorkout[]) workouts.set(workout.id, workout)
+        for (const workout of (data ?? []) as PayloadWorkout[]) workouts.set(workout.id, workout)
     }
 
     // 4. The client: the caller's, else one from the stored tokens.
     let client = opts.client ?? null
     if (!client) {
-        let tokens: string | null
-        try {
-            tokens = await new SupabaseTokenStore(supabase, userId).load()
-        } catch (err) {
-            return fail(err instanceof Error ? err.message : 'token load failed')
-        }
-        if (!tokens) return { status: 'disconnected' }
         client = new GarminClient()
-        client.loads(tokens)
+        client.loads(stored!)
     }
     const garmin = client
 
@@ -129,7 +135,10 @@ export async function syncWorkoutsToGarmin(supabase: SupabaseClient, userId: str
     /** W8: null when the session cannot be sent. It is skipped, and a recreate keeps its old workout. */
     const payloadOf = (row: WatchRow): GarminWorkout | null => {
         const workout = workouts.get(row.running_workout_id!)
-        if (!workout) return null
+        if (!workout) {
+            console.error('Watch payload skipped:', `workout ${row.running_workout_id}: not found`)
+            return null
+        }
         try {
             return toGarminWorkout(workout, row)
         } catch (err) {
@@ -139,7 +148,7 @@ export async function syncWorkoutsToGarmin(supabase: SupabaseClient, userId: str
     }
 
     /** W8: create, stamp the id, schedule, then stamp the entry and the version the workout matches. */
-    const send = async (row: WatchRow, payload: GarminWorkout): Promise<string | null> => {
+    const send = async (row: WatchRow, payload: GarminWorkout): Promise<string | typeof SKIPPED | null> => {
         let workoutId: unknown
         try {
             workoutId = (await garmin.post<{ workoutId?: unknown }>('/workout-service/workout', payload))?.workoutId
@@ -147,8 +156,22 @@ export async function syncWorkoutsToGarmin(supabase: SupabaseClient, userId: str
             return `watch create: ${errorStatus(err)}`
         }
         if (typeof workoutId !== 'number') return 'watch create: no id'
-        const first = await stamp(row.id, { garmin_workout_id: workoutId, garmin_schedule_id: null, garmin_synced_at: null })
-        if (first) return first
+        const first = await supabase
+            .from('planned_sessions')
+            .update({ garmin_workout_id: workoutId, garmin_schedule_id: null, garmin_synced_at: null })
+            .eq('id', row.id)
+            .eq('user_id', userId)
+            .select('id')
+        if (first.error) return `planned_sessions stamp: ${first.error.code}`
+        if (!first.data || first.data.length === 0) {
+            // The session went mid-run (the manual planner): take the workout back off Garmin, best effort, and schedule nothing.
+            try {
+                await garmin.delete(`/workout-service/workout/${workoutId}`)
+            } catch {
+                // Ignored: the next run cannot find it by row, and the account's own list shows it.
+            }
+            return SKIPPED
+        }
         let scheduleId: unknown
         try {
             scheduleId = (await garmin.post<{ workoutScheduleId?: unknown }>(`/workout-service/schedule/${workoutId}`, { date: row.planned_date }))?.workoutScheduleId
@@ -184,6 +207,10 @@ export async function syncWorkoutsToGarmin(supabase: SupabaseClient, userId: str
             const removed = await removeFromGarmin(row)
             if (removed) return fail(removed)
             const sent = await send(row, payload)
+            if (sent === SKIPPED) {
+                counts.skipped += 1
+                continue
+            }
             if (sent) return fail(sent)
             counts.recreated += 1
         }
@@ -195,6 +222,10 @@ export async function syncWorkoutsToGarmin(supabase: SupabaseClient, userId: str
                 continue
             }
             const sent = await send(row, payload)
+            if (sent === SKIPPED) {
+                counts.skipped += 1
+                continue
+            }
             if (sent) return fail(sent)
             counts.created += 1
         }

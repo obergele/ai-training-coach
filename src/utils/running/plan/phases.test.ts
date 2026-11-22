@@ -105,6 +105,12 @@ describe('the restarted cutback rhythm (Wave 3 R2)', () => {
         expect(restarted.filter(w => w.restart).map(w => w.week_start)).toEqual(['2026-03-16'])
     })
 
+    it('marks every restart that falls on a cutback-eligible week', () => {
+        // Both Mondays sit in the base phase, which runs to 13 April.
+        const weeks = raceWeeks('10k', '2026-03-02', '2026-07-04', ['2026-03-09', '2026-03-30'])
+        expect(weeks.filter(w => w.restart).map(w => w.week_start)).toEqual(['2026-03-09', '2026-03-30'])
+    })
+
     it('cuts a maintenance block short at the restart and starts a new block after it', () => {
         expect(maintenancePosition('2026-03-02', '2026-03-02', ['2026-03-09'])).toEqual({ block: 0, position: 0 })
         expect(maintenancePosition('2026-03-02', '2026-03-09', ['2026-03-09'])).toEqual({ block: 0, position: 3 })

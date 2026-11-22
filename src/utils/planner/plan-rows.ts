@@ -1,7 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 /** A row on its way out of the plan, with whatever still points at it from outside. */
-export type RetiringRow = { id: string; google_event_id: string | null; garmin_workout_id?: number | null }
+export type RetiringRow = { id: string; google_event_id: string | null; garmin_workout_id: number | null }
 
 /**
  * Takes rows out of the plan (spec §5.2, deviation D12; running plan Wave 4 W3).
@@ -21,7 +21,7 @@ export async function retirePlanRows(
     userId: string,
     rows: RetiringRow[],
 ): Promise<{ error?: string }> {
-    const held = (row: RetiringRow) => row.google_event_id !== null || (row.garmin_workout_id ?? null) !== null
+    const held = (row: RetiringRow) => row.google_event_id !== null || row.garmin_workout_id !== null
     const withCopy = rows.filter(held).map(row => row.id)
     const withoutCopy = rows.filter(row => !held(row)).map(row => row.id)
 

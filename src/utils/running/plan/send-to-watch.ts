@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { syncWorkoutsToGarmin } from '@/utils/garmin/workout-sync'
-import type { SaveContext, SaveOutcome } from './save'
+import { NO_PLAN, type SaveContext, type SaveOutcome } from './save'
 
 /**
  * "Send runs to my watch" (running plan spec §10.4; Wave 4 W10): save the
@@ -11,7 +11,7 @@ import type { SaveContext, SaveOutcome } from './save'
  */
 
 export const WATCH_COPY = {
-    noPlan: 'Save a goal or start a maintenance plan first.',
+    noPlan: NO_PLAN,
     disconnectedOn: "Saved, but Garmin isn't connected, so no runs were sent to your watch.",
     disconnectedOff: "Saved, but Garmin isn't connected, so the runs already sent stay on your watch for now.",
     failedOn: "Saved, but some runs didn't reach Garmin. The coach sends them again when it next plans.",
@@ -28,7 +28,14 @@ export async function saveSendToWatch(supabase: SupabaseClient, userId: string, 
     if (error) throw new Error(`running_plans update: ${error.code}`)
     if (!data || data.length === 0) return { error: WATCH_COPY.noPlan }
 
-    const watch = await syncWorkoutsToGarmin(supabase, userId, { today: ctx.today, client: null })
+    let watch: Awaited<ReturnType<typeof syncWorkoutsToGarmin>>
+    try {
+        watch = await syncWorkoutsToGarmin(supabase, userId, { today: ctx.today, client: null })
+    } catch (err) {
+        // The save stands (W10): a throw is a failed reconcile.
+        console.error('Send to watch reconcile failed:', err instanceof Error ? err.name : 'unknown')
+        return { ok: true, warning: on ? WATCH_COPY.failedOn : WATCH_COPY.failedOff }
+    }
     if (watch.status === 'disconnected') return { ok: true, warning: on ? WATCH_COPY.disconnectedOn : WATCH_COPY.disconnectedOff }
     if (watch.status === 'error') {
         console.error('Send to watch reconcile failed:', watch.message)

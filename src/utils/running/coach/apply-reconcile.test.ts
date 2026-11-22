@@ -3,6 +3,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { PASSWORD, checkStackIsUp, makeAdminClient, signIn } from '@/test/competition-fixtures'
 import { loadWorkouts, regeneratePlan } from '@/utils/running/plan/persist'
 import type { Fitness, RunningPlanRow } from '@/utils/running/plan/types'
+import { afterRaceLong } from '@/utils/running/plan/maintenance'
 import { applyReconcile } from './apply-reconcile'
 
 const stackIsUp = await checkStackIsUp()
@@ -188,6 +189,8 @@ describe.skipIf(!stackIsUp)('applyReconcile', () => {
         await applyReconcile(user, userId, { plan, today: '2026-11-30', timezone: TZ, hrChanged: false, now: at('2026-11-30T12:00:00Z') })
         const longOf = async () => (await loadWorkouts(user, userId, plan.id)).find(w => w.week_start === '2026-12-07' && w.slot === 2)!.distance_km
         const capped = await longOf()
+        const peak = ((await planRow(userId)).adjustments as { after_race: { peak_long_km: number } }).after_race.peak_long_km
+        expect(capped).toBeLessThanOrEqual(afterRaceLong(peak))
 
         // Two days later an HR change regenerates from next Monday, the maintenance plan's first week.
         await regeneratePlan(user, userId, await planRow(userId), { fromWeek: '2026-12-07', today: '2026-12-02', timezone: TZ, now: at('2026-12-02T06:00:00Z') })

@@ -98,7 +98,6 @@ function sessionFor(sessions: readonly ReviewSession[], workoutId: string, date:
     return linked.find(s => s.planned_date === date) ?? [...linked].sort((a, b) => (a.planned_date < b.planned_date ? 1 : -1))[0] ?? null
 }
 
-
 /** R10: a run's facts on its workout's actual. */
 export function withSignals(actual: WorkoutActual | null, signals: RunSignals): WorkoutActual {
     const base: WorkoutActual = actual ?? { distance_km: null, moving_seconds: null, pace_s_per_km: null, avg_hr: null, flags: [] }

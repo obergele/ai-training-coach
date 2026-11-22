@@ -49,8 +49,8 @@ describe.skipIf(!stackIsUp)('plan rows: cancel instead of delete', () => {
         const without = await addRow({ planned_date: '2026-10-08' })
 
         expect(await retirePlanRows(user, userId, [
-            { id: withEvent, google_event_id: 'evt-1' },
-            { id: without, google_event_id: null },
+            { id: withEvent, google_event_id: 'evt-1', garmin_workout_id: null },
+            { id: without, google_event_id: null, garmin_workout_id: null },
         ])).toEqual({})
 
         expect(await rows()).toEqual([{ id: withEvent, planned_date: '2026-10-07', source: 'manual', status: 'cancelled' }])

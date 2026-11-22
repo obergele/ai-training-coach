@@ -23,6 +23,7 @@ describe('WatchSwitch (W11)', () => {
         expect(row).toHaveClass('min-h-11')
         await userEvent.click(screen.getByText('Send runs to my watch'))
         expect(onSetAction).toHaveBeenCalledWith({ on: false })
+        expect(onSetAction).toHaveBeenCalledTimes(1)
     })
 
     it('keeps the new state and shows the warning when the save stands but Garmin did not follow', async () => {

@@ -494,6 +494,15 @@ describe.skipIf(!stackIsUp)('runMorningPlanner', () => {
         expect((await runs()).map(r => [r.status, r.watch_synced])).toEqual([['done', true], ['calendar_retry', true]])
     })
 
+    it('finalises already_planned when the retried watch finds Garmin disconnected, leaving the done row flagged', async () => {
+        await user.from('planner_runs').insert({ user_id: userId, run_date: '2026-10-06', trigger: 'schedule', status: 'done', watch_synced: false, started_at: at('08:30').toISOString() })
+        const d = deps('09:00', { syncWatch: vi.fn<PlannerDeps['syncWatch']>().mockResolvedValue({ status: 'disconnected' }) })
+
+        expect(await runMorningPlanner(user, userId, { trigger: 'schedule' }, d)).toMatchObject({ status: 'already_planned' })
+        expect(d.coach).not.toHaveBeenCalled()
+        expect((await runs()).map(r => [r.status, r.watch_synced])).toEqual([['done', false], ['already_planned', null]])
+    })
+
     it('retries both when both were left behind, and keeps the watch flagged while it still fails', async () => {
         await user.from('planner_runs').insert({ user_id: userId, run_date: '2026-10-06', trigger: 'schedule', status: 'done', calendar_synced: false, watch_synced: false, started_at: at('08:30').toISOString() })
         const d = deps('09:00', {

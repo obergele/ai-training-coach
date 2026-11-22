@@ -51,6 +51,17 @@ describe('saveSendToWatch (W10)', () => {
         expect(await saveSendToWatch(db({ data: [{ id: 'p' }], error: null }).client, 'u', false, CTX)).toEqual({ ok: true, warning: WATCH_COPY.disconnectedOff })
     })
 
+    it('keeps the save and says so when the reconcile throws, logging only the error name', async () => {
+        syncWorkoutsToGarmin.mockRejectedValue(new TypeError('boom'))
+        const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+        try {
+            expect(await saveSendToWatch(db({ data: [{ id: 'p' }], error: null }).client, 'u', true, CTX)).toEqual({ ok: true, warning: WATCH_COPY.failedOn })
+            expect(logged).toHaveBeenCalledWith('Send to watch reconcile failed:', 'TypeError')
+        } finally {
+            logged.mockRestore()
+        }
+    })
+
     it('keeps the save and says so when Garmin fails, logging only the step', async () => {
         syncWorkoutsToGarmin.mockResolvedValue({ status: 'error', message: 'watch create: 500', ...ZERO })
         const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
