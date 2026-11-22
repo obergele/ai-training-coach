@@ -1,8 +1,12 @@
-import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest'
+import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { PASSWORD, addActivityType, checkStackIsUp, makeAdminClient, signIn } from '@/test/competition-fixtures'
 import { persistPlanRows } from '@/app/plan/persist-plan'
 import { retirePlanFrom, retirePlanRows, sweepRetiredRows } from './plan-rows'
+import { refreshWatchQuietly } from '@/utils/garmin/watch-refresh'
+
+// persistPlanRows brings the watch along after its retire (U6); here it is only observed.
+vi.mock('@/utils/garmin/watch-refresh', () => ({ refreshWatchQuietly: vi.fn(async () => {}) }))
 
 const stackIsUp = await checkStackIsUp()
 
@@ -37,6 +41,7 @@ describe.skipIf(!stackIsUp)('plan rows: cancel instead of delete', () => {
     })
 
     beforeEach(async () => {
+        vi.mocked(refreshWatchQuietly).mockClear()
         await user.from('planned_sessions').delete().eq('user_id', userId)
     })
 
@@ -68,6 +73,8 @@ describe.skipIf(!stackIsUp)('plan rows: cancel instead of delete', () => {
         ], '2026-10-06')
 
         expect(result).toEqual({ success: true })
+        expect(refreshWatchQuietly).toHaveBeenCalledTimes(1)
+        expect(refreshWatchQuietly).toHaveBeenCalledWith(user, userId, '2026-10-06')
         const after = await rows()
         expect(after.map(r => [r.planned_date, r.source, r.status])).toEqual([
             ['2026-10-05', 'agent', 'planned'],
@@ -102,6 +109,7 @@ describe.skipIf(!stackIsUp)('plan rows: cancel instead of delete', () => {
             { activityTypeId: '00000000-0000-4000-8000-00000000dead', date: '2026-10-09', time: '08:00' },
         ], '2026-10-06')
         expect(result).toEqual({ error: 'Invalid activity selection.' })
+        expect(refreshWatchQuietly).not.toHaveBeenCalled()
     })
 
     it('only cancels a row that holds a watch workout, even with no calendar event (W3)', async () => {

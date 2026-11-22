@@ -4,6 +4,7 @@ import { createClient } from '@/utils/supabase/server'
 import { revalidatePath } from 'next/cache'
 import { type PlannedSlot, type Timeframe } from '@/utils/planner/schedule'
 import { retirePlanFrom } from '@/utils/planner/plan-rows'
+import { refreshWatchQuietly } from '@/utils/garmin/watch-refresh'
 import { persistPlanRows } from './persist-plan'
 import { getRequestToday } from './request-timezone'
 import { getMyTier } from '@/utils/profile/get-tier'
@@ -30,14 +31,20 @@ export async function savePlan(slots: PlannedSlot[]) {
     return result
 }
 
-/** Clears the user's plan from today on. Commitments and past rows stay; see retirePlanFrom. */
+/**
+ * Clears the user's plan from today on. Commitments and past rows stay; see retirePlanFrom. The
+ * watch then follows at once, quietly (running plan Wave 6 U6).
+ */
 export async function clearPlan() {
     const supabase = await createClient()
     const { data: userData } = await supabase.auth.getUser()
     if (!userData?.user) return { error: 'Not authenticated' }
+    const userId = userData.user.id
+    const today = await getRequestToday()
 
-    const retired = await retirePlanFrom(supabase, userData.user.id, await getRequestToday())
+    const retired = await retirePlanFrom(supabase, userId, today)
     if (retired.error) return { error: 'Could not clear your plan. Try again.' }
+    await refreshWatchQuietly(supabase, userId, today)
 
     revalidatePath('/plan')
     return { success: true }

@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { MAX_WEEKLY_EFFORTS, type PlannedSlot } from '@/utils/planner/schedule'
 import { retirePlanFrom } from '@/utils/planner/plan-rows'
+import { refreshWatchQuietly } from '@/utils/garmin/watch-refresh'
 import type { ActionResult } from './action-types'
 
 /**
@@ -14,6 +15,7 @@ import type { ActionResult } from './action-types'
  * Planner 2.0 (spec §5.3): rows are retired, not deleted, so their calendar
  * events can be removed by the reconcile; commitments and past rows are
  * left alone; new rows are marked source = 'manual'.
+ * The watch follows the retire at once, quietly (running plan Wave 6 U6).
  */
 export async function persistPlanRows(
     supabase: SupabaseClient,
@@ -45,6 +47,8 @@ export async function persistPlanRows(
 
     const retired = await retirePlanFrom(supabase, userId, today)
     if (retired.error) return { error: 'Could not replace your saved plan. Try again.' }
+    // Running plan Wave 6 U6: the retired sessions may be on the watch, which follows now, not at the next morning run.
+    await refreshWatchQuietly(supabase, userId, today)
 
     if (slots.length === 0) {
         return { success: true }
