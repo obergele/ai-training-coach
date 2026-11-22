@@ -1,8 +1,10 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { GarminClient } from 'garmin-auth/client'
+import type { GarminClient } from 'garmin-auth/client'
 import { errorStatus } from './client'
+import { clientFromStored, saveIfRefreshed } from './token-persist'
 import { SupabaseTokenStore } from './token-store'
 import { planWatchSync, watchWindowEnd, WATCH_ROW_COLUMNS, type WatchRow } from './watch-plan'
+import { findScheduleEntry, removeFromGarmin, withdraw } from './watch-garmin'
 import { LOST, watchStamps } from './watch-stamps'
 import { sweepRetiredRows } from '@/utils/planner/plan-rows'
 import { toGarminWorkout, type GarminWorkout, type PayloadWorkout } from './workout-payload'
@@ -17,13 +19,15 @@ import { toGarminWorkout, type GarminWorkout, type PayloadWorkout } from './work
  * Garmin schedule entry first (W2). A Garmin error stops the run and reports
  * the counts so far; a payload that cannot be built skips its session (W8).
  * Calls are sequential: GarminClient refreshes on a 401 inside each request,
- * with no lock. Tokens are saved after the writes on every path that had a
- * client (§10.5).
+ * with no lock. Tokens a refresh rotated are saved after the writes, on every
+ * path that had a client (§10.5; Wave 7 T5).
  * Nothing locks two reconciles apart (the switch, a morning run, a Re-plan), so every write of a
  * row's Garmin ids is compare-and-set on the workout and the schedule entry (Wave 5 V3, final review), and a send that loses its row or fails to stamp it takes back off Garmin what
  * it put there (Wave 5 V3, V4).
- * A run that has deleted a workout and cannot record it on the row marks the row stale, so the next
- * run puts it right (Wave 6 U3); a recreate's first stamp compares on the schedule entry too (U2).
+ * A run that has deleted a workout clears the row's ids while the row still holds what it read, and
+ * otherwise marks the row stale, so the next run puts it right (Wave 6 U3, Wave 7 T6); a recreate's
+ * first stamp compares on the schedule entry too (U2). The Garmin deletes are in watch-garmin.ts and
+ * the row writes in watch-stamps.ts.
  *
  * Nothing here logs a payload or a token: a step, a status, a workout's id.
  */
@@ -47,14 +51,11 @@ export type WatchSyncOptions = {
 /** send() lost its row: the session was deleted mid-run, or another run stamped it first (V3). */
 const SKIPPED = Symbol('skipped')
 
-/** A connectapi 404 means the workout or the entry is gone already; a 404 from the token refresh says nothing about it. */
-const isGone = (err: unknown) => err instanceof Error && err.message.startsWith('connectapi ') && errorStatus(err) === '404'
-
 export async function syncWorkoutsToGarmin(supabase: SupabaseClient, userId: string, opts: WatchSyncOptions): Promise<WatchSyncResult> {
     const now = opts.now ?? (() => new Date())
     const counts: WatchSyncCounts = { created: 0, recreated: 0, removed: 0, skipped: 0 }
     const fail = (message: string): WatchSyncResult => ({ status: 'error', message, ...counts })
-    const { stampSent, clearStamp, markStale } = watchStamps(supabase, userId)
+    const { stampSent, markStale, forget } = watchStamps(supabase, userId)
 
     // 1. Is sending on? A user with no plan is off.
     const plan = await supabase.from('running_plans').select('send_to_watch').eq('user_id', userId).maybeSingle()
@@ -106,32 +107,10 @@ export async function syncWorkoutsToGarmin(supabase: SupabaseClient, userId: str
         for (const workout of (data ?? []) as PayloadWorkout[]) workouts.set(workout.id, workout)
     }
 
-    // 4. The client: the caller's, else one from the stored tokens.
-    let client = opts.client ?? null
-    if (!client) {
-        client = new GarminClient()
-        client.loads(stored!)
-    }
-    const garmin = client
+    // 4. The client: the caller's, else one from the stored tokens, which remembers them (T5).
+    const garmin = opts.client ?? clientFromStored(stored!)
 
     const outOfTime = () => opts.deadline !== undefined && now().getTime() >= opts.deadline
-
-    /** W2: the schedule entry first, then the workout. A 404 on either is already gone. */
-    const removeFromGarmin = async (row: WatchRow): Promise<string | null> => {
-        if (row.garmin_schedule_id !== null) {
-            try {
-                await garmin.delete(`/workout-service/schedule/${row.garmin_schedule_id}`)
-            } catch (err) {
-                if (!isGone(err)) return `watch unschedule: ${errorStatus(err)}`
-            }
-        }
-        try {
-            await garmin.delete(`/workout-service/workout/${row.garmin_workout_id}`)
-        } catch (err) {
-            if (!isGone(err)) return `watch delete: ${errorStatus(err)}`
-        }
-        return null
-    }
 
     /** W8: null when the session cannot be sent. It is skipped, and a recreate keeps its old workout. */
     const payloadOf = (row: WatchRow): GarminWorkout | null => {
@@ -149,30 +128,10 @@ export async function syncWorkoutsToGarmin(supabase: SupabaseClient, userId: str
     }
 
     /**
-     * Best effort, W2's order: take what this send just put on Garmin back off it, because no row will
-     * ever find it. Its session is gone, another run owns the row (V3), or the stamp failed (V4).
-     * Failures are ignored; the account's own workout list still shows the workout.
-     */
-    const withdraw = async (workoutId: number, scheduleId: number | null): Promise<void> => {
-        if (scheduleId !== null) {
-            try {
-                await garmin.delete(`/workout-service/schedule/${scheduleId}`)
-            } catch {
-                // Ignored, as above.
-            }
-        }
-        try {
-            await garmin.delete(`/workout-service/workout/${workoutId}`)
-        } catch {
-            // Ignored, as above.
-        }
-    }
-
-    /**
-     * W8: create, stamp the id, schedule, then stamp the entry and the version the workout matches.
+     * W8: create, stamp the id, schedule, then stamp the entry and the version the workout matches. A schedule call that loses its answer is looked up on Garmin's calendar (T7).
      * Each stamp is compare-and-set (V3, U2). If one loses its row or fails (V4), the workout, and its
      * entry once scheduled, come back off Garmin: a lost row counts as skipped, a failure is reported.
-     * U3 then marks stale a row that may still hold a workout this run has deleted.
+     * A recreate whose first stamp fails forgets the workout it deleted (T6); a failed second stamp marks the row stale (U3).
      */
     const send = async (row: WatchRow, payload: GarminWorkout): Promise<string | typeof SKIPPED | null> => {
         let workoutId: unknown
@@ -190,20 +149,31 @@ export async function syncWorkoutsToGarmin(supabase: SupabaseClient, userId: str
             { garmin_workout_id: workoutId, garmin_schedule_id: null, garmin_synced_at: null },
         )
         if (first !== null) {
-            await withdraw(workoutId, null)
-            // U3: a recreate has already deleted the row's old workout, and the row may say synced on it now.
-            const stale = row.garmin_workout_id === null ? null : await markStale(row.id, row.garmin_workout_id)
-            if (first === LOST) return stale ?? SKIPPED
-            return stale ? `${first}; ${stale}` : first
+            await withdraw(garmin, workoutId, null)
+            // T6: a recreate has already deleted the row's old workout and entry. Forgetting them makes a second stamp
+            // another run still has on its way, compared on that workout, lose; a row changed meanwhile is marked stale (U3).
+            const forgotten = row.garmin_workout_id === null ? null : await forget(row)
+            if (first === LOST) return forgotten ?? SKIPPED
+            return forgotten ? `${first}; ${forgotten}` : first
         }
-        let scheduleId: unknown
+        let answered: unknown
+        let scheduleProblem = 'watch schedule: no id'
         try {
-            scheduleId = (await garmin.post<{ workoutScheduleId?: unknown }>(`/workout-service/schedule/${workoutId}`, { date: row.planned_date }))?.workoutScheduleId
+            answered = (await garmin.post<{ workoutScheduleId?: unknown }>(`/workout-service/schedule/${workoutId}`, { date: row.planned_date }))?.workoutScheduleId
         } catch (err) {
-            // V5: the entry's state is unknown; the row keeps the workout, and the next run recreates it.
-            return `watch schedule: ${errorStatus(err)}`
+            scheduleProblem = `watch schedule: ${errorStatus(err)}`
         }
-        if (typeof scheduleId !== 'number') return 'watch schedule: no id'
+        let scheduleId: number
+        if (typeof answered === 'number') {
+            scheduleId = answered
+        } else {
+            // T7 (V5): the call may still have made its entry. Garmin's calendar is asked once, and an entry found is
+            // this run's, stamped as if the call had answered. Otherwise the row keeps the workout, and the next run
+            // recreates it.
+            const found = await findScheduleEntry(garmin, workoutId, row.planned_date)
+            if (found === null) return scheduleProblem
+            scheduleId = found
+        }
         const second = await stampSent(
             row.id,
             { workout: workoutId, schedule: null },
@@ -211,7 +181,7 @@ export async function syncWorkoutsToGarmin(supabase: SupabaseClient, userId: str
         )
         if (second !== null) {
             // Only this run knows the entry, so it goes now, before the workout (W2).
-            await withdraw(workoutId, scheduleId)
+            await withdraw(garmin, workoutId, scheduleId)
             // A lost second stamp: the row holds another workout now, or is gone. Nothing of this run's is on it.
             if (second === LOST) return SKIPPED
             // U3: the failed stamp may have committed with its answer lost: the row would say synced with both gone.
@@ -224,17 +194,13 @@ export async function syncWorkoutsToGarmin(supabase: SupabaseClient, userId: str
     const passes = async (): Promise<WatchSyncResult> => {
         for (const row of work.remove) {
             if (outOfTime()) return fail('watch: out of time')
-            const problem = await removeFromGarmin(row)
+            const problem = await removeFromGarmin(garmin, row)
             if (problem) return fail(problem)
-            // V3: the ids are cleared only while the row still holds the workout just removed and the entry read
-            // with it (Wave 5, final review). A row another run has stamped since stays tracked, and a later run
-            // removes it; U3 marks it stale meanwhile.
-            const cleared = await clearStamp(row)
-            if (cleared !== null) {
-                const stale = await markStale(row.id, row.garmin_workout_id!)
-                if (cleared !== LOST) return fail(stale ? `${cleared}; ${stale}` : cleared)
-                if (stale) return fail(stale)
-            }
+            // V3, T6: the ids are cleared only while the row still holds the workout just removed and the entry
+            // read with it (Wave 5, final review). A row another run has stamped since stays tracked, marked stale
+            // (U3), and a later run removes it.
+            const forgotten = await forget(row)
+            if (forgotten) return fail(forgotten)
             counts.removed += 1
         }
         // W3, U4: a cancelled row goes once neither reconcile holds a copy. The sweep decides on the rows as they
@@ -250,7 +216,7 @@ export async function syncWorkoutsToGarmin(supabase: SupabaseClient, userId: str
                 counts.skipped += 1
                 continue
             }
-            const removed = await removeFromGarmin(row)
+            const removed = await removeFromGarmin(garmin, row)
             if (removed) return fail(removed)
             const sent = await send(row, payload)
             if (sent === SKIPPED) {
@@ -285,9 +251,9 @@ export async function syncWorkoutsToGarmin(supabase: SupabaseClient, userId: str
         outcome = fail(`watch: ${err instanceof Error ? err.name : 'unknown'}`)
     }
 
-    // §10.5: tokens after the writes, on every path that had a client. A refresh may have rotated them.
+    // §10.5, T5: tokens after the writes, on every path that had a client, when a refresh has rotated them.
     try {
-        await new SupabaseTokenStore(supabase, userId).save(garmin.dumps())
+        await saveIfRefreshed(new SupabaseTokenStore(supabase, userId), garmin)
     } catch (err) {
         const message = err instanceof Error && err.message.startsWith('garmin_credentials') ? err.message : 'tokens: save failed'
         return outcome.status === 'error' ? { ...outcome, message: `${outcome.message}; ${message}` } : fail(message)

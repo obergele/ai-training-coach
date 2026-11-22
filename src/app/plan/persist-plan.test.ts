@@ -37,11 +37,26 @@ describe('persistPlanRows', () => {
         expect(insert.mock.invocationCallOrder[0]).toBeLessThan(refreshWatchQuietly.mock.invocationCallOrder[0])
     })
 
-    it('still refreshes the watch, after the insert, when the insert fails', async () => {
-        insert.mockResolvedValue({ error: { message: 'insert failed' } })
-        expect(await persistPlanRows(client, 'user-1', [slot], '2026-11-23')).toEqual({ error: 'insert failed' })
+    it('still refreshes the watch, after the insert, when the insert fails; the user sees no database text (T9)', async () => {
+        const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+        insert.mockResolvedValue({ error: { code: '23503', message: 'insert or update on table "planned_sessions" violates foreign key constraint' } })
+        expect(await persistPlanRows(client, 'user-1', [slot], '2026-11-23')).toEqual({ error: 'Could not save your new plan. Try again.' })
+        expect(logged).toHaveBeenCalledWith('Plan save failed:', 'planned_sessions insert: 23503')
         expect(refreshWatchQuietly).toHaveBeenCalledTimes(1)
         expect(insert.mock.invocationCallOrder[0]).toBeLessThan(refreshWatchQuietly.mock.invocationCallOrder[0])
+        logged.mockRestore()
+    })
+
+    it('says it could not check the activities when their read fails, and changes nothing (T9)', async () => {
+        const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+        const failing = {
+            from: () => ({ select: () => ({ eq: () => ({ in: async () => ({ data: null, error: { code: '57014', message: 'canceling statement due to statement timeout' } }) }) }) }),
+        } as unknown as SupabaseClient
+        expect(await persistPlanRows(failing, 'user-1', [slot], '2026-11-23')).toEqual({ error: 'Could not check your activities. Try again.' })
+        expect(logged).toHaveBeenCalledWith('Plan save failed:', 'activity_types read: 57014')
+        expect(retirePlanFrom).not.toHaveBeenCalled()
+        expect(refreshWatchQuietly).not.toHaveBeenCalled()
+        logged.mockRestore()
     })
 
     it('refreshes the watch once for an empty plan, with nothing inserted', async () => {

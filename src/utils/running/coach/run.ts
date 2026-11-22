@@ -2,6 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import type { GarminClient } from 'garmin-auth/client'
 import { fetchHrInputs } from '@/utils/garmin/hr'
 import { syncLaps } from '@/utils/garmin/laps'
+import { saveIfRefreshed } from '@/utils/garmin/token-persist'
 import { SupabaseTokenStore } from '@/utils/garmin/token-store'
 import { mergeGarminHr } from '@/utils/running/plan/hr-inputs'
 import type { GarminHrValues } from '@/utils/garmin/mapping'
@@ -220,7 +221,7 @@ export async function runRunningCoach(
         } finally {
             if (args.client) {
                 try {
-                    await new SupabaseTokenStore(supabase, userId).save(args.client.dumps())
+                    await saveIfRefreshed(new SupabaseTokenStore(supabase, userId), args.client)
                 } catch (err) {
                     const message = err instanceof Error && err.message.startsWith('garmin_credentials') ? err.message : 'save failed'
                     warnings.push(`tokens: ${message}`)

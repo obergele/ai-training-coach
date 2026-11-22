@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { toBusyIntervals, fetchBusyIntervals, insertCalendarEvent, updateCalendarEvent, deleteCalendarEvent } from '@/utils/google/calendar'
+import { toBusyIntervals, fetchBusyIntervals, insertCalendarEvent, updateCalendarEvent, deleteCalendarEvent, listPlanEvents, PLAN_EVENT_TAG } from '@/utils/google/calendar'
 import type { GoogleCalendarEvent } from '@/utils/google/calendar'
 
 // Contract under test (not yet implemented):
@@ -116,6 +116,15 @@ describe('insertCalendarEvent', () => {
         vi.unstubAllGlobals()
     })
 
+    it("tags the event as the planner's (T4)", async () => {
+        ;(fetch as ReturnType<typeof vi.fn>).mockResolvedValue({ ok: true, json: async () => ({ id: 'evt-1' }) })
+        await insertCalendarEvent('token-123', {
+            summary: 'Run', startISO: '2026-07-13T09:00:00+02:00', endISO: '2026-07-13T10:00:00+02:00', timeZone: 'Europe/Berlin',
+        })
+        const body = JSON.parse((fetch as ReturnType<typeof vi.fn>).mock.calls[0][1].body)
+        expect(body.extendedProperties).toEqual({ private: { sportTracker: 'planned-session' } })
+    })
+
     it('returns the created event id on success', async () => {
         ;(fetch as ReturnType<typeof vi.fn>).mockResolvedValue({
             ok: true,
@@ -217,5 +226,32 @@ describe('deleteCalendarEvent', () => {
     it('reports any other failure', async () => {
         ;(fetch as ReturnType<typeof vi.fn>).mockResolvedValue({ ok: false, status: 500, json: async () => ({ error: { message: 'Backend Error' } }) })
         expect(await deleteCalendarEvent('t', 'evt-1')).toEqual({ ok: false, status: 500, error: 'Backend Error' })
+    })
+})
+
+describe('listPlanEvents (T4)', () => {
+    beforeEach(() => vi.stubGlobal('fetch', vi.fn()))
+    afterEach(() => vi.unstubAllGlobals())
+
+    it("asks for the planner's tagged events only, and follows every page", async () => {
+        const mock = fetch as ReturnType<typeof vi.fn>
+        mock
+            .mockResolvedValueOnce({ ok: true, json: async () => ({ items: [{ id: 'a', created: '2026-07-01T08:00:00.000Z' }], nextPageToken: 'p2' }) })
+            .mockResolvedValueOnce({ ok: true, json: async () => ({ items: [{ id: 'b', created: '2026-07-02T08:00:00.000Z' }, { id: 'c', created: '2026-07-02T09:00:00.000Z', status: 'cancelled' }] }) })
+
+        expect(await listPlanEvents('token-123', '2026-07-13T00:00:00.000Z')).toEqual({
+            ok: true,
+            events: [{ id: 'a', created: '2026-07-01T08:00:00.000Z' }, { id: 'b', created: '2026-07-02T08:00:00.000Z' }],
+        })
+        const first = new URL(String(mock.mock.calls[0][0]))
+        expect(first.searchParams.get('privateExtendedProperty')).toBe(`${PLAN_EVENT_TAG.key}=${PLAN_EVENT_TAG.value}`)
+        expect(first.searchParams.get('timeMin')).toBe('2026-07-13T00:00:00.000Z')
+        expect(new URL(String(mock.mock.calls[1][0])).searchParams.get('pageToken')).toBe('p2')
+        expect(mock.mock.calls[0][1].headers.Authorization).toBe('Bearer token-123')
+    })
+
+    it('reports the status of a failure', async () => {
+        ;(fetch as ReturnType<typeof vi.fn>).mockResolvedValue({ ok: false, status: 503, json: async () => ({}) })
+        expect(await listPlanEvents('t', '2026-07-13T00:00:00.000Z')).toEqual({ ok: false, status: 503 })
     })
 })

@@ -4,6 +4,7 @@ import { GarminClient } from 'garmin-auth/client'
 import { PASSWORD, checkStackIsUp, makeAdminClient, signIn } from '@/test/competition-fixtures'
 import type { fetchHrInputs } from '@/utils/garmin/hr'
 import type { syncLaps } from '@/utils/garmin/laps'
+import { clientFromStored } from '@/utils/garmin/token-persist'
 import { SupabaseTokenStore } from '@/utils/garmin/token-store'
 import type { RunningPlanRow } from '@/utils/running/plan/types'
 import type { applyReconcile, ApplyReconcileResult } from './apply-reconcile'
@@ -170,6 +171,12 @@ describe.skipIf(!stackIsUp)('runRunningCoach', () => {
             expect(save).toHaveBeenCalledTimes(1)
             expect(result.status).toBe('failed_retryable')
             expect(await reviewRow(result.reviewId!)).toMatchObject({ status: 'failed_retryable', error: 'unexpected: TypeError' })
+        })
+
+        it('writes back no tokens the stage did not refresh (T5)', async () => {
+            const client = clientFromStored(JSON.stringify({ di_token: 'access', di_refresh_token: 'refresh', di_client_id: 'client' }))
+            await runRunningCoach(withPlan.user, withPlan.userId, args(withPlan.plannerRunId, client), deps())
+            expect(save).not.toHaveBeenCalled()
         })
 
         it('turns a failed save into a warning', async () => {

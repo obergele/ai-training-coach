@@ -212,6 +212,17 @@ describe.skipIf(!stackIsUp)('syncGarmin', () => {
         })
     })
 
+    it('writes back no tokens it did not refresh (T5)', async () => {
+        stubGarmin(happy)
+        const cipher = async () =>
+            (await admin.from('garmin_credentials').select('tokens_encrypted').eq('user_id', userId).single()).data!.tokens_encrypted as string
+        const before = await cipher()
+
+        expect((await syncGarmin(user, userId, { today: '2026-09-29' })).status).toBe('synced')
+        // recordSync moves updated_at; only a token save re-encrypts.
+        expect(await cipher()).toBe(before)
+    })
+
     it('treats a 500 on the profile call as transient, not as a dead credential', async () => {
         stubGarmin((url) => (url.pathname.endsWith('/socialProfile') ? json({ message: 'boom' }, 500) : null))
         expect(await syncGarmin(user, userId, { today: '2026-09-29' })).toEqual({ status: 'error', message: 'socialProfile: 500' })

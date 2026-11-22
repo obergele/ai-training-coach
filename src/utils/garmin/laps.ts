@@ -4,6 +4,7 @@ import { ACTIVITY_DETAIL_ENDPOINTS } from 'garmin-auth/endpoints'
 import { errorStatus, garminGet } from './client'
 import { mapLaps } from './mapping'
 import { RUNNING_SPORTS } from './sports'
+import { saveIfRefreshed } from './token-persist'
 import { SupabaseTokenStore } from './token-store'
 
 /**
@@ -115,7 +116,7 @@ export async function syncLaps(
     let tokenError: string | null = null
     if (opts.persistTokens !== false) {
         try {
-            await new SupabaseTokenStore(supabase, userId).save(client.dumps())
+            await saveIfRefreshed(new SupabaseTokenStore(supabase, userId), client)
         } catch (err) {
             tokenError = err instanceof Error ? err.message : 'token persist failed'
         }

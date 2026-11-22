@@ -7,6 +7,7 @@ import { fetchNaiveBusyIntervals } from '@/utils/google/naive-time'
 import { DEFAULT_SESSION_DURATION_MINUTES } from './schedule'
 import { PLAN_ROW_COLUMNS, type PlanRow } from './agent/types'
 import { sweepRetiredRows } from './plan-rows'
+import { sweepOrphanEvents } from './calendar-orphans'
 
 /**
  * Makes Google Calendar match planned_sessions (spec §7.2). It has no memory
@@ -18,10 +19,13 @@ import { sweepRetiredRows } from './plan-rows'
  *      gone), then clear its id, compared on that event. Then the sweep
  *      (sweepRetiredRows; running plan Wave 6 U4) deletes every cancelled row
  *      that holds neither an event nor a watch workout, as the rows are now: a
- *      row still holding a workout waits for the watch reconcile (Wave 4 W3);
+ *      row still holding a workout waits for the watch reconcile (Wave 4 W3).
+ *      Then every event the planner inserted that no row holds is deleted, once
+ *      it is old enough that no run can still be stamping it (Wave 7 T4);
  *   B. every planned manual/agent row from today with an event and
  *      updated_at > google_synced_at: PATCH the event (an event deleted by
- *      hand is re-inserted instead, deviation D15);
+ *      hand is re-inserted instead, deviation D15). Both writes compare on the
+ *      event read, so a row another run has taken over is skipped (Wave 7 T2);
  *   C. every planned manual/agent row from today with no event: insert one,
  *      unless it collides with someone else's event on the live calendar.
  *
@@ -32,12 +36,11 @@ import { sweepRetiredRows } from './plan-rows'
  * the event now matches, never the wall clock (deviation D11): the
  * comparison in B is then exact, and a row edited mid-run is caught next time.
  *
- * Failure stops the run and reports the counts so far. A crash between an
- * insert and its stamp can leave one duplicate event; that needs a
- * transaction spanning Google and Postgres, which no one offers. An insert
- * whose stamp matches no row is taken back off the calendar: its session was
- * retired meanwhile, or another run stamped its own event first (running plan
- * Wave 6 U5).
+ * Failure stops the run and reports the counts so far. An insert whose stamp
+ * matches no row is taken back off the calendar: its session was retired
+ * meanwhile, or another run stamped its own event first (running plan Wave 6
+ * U5, Wave 7 T3). An event whose withdrawal failed, or whose process died
+ * before its stamp, is found later by its tag (Wave 7 T4).
  */
 
 export type CalendarSyncCounts = { inserted: number; updated: number; deleted: number; skipped: number }
@@ -51,7 +54,7 @@ export type CalendarSyncResult =
 export async function syncPlanToCalendar(
     supabase: SupabaseClient,
     userId: string,
-    opts: { today: string; timeZone: string },
+    opts: { today: string; timeZone: string; now?: () => Date },
 ): Promise<CalendarSyncResult> {
     const access = await getGoogleAccess(supabase, userId)
     if (access.status === 'not_connected' || access.status === 'expired') return { status: access.status }
@@ -86,6 +89,13 @@ export async function syncPlanToCalendar(
         }
         const swept = await sweepRetiredRows(supabase, userId)
         if (swept.error) return fail(swept.error)
+        // T4: an event the planner inserted that no row holds any more goes too, once no run can still be stamping it.
+        const orphans = await sweepOrphanEvents(supabase, userId, token, {
+            timeMinISO: fromZonedTime(`${opts.today}T00:00:00`, opts.timeZone).toISOString(),
+            now: (opts.now ?? (() => new Date()))(),
+        })
+        counts.deleted += orphans.deleted
+        if (orphans.error) return fail(orphans.error)
 
         // The live plan, and what it takes to describe it.
         const [rowsResult, typesResult, settingsResult] = await Promise.all([
@@ -122,9 +132,23 @@ export async function syncPlanToCalendar(
             return { naiveStart, naiveEnd, event }
         }
 
-        const stamp = async (id: string, fields: { google_event_id?: string | null; google_synced_at: string | null }) => {
-            const { error } = await supabase.from('planned_sessions').update(fields).eq('id', id).eq('user_id', userId)
-            return error ? `planned_sessions stamp: ${error.code}` : null
+        /**
+         * T2: a pass-B write lands only while the row still holds the event this run read. `landed: false` means
+         * another run has taken the row over: re-inserted the event, or (the row now cancelled) removed it.
+         */
+        const stampHolding = async (
+            row: PlanRow & { google_event_id: string },
+            fields: { google_event_id?: null; google_synced_at: string | null },
+        ): Promise<{ error: string } | { landed: boolean }> => {
+            const { data, error } = await supabase
+                .from('planned_sessions')
+                .update(fields)
+                .eq('id', row.id)
+                .eq('user_id', userId)
+                .eq('google_event_id', row.google_event_id)
+                .select('id')
+            if (error) return { error: `planned_sessions stamp: ${error.code}` }
+            return { landed: (data ?? []).length > 0 }
         }
 
         // B. Updates. Rows with no event queue for C.
@@ -142,14 +166,20 @@ export async function syncPlanToCalendar(
             const stale = row.google_synced_at === null || Date.parse(row.updated_at) > Date.parse(row.google_synced_at)
             if (!stale) continue
 
+            const held = { ...row, google_event_id: row.google_event_id }
             const result = await updateCalendarEvent(token, row.google_event_id, describeRow(timed).event)
             if (result.ok) {
-                const stampError = await stamp(row.id, { google_synced_at: row.updated_at })
-                if (stampError) return fail(stampError)
-                counts.updated += 1
+                const stamped = await stampHolding(held, { google_synced_at: row.updated_at })
+                if ('error' in stamped) return fail(stamped.error)
+                if (stamped.landed) counts.updated += 1
+                else counts.skipped += 1
             } else if (result.status === 404 || result.status === 410) {
-                const stampError = await stamp(row.id, { google_event_id: null, google_synced_at: null })
-                if (stampError) return fail(stampError)
+                const cleared = await stampHolding(held, { google_event_id: null, google_synced_at: null })
+                if ('error' in cleared) return fail(cleared.error)
+                if (!cleared.landed) {
+                    counts.skipped += 1 // T2: another run has re-inserted it already
+                    continue
+                }
                 pending.push({ ...timed, google_event_id: null })
             } else {
                 return fail(`calendar update: ${result.status}`)
@@ -178,13 +208,15 @@ export async function syncPlanToCalendar(
                 }
                 const created = await insertCalendarEvent(token, event)
                 if ('error' in created) return fail('calendar insert')
-                // U5: the id is written only while the row holds no event. A write that matches no row has lost it,
-                // and no row will ever find this event, so it goes again. An error keeps it: the write may have landed.
+                // U5, T3: the id is written only while the row is planned and holds no event. A write that matches no
+                // row has lost it, and no row will ever find this event, so it goes again. An error keeps it: the write
+                // may have landed, and if it did not, the orphan sweep finds the event later (T4).
                 const { data: stamped, error: stampError } = await supabase
                     .from('planned_sessions')
                     .update({ google_event_id: created.id, google_synced_at: row.updated_at })
                     .eq('id', row.id)
                     .eq('user_id', userId)
+                    .eq('status', 'planned')
                     .is('google_event_id', null)
                     .select('id')
                 if (stampError) return fail(`planned_sessions stamp: ${stampError.code}`)

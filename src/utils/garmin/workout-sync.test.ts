@@ -31,13 +31,20 @@ function fakeGarmin() {
     let next = 1000
     let afterCreate: (() => Promise<void>) | null = null
     let afterSchedule: (() => Promise<void>) | null = null
+    let scheduleAnswer: 'no id' | number | null = null
     let afterDelete: (() => Promise<void>) | null = null
     let refreshStatus = 200
+    let expired = false
+    let refreshBody: Record<string, unknown> = { message: 'refresh' }
 
     async function handle(url: URL, init?: RequestInit): Promise<Response> {
         const method = init?.method ?? 'GET'
         const path = url.pathname
         calls.push({ method, path })
+        if (expired) {
+            expired = false
+            return json({ message: 'expired' }, 401)
+        }
         const failure = failures.find(f => f.method === method && path.startsWith(f.prefix))
         if (failure) return json({ message: 'failed' }, failure.status)
         const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {}
@@ -54,6 +61,11 @@ function fakeGarmin() {
             const workoutScheduleId = next++
             schedules.set(workoutScheduleId, { workoutId, date: String(body.date) })
             if (afterSchedule) await afterSchedule()
+            if (scheduleAnswer !== null) {
+                const answer = scheduleAnswer
+                scheduleAnswer = null
+                return answer === 'no id' ? json({ calendarDate: body.date }) : json({ message: 'failed' }, answer)
+            }
             return json({ workoutScheduleId, calendarDate: body.date })
         }
         if (schedule && method === 'DELETE') {
@@ -64,6 +76,14 @@ function fakeGarmin() {
             const deleted = workouts.delete(Number(workout[1]))
             if (deleted && afterDelete) await afterDelete()
             return deleted ? new Response(null, { status: 204 }) : json({ message: 'gone' }, 404)
+        }
+        const calendar = /^\/calendar-service\/year\/(\d+)\/month\/(\d+)$/.exec(path)
+        if (calendar && method === 'GET') {
+            const prefix = `${calendar[1]}-${String(Number(calendar[2]) + 1).padStart(2, '0')}-`
+            const calendarItems = [...schedules.entries()]
+                .filter(([, s]) => s.date.startsWith(prefix))
+                .map(([id, s]) => ({ id, itemType: 'workout', workoutId: s.workoutId, date: s.date, title: 'ST · seeded' }))
+            return json({ calendarItems })
         }
         return json({ message: 'unrouted' }, 500)
     }
@@ -81,8 +101,15 @@ function fakeGarmin() {
         onSchedule(fn: () => Promise<void>) { afterSchedule = fn },
         /** Runs after each workout DELETE that found its workout, before its answer goes back. */
         onDelete(fn: () => Promise<void>) { afterDelete = fn },
+        /** The next schedule call makes its entry, then answers without an id ('no id') or with this status. */
+        scheduleAnswersBadly(answer: 'no id' | number) { scheduleAnswer = answer },
         /** What diauth.garmin.com answers a token refresh with. */
-        refreshAnswers(status: number) { refreshStatus = status },
+        refreshAnswers(status: number, body: Record<string, unknown> = { message: 'refresh' }) {
+            refreshStatus = status
+            refreshBody = body
+        },
+        /** The next connectapi call answers 401, so the client refreshes. */
+        expireOnce() { expired = true },
         /** A workout and its schedule entry already on Garmin, as an earlier run left them. */
         seed(workoutId: number, scheduleId: number, date: string) {
             workouts.set(workoutId, { workoutName: 'ST · seeded' })
@@ -92,7 +119,7 @@ function fakeGarmin() {
             vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
                 const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url)
                 if (url.hostname === 'connectapi.garmin.com') return handle(url, init)
-                if (url.hostname === 'diauth.garmin.com') return Promise.resolve(json({ message: 'refresh' }, refreshStatus))
+                if (url.hostname === 'diauth.garmin.com') return Promise.resolve(json(refreshBody, refreshStatus))
                 return realFetch(input, init)
             })
         },
@@ -192,6 +219,12 @@ describe.skipIf(!stackIsUp)('syncWorkoutsToGarmin', () => {
     async function setSending(on: boolean) {
         const { error } = await user.from('running_plans').update({ send_to_watch: on }).eq('user_id', userId)
         expect(error).toBeNull()
+    }
+
+    /** Every save encrypts afresh, so an unchanged ciphertext means nothing was written. */
+    async function storedCipher(): Promise<string> {
+        const { data } = await admin.from('garmin_credentials').select('tokens_encrypted').eq('user_id', userId).single()
+        return data!.tokens_encrypted as string
     }
 
     beforeAll(async () => {
@@ -332,6 +365,48 @@ describe.skipIf(!stackIsUp)('syncWorkoutsToGarmin', () => {
         expect(garmin.schedules.size).toBe(1)
     })
 
+    it('finds the entry a schedule call made but never named, and stamps it (T7)', async () => {
+        const id = await addRun('2026-11-24')
+        garmin.scheduleAnswersBadly('no id')
+
+        expect(await sync()).toEqual({ status: 'synced', created: 1, recreated: 0, removed: 0, skipped: 0 })
+        const sent = (await row(id))!
+        expect(sent.garmin_synced_at).toBe(sent.updated_at)
+        expect(garmin.schedules.get(sent.garmin_schedule_id)).toEqual({ workoutId: sent.garmin_workout_id, date: '2026-11-24' })
+    })
+
+    it('finds the entry a schedule call made before it failed, and stamps it (T7)', async () => {
+        const id = await addRun('2026-11-24')
+        garmin.scheduleAnswersBadly(500)
+
+        expect(await sync()).toEqual({ status: 'synced', created: 1, recreated: 0, removed: 0, skipped: 0 })
+        const sent = (await row(id))!
+        expect(garmin.schedules.get(sent.garmin_schedule_id)).toEqual({ workoutId: sent.garmin_workout_id, date: '2026-11-24' })
+    })
+
+    it('reports a schedule call that made no entry, after looking; the next run recreates the session and orphans nothing (T7)', async () => {
+        const id = await addRun('2026-11-24')
+        garmin.fail('POST', '/workout-service/schedule/', 500)
+
+        expect(await sync()).toEqual({ status: 'error', message: 'watch schedule: 500', created: 0, recreated: 0, removed: 0, skipped: 0 })
+        expect(garmin.calls.some(c => c.method === 'GET' && c.path.startsWith('/calendar-service/'))).toBe(true)
+        expect(await row(id)).toMatchObject({ garmin_schedule_id: null })
+
+        garmin.heal()
+        expect(await sync()).toMatchObject({ status: 'synced', recreated: 1 })
+        expect(garmin.schedules.size).toBe(1)
+    })
+
+    it("reports the schedule call's own failure when the calendar cannot be read either (T7)", async () => {
+        await addRun('2026-11-24')
+        garmin.scheduleAnswersBadly(500)
+        garmin.fail('GET', '/calendar-service/', 500)
+
+        expect(await sync()).toEqual({ status: 'error', message: 'watch schedule: 500', created: 0, recreated: 0, removed: 0, skipped: 0 })
+        // The residual left (spec §10.2): an entry Garmin knows and the row does not.
+        expect(garmin.schedules.size).toBe(1)
+    })
+
     it('skips a session whose workout has nothing to run, and sends the rest (W7, W8)', async () => {
         const nothing: Structure = { segments: [{ label: 'Main', steps: [{ kind: 'steady', distance_m: 0 }] }] }
         await addRun('2026-11-24', {}, { structure: nothing })
@@ -409,19 +484,41 @@ describe.skipIf(!stackIsUp)('syncWorkoutsToGarmin', () => {
         expect(garmin.writes()).toHaveLength(0)
     })
 
-    it('loads the stored tokens without a client, says disconnected without any, and saves the tokens after its writes', async () => {
+    it('loads the stored tokens without a client, says disconnected without any, and writes back none it did not refresh (T5)', async () => {
         await addRun('2026-11-24')
         await admin.from('garmin_credentials').delete().eq('user_id', userId)
         expect(await sync({ client: null })).toEqual({ status: 'disconnected' })
         expect(garmin.calls).toHaveLength(0)
 
         await new SupabaseTokenStore(user, userId).connect(tokens)
-        const stampOf = async () => (await user.from('garmin_credentials').select('updated_at').eq('user_id', userId).single()).data!.updated_at as string
-        const before = await stampOf()
-        await new Promise(resolve => setTimeout(resolve, 20))
+        const before = await storedCipher()
 
         expect(await sync({ client: null })).toMatchObject({ status: 'synced', created: 1 })
-        expect(Date.parse(await stampOf())).toBeGreaterThan(Date.parse(before))
+        expect(await storedCipher()).toBe(before)
+    })
+
+    it('saves the tokens a refresh rotated during the run (T5)', async () => {
+        await addRun('2026-11-24')
+        await new SupabaseTokenStore(user, userId).connect(tokens)
+        garmin.expireOnce()
+        garmin.refreshAnswers(200, { access_token: 'access-2', refresh_token: 'refresh-2' })
+
+        expect(await sync({ client: null })).toMatchObject({ status: 'synced', created: 1 })
+        expect(JSON.parse((await new SupabaseTokenStore(user, userId).load())!))
+            .toEqual({ di_token: 'access-2', di_refresh_token: 'refresh-2', di_client_id: 'client' })
+    })
+
+    it('never writes back over tokens another process rotated meanwhile, when it refreshed none itself (T5)', async () => {
+        await addRun('2026-11-24')
+        await new SupabaseTokenStore(user, userId).connect(tokens)
+        const rotated = { di_token: 'access-9', di_refresh_token: 'refresh-9', di_client_id: 'client' }
+        garmin.onCreate(async () => {
+            // The morning sync refreshes and saves its rotated tokens while this run (a manual save) waits on Garmin.
+            await new SupabaseTokenStore(user, userId).save(rotated)
+        })
+
+        expect(await sync({ client: null })).toMatchObject({ status: 'synced', created: 1 })
+        expect(JSON.parse((await new SupabaseTokenStore(user, userId).load())!)).toEqual(rotated)
     })
 
     it('takes a fresh workout back off Garmin when its first stamp fails, leaving nothing untracked (V4)', async () => {
@@ -595,6 +692,52 @@ describe.skipIf(!stackIsUp)('syncWorkoutsToGarmin', () => {
         const sent = (await row(id))!
         expect([...garmin.workouts.keys()]).toEqual([sent.garmin_workout_id])
         expect([...garmin.schedules.entries()]).toEqual([[sent.garmin_schedule_id, { workoutId: sent.garmin_workout_id, date: '2026-11-24' }]])
+    })
+
+    it("forgets the workout a recreate deleted when its first stamp fails, so another run's second stamp cannot land on it (T6)", async () => {
+        // Run A has stamped {777, no entry} and scheduled 777 as entry 778; its second stamp is still on its way.
+        garmin.seed(777, 778, '2026-11-24')
+        const id = await addRun('2026-11-24', { garmin_workout_id: 777, garmin_schedule_id: null })
+
+        // This run reads {777, no entry, never synced}: a recreate. It deletes 777, and its first stamp fails.
+        expect(await syncWorkoutsToGarmin(failingNthUpdate(user, 1), userId, { today: TODAY, client: newClient() }))
+            .toEqual({ status: 'error', message: 'planned_sessions stamp: XX000', created: 0, recreated: 0, removed: 0, skipped: 0 })
+        expect(garmin.workouts.size).toBe(0)
+        expect(await row(id)).toMatchObject({ garmin_workout_id: null, garmin_schedule_id: null, garmin_synced_at: null })
+
+        // A's second stamp compares on {777, no entry}. It matches no row now, so A withdraws 778 (V3).
+        const { data: stamped, error } = await admin.from('planned_sessions')
+            .update({ garmin_workout_id: 777, garmin_schedule_id: 778, garmin_synced_at: new Date().toISOString() })
+            .eq('id', id).eq('garmin_workout_id', 777).is('garmin_schedule_id', null)
+            .select('id')
+        expect(error).toBeNull()
+        expect(stamped).toEqual([])
+        garmin.schedules.delete(778)
+
+        // The next run sends the session afresh.
+        expect(await sync()).toMatchObject({ status: 'synced', created: 1 })
+        const sent = (await row(id))!
+        expect(garmin.schedules.get(sent.garmin_schedule_id)).toEqual({ workoutId: sent.garmin_workout_id, date: '2026-11-24' })
+    })
+
+    it('marks a row stale when its removal cannot clear it, and reports the error; the next run removes it (U3)', async () => {
+        const id = await addRun('2026-11-24')
+        await sync()
+        const sent = (await row(id))!
+        await setSending(false)
+
+        // The first planned_sessions update is the removal's clear.
+        expect(await syncWorkoutsToGarmin(failingNthUpdate(user, 1), userId, { today: TODAY, client: newClient() }))
+            .toEqual({ status: 'error', message: 'planned_sessions stamp: XX000', created: 0, recreated: 0, removed: 0, skipped: 0 })
+        expect(garmin.workouts.size).toBe(0)
+        expect(garmin.schedules.size).toBe(0)
+        expect(await row(id)).toMatchObject({
+            garmin_workout_id: sent.garmin_workout_id, garmin_schedule_id: sent.garmin_schedule_id, garmin_synced_at: null,
+        })
+
+        // Both answer 404, which counts as gone (W2), and the ids are cleared.
+        expect(await sync()).toMatchObject({ status: 'synced', removed: 1 })
+        expect(await row(id)).toMatchObject({ garmin_workout_id: null, garmin_schedule_id: null, garmin_synced_at: null })
     })
 
     it('deletes a row retired while its workout was being removed, once it holds no copy (U4)', async () => {

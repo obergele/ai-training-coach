@@ -1,0 +1,49 @@
+{
+  "startDayOfMonth": 0,
+  "numOfDaysInMonth": 30,
+  "numOfDaysInPrevMonth": 31,
+  "month": 10,
+  "year": 2026,
+  "calendarItems": [
+    {
+      "id": 4001,
+      "itemType": "activity",
+      "date": "2026-11-21",
+      "title": "Running",
+      "sportTypeKey": "running",
+      "workoutId": null
+    },
+    {
+      "id": 5001,
+      "itemType": "weight",
+      "date": "2026-11-23",
+      "title": null,
+      "sportTypeKey": null,
+      "workoutId": null
+    },
+    {
+      "id": 1001,
+      "itemType": "workout",
+      "date": "2026-11-24",
+      "title": "ST · Easy 6 km",
+      "sportTypeKey": "running",
+      "workoutId": 2001,
+      "trainingPlanId": 3001,
+      "phasedTrainingPlan": false,
+      "protectedWorkoutSchedule": false,
+      "shareableEvent": false
+    },
+    {
+      "id": 1002,
+      "itemType": "workout",
+      "date": "2026-11-26",
+      "title": "ST · 3×10 min",
+      "sportTypeKey": "running",
+      "workoutId": 2002,
+      "trainingPlanId": 3001,
+      "phasedTrainingPlan": false,
+      "protectedWorkoutSchedule": false,
+      "shareableEvent": false
+    }
+  ]
+}
