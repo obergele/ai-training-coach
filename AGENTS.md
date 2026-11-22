@@ -57,7 +57,7 @@ src/
 │   └── utils.ts               # cn() helper via tailwind-merge/clsx
 ├── middleware.ts               # Supabase session refresh middleware
 └── utils/
-    ├── garmin/                # Garmin Connect sync: token store, client helpers, mappers, lap sync, HR inputs, the watch (workout payload, reconcile, row stamps, refresh after a manual plan change)
+    ├── garmin/                # Garmin Connect sync: token store, client helpers, mappers, lap sync, HR inputs, token persistence, the watch (workout payload, reconcile, row stamps, Garmin deletes and lookups, refresh after a manual plan change)
     ├── planner/agent/          # Morning Coach: brief, prompt, Claude call, validator, diff, run
     ├── running/coach/          # Running Coach stage of the morning job: laps, HR inputs, reconcile, the review (signals, brief, Claude call, operations)
     ├── running/plan/           # Running plan model: VDOT, zones, phases, volume, generator, invariants, saves
