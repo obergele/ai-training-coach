@@ -50,3 +50,29 @@ export async function withdraw(garmin: GarminClient, workoutId: number, schedule
         // Ignored, as above.
     }
 }
+
+/** Garmin's calendar numbers a month from this (Task 0's spike note, running plan Wave 7). */
+const CALENDAR_MONTH_BASE = 0
+
+/**
+ * T7 (V5): the one schedule entry Garmin's calendar holds for `workoutId` on `date` (YYYY-MM-DD). A
+ * schedule call that fails, or answers without an id, may still have made its entry, and the workout is
+ * fresh, so any entry for it is the caller's. Null when the calendar holds none, more than one, or cannot
+ * be read: the caller then reports the schedule call's own failure.
+ */
+export async function findScheduleEntry(garmin: GarminClient, workoutId: number, date: string): Promise<number | null> {
+    const [year, month] = date.split('-').map(Number)
+    let body: unknown
+    try {
+        body = await garmin.connectapi(`/calendar-service/year/${year}/month/${month - 1 + CALENDAR_MONTH_BASE}`)
+    } catch {
+        return null
+    }
+    const items = (body as { calendarItems?: unknown } | null)?.calendarItems
+    if (!Array.isArray(items)) return null
+    const ids = items
+        .filter((item): item is Record<string, unknown> => typeof item === 'object' && item !== null)
+        .filter(item => item.itemType === 'workout' && item.workoutId === workoutId && item.date === date && typeof item.id === 'number')
+        .map(item => item.id as number)
+    return ids.length === 1 ? ids[0] : null
+}

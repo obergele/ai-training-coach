@@ -31,6 +31,7 @@ function fakeGarmin() {
     let next = 1000
     let afterCreate: (() => Promise<void>) | null = null
     let afterSchedule: (() => Promise<void>) | null = null
+    let scheduleAnswer: 'no id' | number | null = null
     let afterDelete: (() => Promise<void>) | null = null
     let refreshStatus = 200
     let expired = false
@@ -60,6 +61,11 @@ function fakeGarmin() {
             const workoutScheduleId = next++
             schedules.set(workoutScheduleId, { workoutId, date: String(body.date) })
             if (afterSchedule) await afterSchedule()
+            if (scheduleAnswer !== null) {
+                const answer = scheduleAnswer
+                scheduleAnswer = null
+                return answer === 'no id' ? json({ calendarDate: body.date }) : json({ message: 'failed' }, answer)
+            }
             return json({ workoutScheduleId, calendarDate: body.date })
         }
         if (schedule && method === 'DELETE') {
@@ -70,6 +76,14 @@ function fakeGarmin() {
             const deleted = workouts.delete(Number(workout[1]))
             if (deleted && afterDelete) await afterDelete()
             return deleted ? new Response(null, { status: 204 }) : json({ message: 'gone' }, 404)
+        }
+        const calendar = /^\/calendar-service\/year\/(\d+)\/month\/(\d+)$/.exec(path)
+        if (calendar && method === 'GET') {
+            const prefix = `${calendar[1]}-${String(Number(calendar[2]) + 1).padStart(2, '0')}-`
+            const calendarItems = [...schedules.entries()]
+                .filter(([, s]) => s.date.startsWith(prefix))
+                .map(([id, s]) => ({ id, itemType: 'workout', workoutId: s.workoutId, date: s.date, title: 'ST · seeded' }))
+            return json({ calendarItems })
         }
         return json({ message: 'unrouted' }, 500)
     }
@@ -87,6 +101,8 @@ function fakeGarmin() {
         onSchedule(fn: () => Promise<void>) { afterSchedule = fn },
         /** Runs after each workout DELETE that found its workout, before its answer goes back. */
         onDelete(fn: () => Promise<void>) { afterDelete = fn },
+        /** The next schedule call makes its entry, then answers without an id ('no id') or with this status. */
+        scheduleAnswersBadly(answer: 'no id' | number) { scheduleAnswer = answer },
         /** What diauth.garmin.com answers a token refresh with. */
         refreshAnswers(status: number, body: Record<string, unknown> = { message: 'refresh' }) {
             refreshStatus = status
@@ -346,6 +362,48 @@ describe.skipIf(!stackIsUp)('syncWorkoutsToGarmin', () => {
         garmin.heal()
         expect(await sync()).toMatchObject({ status: 'synced', recreated: 1 })
         expect(garmin.workouts.size).toBe(1)
+        expect(garmin.schedules.size).toBe(1)
+    })
+
+    it('finds the entry a schedule call made but never named, and stamps it (T7)', async () => {
+        const id = await addRun('2026-11-24')
+        garmin.scheduleAnswersBadly('no id')
+
+        expect(await sync()).toEqual({ status: 'synced', created: 1, recreated: 0, removed: 0, skipped: 0 })
+        const sent = (await row(id))!
+        expect(sent.garmin_synced_at).toBe(sent.updated_at)
+        expect(garmin.schedules.get(sent.garmin_schedule_id)).toEqual({ workoutId: sent.garmin_workout_id, date: '2026-11-24' })
+    })
+
+    it('finds the entry a schedule call made before it failed, and stamps it (T7)', async () => {
+        const id = await addRun('2026-11-24')
+        garmin.scheduleAnswersBadly(500)
+
+        expect(await sync()).toEqual({ status: 'synced', created: 1, recreated: 0, removed: 0, skipped: 0 })
+        const sent = (await row(id))!
+        expect(garmin.schedules.get(sent.garmin_schedule_id)).toEqual({ workoutId: sent.garmin_workout_id, date: '2026-11-24' })
+    })
+
+    it('reports a schedule call that made no entry, after looking; the next run recreates the session and orphans nothing (T7)', async () => {
+        const id = await addRun('2026-11-24')
+        garmin.fail('POST', '/workout-service/schedule/', 500)
+
+        expect(await sync()).toEqual({ status: 'error', message: 'watch schedule: 500', created: 0, recreated: 0, removed: 0, skipped: 0 })
+        expect(garmin.calls.some(c => c.method === 'GET' && c.path.startsWith('/calendar-service/'))).toBe(true)
+        expect(await row(id)).toMatchObject({ garmin_schedule_id: null })
+
+        garmin.heal()
+        expect(await sync()).toMatchObject({ status: 'synced', recreated: 1 })
+        expect(garmin.schedules.size).toBe(1)
+    })
+
+    it("reports the schedule call's own failure when the calendar cannot be read either (T7)", async () => {
+        await addRun('2026-11-24')
+        garmin.scheduleAnswersBadly(500)
+        garmin.fail('GET', '/calendar-service/', 500)
+
+        expect(await sync()).toEqual({ status: 'error', message: 'watch schedule: 500', created: 0, recreated: 0, removed: 0, skipped: 0 })
+        // The residual left (spec §10.2): an entry Garmin knows and the row does not.
         expect(garmin.schedules.size).toBe(1)
     })
 

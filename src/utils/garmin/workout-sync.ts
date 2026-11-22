@@ -4,7 +4,7 @@ import { errorStatus } from './client'
 import { clientFromStored, saveIfRefreshed } from './token-persist'
 import { SupabaseTokenStore } from './token-store'
 import { planWatchSync, watchWindowEnd, WATCH_ROW_COLUMNS, type WatchRow } from './watch-plan'
-import { removeFromGarmin, withdraw } from './watch-garmin'
+import { findScheduleEntry, removeFromGarmin, withdraw } from './watch-garmin'
 import { LOST, watchStamps } from './watch-stamps'
 import { sweepRetiredRows } from '@/utils/planner/plan-rows'
 import { toGarminWorkout, type GarminWorkout, type PayloadWorkout } from './workout-payload'
@@ -128,7 +128,7 @@ export async function syncWorkoutsToGarmin(supabase: SupabaseClient, userId: str
     }
 
     /**
-     * W8: create, stamp the id, schedule, then stamp the entry and the version the workout matches.
+     * W8: create, stamp the id, schedule, then stamp the entry and the version the workout matches. A schedule call that loses its answer is looked up on Garmin's calendar (T7).
      * Each stamp is compare-and-set (V3, U2). If one loses its row or fails (V4), the workout, and its
      * entry once scheduled, come back off Garmin: a lost row counts as skipped, a failure is reported.
      * A recreate whose first stamp fails forgets the workout it deleted (T6); a failed second stamp marks the row stale (U3).
@@ -156,14 +156,24 @@ export async function syncWorkoutsToGarmin(supabase: SupabaseClient, userId: str
             if (first === LOST) return forgotten ?? SKIPPED
             return forgotten ? `${first}; ${forgotten}` : first
         }
-        let scheduleId: unknown
+        let answered: unknown
+        let scheduleProblem = 'watch schedule: no id'
         try {
-            scheduleId = (await garmin.post<{ workoutScheduleId?: unknown }>(`/workout-service/schedule/${workoutId}`, { date: row.planned_date }))?.workoutScheduleId
+            answered = (await garmin.post<{ workoutScheduleId?: unknown }>(`/workout-service/schedule/${workoutId}`, { date: row.planned_date }))?.workoutScheduleId
         } catch (err) {
-            // V5: the entry's state is unknown; the row keeps the workout, and the next run recreates it.
-            return `watch schedule: ${errorStatus(err)}`
+            scheduleProblem = `watch schedule: ${errorStatus(err)}`
         }
-        if (typeof scheduleId !== 'number') return 'watch schedule: no id'
+        let scheduleId: number
+        if (typeof answered === 'number') {
+            scheduleId = answered
+        } else {
+            // T7 (V5): the call may still have made its entry. Garmin's calendar is asked once, and an entry found is
+            // this run's, stamped as if the call had answered. Otherwise the row keeps the workout, and the next run
+            // recreates it.
+            const found = await findScheduleEntry(garmin, workoutId, row.planned_date)
+            if (found === null) return scheduleProblem
+            scheduleId = found
+        }
         const second = await stampSent(
             row.id,
             { workout: workoutId, schedule: null },
