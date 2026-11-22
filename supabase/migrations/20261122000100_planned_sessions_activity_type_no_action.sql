@@ -13,11 +13,11 @@
 -- RLS intent: unchanged. planned_sessions keeps its four ownership policies (auth.uid() = user_id); this
 -- migration touches only the foreign key.
 --
--- Idempotent: the constraint is dropped if present and added again.
+-- Idempotent, and one statement: the constraint is dropped if present and added again in a single
+-- ALTER TABLE, so the two cannot be separated, whatever applies the file: no moment exists with the old
+-- key gone and the new one not yet there (Wave 5, final review).
 
 ALTER TABLE public.planned_sessions
-    DROP CONSTRAINT IF EXISTS planned_sessions_activity_type_id_fkey;
-
-ALTER TABLE public.planned_sessions
+    DROP CONSTRAINT IF EXISTS planned_sessions_activity_type_id_fkey,
     ADD CONSTRAINT planned_sessions_activity_type_id_fkey
-    FOREIGN KEY (activity_type_id) REFERENCES public.activity_types(id) ON DELETE NO ACTION;
+        FOREIGN KEY (activity_type_id) REFERENCES public.activity_types(id) ON DELETE NO ACTION;

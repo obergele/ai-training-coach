@@ -102,7 +102,24 @@ migration, it reaches production only with the owner's explicit yes, after the A
 3. `npx supabase migration list --linked` and `npx supabase db push --dry-run`;
 4. the yes;
 5. the push with the approval marker;
-6. `migration list --linked` again.
+6. a read-only check (V9) that production's `pg_constraint` shows **exactly one** foreign key on
+   `planned_sessions.activity_type_id`, with `confdeltype = 'a'` (`NO ACTION`). The early
+   migrations were applied by hand before the 2026-08-19 history repair, so if production's
+   constraint carries a different name, the migration's `DROP CONSTRAINT IF EXISTS` misses it and
+   the old `CASCADE` key stays beside the new one:
+
+   ```sql
+   SELECT c.conname, c.confdeltype
+   FROM pg_constraint c
+   JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = ANY (c.conkey)
+   WHERE c.conrelid = 'public.planned_sessions'::regclass
+     AND c.contype = 'f'
+     AND a.attname = 'activity_type_id';
+   ```
+
+   One row, `planned_sessions_activity_type_id_fkey | a`, is the pass. Any other answer stops
+   the deploy and goes back to the owner;
+7. `migration list --linked` again.
 
 The controller proposes applying it **before** the merge, as in earlier waves, so `main` never
 describes a schema production lacks.
@@ -176,19 +193,26 @@ Code comments cite these numbers.
   | a send's first stamp (create) | null |
   | a send's first stamp (recreate) | the old id the run read |
   | a send's second stamp | the id this send just created |
-  | a removal's clear | the id the run removed |
-  | a removal's row delete (cancelled, no event) | the id the run removed |
+  | a removal's clear | the id the run removed, and the entry it read (V9) |
+  | a removal's row delete (cancelled, no event) | the id the run removed, and the entry it read (V9) |
 
   - **A send whose stamp matches no row** has lost it: the session was deleted (Wave 4's
     roborev 364), or another run stamped it first. Either way it takes back off Garmin what it has
     just created, schedule entry first (W2), and counts the session as `skipped`. Wave 4's `GONE`
     becomes `LOST`, since it now means both.
-  - **A removal that matches no row** leaves the row alone. A run that still saw sending on may
-    have recreated the session meanwhile. That workout stays tracked, and a later run removes it.
-  - **Every interleaving ends tracked.** Two creates: the second stamp loses and withdraws. A
-    create against a recreate: the recreate's delete of the first workout may come after that
-    workout's schedule call. The first send's second stamp then loses, and its withdrawal removes
-    the entry no row knew about.
+  - **A removal that matches no row** leaves the row alone. It compares on the workout **and the
+    schedule entry** it read (final review, V9). A run that still saw sending on may have recreated
+    the session meanwhile, or a send's second stamp may have added the entry. Either way the row
+    stays tracked, and a later run removes it.
+  - **The interleavings that end tracked.** Two creates: the second stamp loses and withdraws. A
+    create against a recreate, when the recreate stamps first: the recreate's delete of the first
+    workout may come after that workout's schedule call. The first send's second stamp then loses,
+    and its withdrawal removes the entry no row knew about.
+  - **One that does not (an accepted residual, spec §10.2).** When the create's second stamp lands
+    first, the recreate has read the row between the create's two stamps. It deletes the workout
+    but not the entry it never saw, and its own first stamp, compared on the workout alone, then
+    wins, so that entry is orphaned. The window is one Garmin round trip. The fix is carried to
+    Wave 6.
 - **V4 — A failed stamp withdraws too.** A database error on the first stamp left the fresh workout
   on Garmin with no row holding its id. On the second stamp, it left an entry only that run knew:
   the next run's recreate then deleted the workout and orphaned the entry. That entry is the
@@ -234,11 +258,41 @@ Code comments cite these numbers.
     reconciling the watch (Wave 4 W19). The next Morning Coach run removes their workouts: at most
     a day, the same lag the calendar has.
   - **A switch flipped off while a morning run that read "on" is still sending** can leave a
-    workout on Garmin until the next run. It is tracked (V3), so nothing orphans.
+    workout on Garmin until the next run. It stays tracked because the removal compares on both
+    ids, the workout and the schedule entry (final review, V9), and that next run removes it.
   - **The other on-demand status lines** (V7) can take the same fix in a later wave.
   - **The owner's remaining live checks** (spec §16): the step notes, the pace bounds' order, the
     half's race step, and the home screen. They need a race week, or a workout on the day, inside
     the window.
+- **V9 — Added after the final review.** The whole-branch review approved the wave with fixes;
+  these are they.
+  - **`retirePlanRows` decides on the row as it is now.** It used to split the rows it was given
+    into cancel and delete on the caller's `google_event_id` and `garmin_workout_id`. The Morning
+    Coach reads those before its Claude call, up to 300 s earlier; if the switch's reconcile
+    stamped a row with a workout and its entry meanwhile, the apply deleted the row, and both were
+    left on Garmin with no row to find them. `retirePlanFrom` had the same shape, with a shorter
+    window. It now takes ids, cancels every retiring row, then deletes only the rows that are
+    cancelled and hold neither a calendar event nor a workout at that moment. Against a send still
+    in flight: if its stamp lands before the delete, the row survives as cancelled and the next
+    reconcile removes the workout; if the delete lands first, the stamp matches no row and the
+    send withdraws its own workout (V3). `applyPlanDiff` no longer needs the saved rows.
+  - **The removal compares on the workout and the entry.** Run A has stamped `{W, null}` and is
+    scheduling; run B reads `{W, null}` and removes W only; A's second stamp writes `{W, S}`.
+    B's clear (or its cancelled-row delete) matched on W alone and wiped the row, orphaning S. It
+    now also compares `garmin_schedule_id` with what B read, so it matches no row, the row stays
+    `{W, S}`, and the next removal takes S off (W answers 404, which counts as gone).
+  - **The lead-in's recursion guard.** `afterRaceReferences` returns null when the after-race
+    week is before the plan's `start_week`. `generatePlan` clamps `fromWeek` up to `start_week`, so
+    the lead-in would otherwise start inside the window again and recurse until the stack
+    overflowed. No code path stores such a plan today.
+  - **The migration is one statement.** The drop and the re-add are one `ALTER TABLE`, so they
+    cannot be separated, whatever applies the file. It was not yet applied to production, so it
+    could still be edited.
+  - **The residuals are recorded** in spec §10.2's accepted residuals, with the fix carried to
+    Wave 6: a recreate that reads a row between another run's two stamps (V3 above), and a second
+    stamp that commits but whose answer is lost.
+  - **The deploy checks the constraint** (Deploy order, step 6): exactly one foreign key on
+    `planned_sessions.activity_type_id`, and it is `NO ACTION`.
 
 ## File map
 

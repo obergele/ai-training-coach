@@ -1040,15 +1040,28 @@ Added by the Wave 5 plan (`docs/superpowers/plans/2026-11-22-running-plan-wave-5
   - **A send whose stamp matches no row** has lost the row: the session was deleted, or another
     run stamped it first. It takes back off Garmin what it has just put there, schedule entry
     first, and skips the session.
-  - **A removal** never clears or deletes a row another run has stamped since. That row stays
-    tracked, and a later run removes its workout.
-- **Stamp failures (V4).** A database error on either stamp also takes the fresh workout, and
-  its entry, back off Garmin before the error is reported. Nothing is left on Garmin that no
-  row can find. The next run sends the session again.
-- **Accepted residual (V5).** A schedule call that fails, or answers without an id, may leave an
-  entry that Garmin knows and the row does not. The spike saw the call answer with its id every
-  time. Finding a lost entry would need Garmin's calendar endpoint, which nothing has verified.
-  The run reports the error.
+  - **A removal** writes (clears the ids, or deletes a cancelled row) only while the row still
+    holds the workout **and the schedule entry** it read. A row another run has changed since
+    stays tracked, and a later run removes it.
+- **Stamp failures (V4).** A database error on either stamp makes the run withdraw what it has
+  just put on Garmin, the fresh workout and its entry once scheduled, before it reports the
+  error. The accepted residuals below are the cases this does not cover.
+- **Retiring rows (final review).** `retirePlanRows` cancels every retiring row, then deletes
+  only the cancelled rows that hold neither a calendar event nor a workout at that moment, so a
+  workout the switch sent while the Morning Coach was thinking is never orphaned.
+- **Accepted residuals (V5, final review), carried to Wave 6:**
+  - A schedule call that fails, or answers without an id, may leave an entry that Garmin knows
+    and the row does not. The spike saw the call answer with its id every time. Finding a lost
+    entry would need Garmin's calendar endpoint, which nothing has verified. The run reports
+    the error.
+  - A recreate that reads a row between another run's two stamps deletes the workout but not
+    the entry it never saw, and its own stamp then wins, so that entry is orphaned (window: one
+    Garmin round trip).
+  - A second stamp that commits but whose answer is lost makes the run withdraw the workout and
+    entry while the row says synced, so the session is off the watch until its row changes.
+  - The fix carried to Wave 6: compare a recreate's first stamp on the workout and the entry,
+    and whenever a run has deleted workout X and then loses or fails its row write, mark any row
+    still holding X stale (`garmin_synced_at = null`).
 
 ### 10.3 Payload
 
