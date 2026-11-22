@@ -57,7 +57,7 @@ export default async function PlanPage({ searchParams }: { searchParams: Promise
 
     const { data: runs } = await supabase
         .from('planner_runs')
-        .select('id, status, output, started_at, finished_at, calendar_synced')
+        .select('id, status, output, started_at, finished_at, calendar_synced, watch_synced')
         .eq('user_id', userId)
         .eq('run_date', todayStr)
 

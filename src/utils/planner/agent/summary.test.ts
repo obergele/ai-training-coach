@@ -32,6 +32,17 @@ describe('summarizeToday', () => {
         })
     })
 
+    it('flags a watch that did not follow, beside the calendar (Wave 4 W9)', () => {
+        expect(summarizeToday([run({ output: agentPlan(), watch_synced: false })], ZONE)).toMatchObject({
+            statusLine: "Planned 08:31 from this morning's data · watch not updated",
+            tone: 'problem',
+        })
+        expect(summarizeToday([run({ output: agentPlan(), calendar_synced: false, watch_synced: false })], ZONE)).toMatchObject({
+            statusLine: "Planned 08:31 from this morning's data · calendar not updated · watch not updated",
+        })
+        expect(summarizeToday([run({ output: agentPlan(), watch_synced: null })], ZONE)).toMatchObject({ tone: 'ok' })
+    })
+
     it.each([
         ['waiting_sync', 'Waiting for Garmin sync', 'waiting'],
         ['running', 'Planning now…', 'waiting'],

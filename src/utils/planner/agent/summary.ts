@@ -15,6 +15,7 @@ export type CardRun = {
     started_at: string
     finished_at: string | null
     calendar_synced: boolean | null
+    watch_synced?: boolean | null
 }
 
 export type CoachSummary = {
@@ -51,10 +52,14 @@ export function summarizeToday(runs: CardRun[], timezone: string): CoachSummary 
     let statusLine: string
     let tone: CoachSummary['tone']
     switch (statusRun.status) {
-        case 'done':
-            statusLine = `Planned ${at(statusRun.finished_at)} from this morning's data${statusRun.calendar_synced === false ? ' · calendar not updated' : ''}`
-            tone = statusRun.calendar_synced === false ? 'problem' : 'ok'
+        case 'done': {
+            // W9: each reconcile that did not follow says so.
+            const behind = [statusRun.calendar_synced === false ? 'calendar' : null, statusRun.watch_synced === false ? 'watch' : null]
+                .filter((what): what is string => what !== null)
+            statusLine = `Planned ${at(statusRun.finished_at)} from this morning's data${behind.map(what => ` · ${what} not updated`).join('')}`
+            tone = behind.length > 0 ? 'problem' : 'ok'
             break
+        }
         case 'running':
             statusLine = 'Planning now…'
             tone = 'waiting'
