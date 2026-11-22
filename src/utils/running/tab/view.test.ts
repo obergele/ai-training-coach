@@ -63,11 +63,16 @@ describe('buildRunningView', () => {
             fitness: 'VDOT 43.8 · Time trial, 4 Nov · high confidence',
             timeline: 'Build · 15 weeks to race day · Outdoor season until 29 Nov',
             warnings: [],
+            sendToWatch: false,
         })
         expect(view.status!.goal).toMatchObject({ goal: '1:45:00' })
         expect(['on_track', 'stretch', 'unrealistic']).toContain(view.status!.goal!.status)
         expect(view.status!.goal!.predicted_now).toMatch(/^\d:\d{2}:\d{2}$/)
         expect(view.status!.goal!.predicted_race).toMatch(/^\d:\d{2}:\d{2}$/)
+    })
+
+    it("carries the plan's Send runs to my watch (W11)", () => {
+        expect(buildRunningView(input({ plan: { ...PLAN, send_to_watch: true } })).status!.sendToWatch).toBe(true)
     })
 
     it('warns of a short plan, of no HR, and of a missing activity type for the weeks ahead', () => {

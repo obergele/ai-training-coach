@@ -40,7 +40,7 @@ export type WeekView = {
     workouts: { id: string; title: string; distance: string }[]
 }
 export type GoalView = { status: GoalStatus; label: string; goal: string; predicted_now: string; predicted_race: string }
-export type StatusView = { title: string; goal: GoalView | null; fitness: string; timeline: string; warnings: string[] }
+export type StatusView = { title: string; goal: GoalView | null; fitness: string; timeline: string; warnings: string[]; sendToWatch: boolean }
 export type HrNumbers = { max: number | null; rest: number | null; lthr: number | null }
 export type FormView = {
     /** Per distance: no plan, and no race prediction for it, so a result is required to start one (§9.2 empty states, R23). */
@@ -174,6 +174,7 @@ function statusView(input: ViewInput, plan: RunningPlanRow, own: readonly Runnin
         fitness: `VDOT ${f.vdot.toFixed(1)} · ${SOURCE_LABEL[f.source]}, ${format(parseISO(f.date), 'd MMM')} · ${f.confidence} confidence`,
         timeline: [phase ? PHASE_LABEL[phase] : null, toRace, seasonLabel(thisMonday)].filter(Boolean).join(' · '),
         warnings,
+        sendToWatch: plan.send_to_watch,
     }
 }
 

@@ -5,7 +5,7 @@ import type { RunningActionResult } from './action-types'
 import { GoalBar } from './goal-bar'
 import { PlanOverview } from './plan-overview'
 import { ReviewCard } from './review-card'
-import type { FitnessPayload, GoalPayload, MaintenancePayload } from './schemas'
+import type { FitnessPayload, GoalPayload, MaintenancePayload, WatchPayload } from './schemas'
 import { StatusCard } from './status-card'
 import { ThisWeek } from './this-week'
 
@@ -15,6 +15,7 @@ type RunningTabProps = {
     onSaveGoalAction: (payload: GoalPayload) => Promise<RunningActionResult>
     onStartMaintenanceAction: (payload: MaintenancePayload) => Promise<RunningActionResult>
     onSaveFitnessAction: (payload: FitnessPayload) => Promise<RunningActionResult>
+    onSetSendToWatchAction: (payload: WatchPayload) => Promise<RunningActionResult>
     onReplanAction: () => Promise<ReplanResult>
 }
 
@@ -22,7 +23,7 @@ type RunningTabProps = {
  * The Running tab (running plan spec §9.2), top to bottom: the goal bar, the
  * status card, the latest review, this week and the plan overview.
  */
-export function RunningTab({ view, onSaveGoalAction, onStartMaintenanceAction, onSaveFitnessAction, onReplanAction }: RunningTabProps) {
+export function RunningTab({ view, onSaveGoalAction, onStartMaintenanceAction, onSaveFitnessAction, onSetSendToWatchAction, onReplanAction }: RunningTabProps) {
     if (!view) {
         return (
             <Alert variant="destructive">
@@ -43,7 +44,7 @@ export function RunningTab({ view, onSaveGoalAction, onStartMaintenanceAction, o
             />
             {view.plan && view.status ? (
                 <>
-                    <StatusCard status={view.status} form={view.form} today={view.today} onSaveFitnessAction={onSaveFitnessAction} />
+                    <StatusCard status={view.status} form={view.form} today={view.today} onSaveFitnessAction={onSaveFitnessAction} onSetSendToWatchAction={onSetSendToWatchAction} />
                     <ReviewCard review={view.review} onReplanAction={onReplanAction} />
                     <ThisWeek workouts={view.thisWeek} startsOn={view.startsOn} />
                     <PlanOverview weeks={view.weeks} chart={view.chart} />
