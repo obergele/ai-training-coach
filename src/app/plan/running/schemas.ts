@@ -98,3 +98,7 @@ export function fieldErrors(error: z.ZodError): Record<string, string> {
 export function firstIssue(error: z.ZodError): string {
     return error.issues[0]?.message ?? 'Check the form and try again.'
 }
+
+/** W10: the switch sends nothing but its new state. */
+export const watchSchema = z.object({ on: z.boolean() })
+export type WatchPayload = z.infer<typeof watchSchema>

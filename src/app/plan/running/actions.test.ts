@@ -7,6 +7,7 @@ const revalidatePath = vi.fn()
 const saveGoal = vi.fn()
 const startMaintenancePlan = vi.fn()
 const saveFitness = vi.fn()
+const saveSendToWatch = vi.fn()
 const client = { auth: { getUser: (...args: unknown[]) => getUser(...args) } }
 
 vi.mock('@/utils/supabase/server', () => ({ createClient: async () => client }))
@@ -19,9 +20,10 @@ vi.mock('@/utils/running/plan/save', async importOriginal => ({
     startMaintenancePlan: (...args: unknown[]) => startMaintenancePlan(...args),
     saveFitness: (...args: unknown[]) => saveFitness(...args),
 }))
+vi.mock('@/utils/running/plan/send-to-watch', () => ({ saveSendToWatch: (...args: unknown[]) => saveSendToWatch(...args) }))
 
 import { RUNNING_SAVE_FAILED } from './action-types'
-import { saveFitnessInputs, saveRunningGoal, startMaintenance } from './actions'
+import { saveFitnessInputs, saveRunningGoal, setSendToWatch, startMaintenance } from './actions'
 
 const CTX = { today: '2026-11-18', timezone: 'Europe/Helsinki' }
 const GOAL = { distance: 'half', goal_seconds: 6300, race_date: '2027-04-11', result: null }
@@ -37,6 +39,7 @@ beforeEach(() => {
     saveGoal.mockResolvedValue({ ok: true })
     startMaintenancePlan.mockResolvedValue({ ok: true })
     saveFitness.mockResolvedValue({ ok: true })
+    saveSendToWatch.mockResolvedValue({ ok: true })
 })
 
 afterEach(() => {
@@ -97,5 +100,35 @@ describe('startMaintenance and saveFitnessInputs', () => {
         expect(saveFitness).toHaveBeenCalledWith(client, 'user-1', inputs, CTX)
         expect(await saveFitnessInputs({ ...inputs, lthr: 195 })).toEqual({ error: 'LTHR must be below max HR.' })
         expect(saveFitness).toHaveBeenCalledTimes(1)
+    })
+})
+
+describe('setSendToWatch (W10)', () => {
+    it('saves for the signed-in user, on the planner\'s today, and refreshes /plan', async () => {
+        expect(await setSendToWatch({ on: true, user_id: 'someone-else' })).toEqual({ ok: true })
+        expect(saveSendToWatch).toHaveBeenCalledWith(client, 'user-1', true, CTX)
+        expect(revalidatePath).toHaveBeenCalledWith('/plan')
+    })
+
+    it('passes a warning through', async () => {
+        saveSendToWatch.mockResolvedValue({ ok: true, warning: 'Saved, but…' })
+        expect(await setSendToWatch({ on: false })).toEqual({ ok: true, warning: 'Saved, but…' })
+    })
+
+    it('refuses a payload without a boolean, and any tier but full', async () => {
+        expect(await setSendToWatch({ on: 'yes' })).toHaveProperty('error')
+        getMyTier.mockResolvedValue('competitor')
+        expect(await setSendToWatch({ on: true })).toEqual({ error: 'The running plan is not available on this account.' })
+        expect(saveSendToWatch).not.toHaveBeenCalled()
+    })
+
+    it('answers the generic failure when the save throws', async () => {
+        saveSendToWatch.mockRejectedValue(new Error('running_plans update: XX000'))
+        const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+        try {
+            expect(await setSendToWatch({ on: true })).toEqual({ error: RUNNING_SAVE_FAILED })
+        } finally {
+            logged.mockRestore()
+        }
     })
 })
