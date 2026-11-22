@@ -495,7 +495,7 @@ describe.skipIf(!stackIsUp)('syncWorkoutsToGarmin', () => {
 
         expect(await sync()).toMatchObject({ status: 'synced', removed: 1 })
         expect(garmin.workouts.has(old.garmin_workout_id)).toBe(false)
-        expect(await row(id)).toMatchObject({ garmin_workout_id: 777, garmin_schedule_id: 778 })
+        expect(await row(id)).toMatchObject({ garmin_workout_id: 777, garmin_schedule_id: 778, garmin_synced_at: old.updated_at })
 
         expect(await sync()).toMatchObject({ status: 'synced', removed: 1 })
         expect(garmin.workouts.size).toBe(0)

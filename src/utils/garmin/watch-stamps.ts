@@ -33,7 +33,8 @@ export function watchStamps(supabase: SupabaseClient, userId: string) {
     return {
         /**
          * A send's stamp, written only while the row still holds `held`: what this run read (nothing, for a
-         * create; U2: a recreate's old workout and entry), or the workout it has just created.
+         * create; U2: a recreate's old workout and entry), or the workout it has just created **and a null entry** (the
+         * second stamp compares on both).
          */
         stampSent: (id: string, held: Held, fields: Bookkeeping) => outcome(whileHolding(id, held, fields)),
 
@@ -56,7 +57,7 @@ export function watchStamps(supabase: SupabaseClient, userId: string) {
         markStale: async (id: string, workoutId: number): Promise<string | null> => {
             const { error } = await supabase.from('planned_sessions').update({ garmin_synced_at: null })
                 .eq('id', id).eq('user_id', userId).eq('garmin_workout_id', workoutId)
-            return error ? `planned_sessions stamp: ${error.code}` : null
+            return error ? `planned_sessions stale: ${error.code}` : null
         },
     }
 }

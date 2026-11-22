@@ -20,8 +20,7 @@ import { toGarminWorkout, type GarminWorkout, type PayloadWorkout } from './work
  * with no lock. Tokens are saved after the writes on every path that had a
  * client (§10.5).
  * Nothing locks two reconciles apart (the switch, a morning run, a Re-plan), so every write of a
- * row's Garmin ids is compare-and-set on garmin_workout_id (a removal's on garmin_schedule_id too,
- * Wave 5 final review), and a send that loses its row or fails to stamp it takes back off Garmin what
+ * row's Garmin ids is compare-and-set on the workout and the schedule entry (Wave 5 V3, final review), and a send that loses its row or fails to stamp it takes back off Garmin what
  * it put there (Wave 5 V3, V4).
  * A run that has deleted a workout and cannot record it on the row marks the row stale, so the next
  * run puts it right (Wave 6 U3); a recreate's first stamp compares on the schedule entry too (U2).
