@@ -30,6 +30,7 @@ function fakeGarmin() {
     let failures: { method: string; prefix: string; status: number }[] = []
     let next = 1000
     let afterCreate: (() => Promise<void>) | null = null
+    let afterSchedule: (() => Promise<void>) | null = null
     let refreshStatus = 200
 
     async function handle(url: URL, init?: RequestInit): Promise<Response> {
@@ -51,6 +52,7 @@ function fakeGarmin() {
             if (!workouts.has(workoutId)) return json({ message: 'no such workout' }, 404)
             const workoutScheduleId = next++
             schedules.set(workoutScheduleId, { workoutId, date: String(body.date) })
+            if (afterSchedule) await afterSchedule()
             return json({ workoutScheduleId, calendarDate: body.date })
         }
         if (schedule && method === 'DELETE') {
@@ -72,6 +74,8 @@ function fakeGarmin() {
         heal() { failures = [] },
         /** Runs once after each workout POST is stored, before its answer goes back. */
         onCreate(fn: () => Promise<void>) { afterCreate = fn },
+        /** Runs once after each schedule POST is stored, before its answer goes back. */
+        onSchedule(fn: () => Promise<void>) { afterSchedule = fn },
         /** What diauth.garmin.com answers a token refresh with. */
         refreshAnswers(status: number) { refreshStatus = status },
         /** A workout and its schedule entry already on Garmin, as an earlier run left them. */
@@ -326,6 +330,19 @@ describe.skipIf(!stackIsUp)('syncWorkoutsToGarmin', () => {
         expect(garmin.workouts.size).toBe(0)
         expect(garmin.schedules.size).toBe(0)
         expect(garmin.calls.some(c => c.path.startsWith('/workout-service/schedule/') && c.method === 'POST')).toBe(false)
+    })
+
+    it('skips a session deleted while its workout was being scheduled, taking the entry and the workout back off Garmin (roborev 364)', async () => {
+        const id = await addRun('2026-11-24')
+        garmin.onSchedule(async () => {
+            await admin.from('planned_sessions').delete().eq('id', id)
+        })
+
+        expect(await sync()).toEqual({ status: 'synced', created: 0, recreated: 0, removed: 0, skipped: 1 })
+        expect(garmin.workouts.size).toBe(0)
+        expect(garmin.schedules.size).toBe(0)
+        // W2's order: the schedule entry goes before the workout.
+        expect(garmin.calls.filter(c => c.method === 'DELETE').map(c => c.path.split('/')[2])).toEqual(['schedule', 'workout'])
     })
 
     it('stops before any Garmin call once past its deadline', async () => {

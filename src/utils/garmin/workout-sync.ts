@@ -40,6 +40,8 @@ export type WatchSyncOptions = {
 type Bookkeeping = Pick<WatchRow, 'garmin_workout_id' | 'garmin_schedule_id' | 'garmin_synced_at'>
 /** send() found its session deleted mid-run. */
 const SKIPPED = Symbol('skipped')
+/** A send's stamp matched no row: the session was deleted mid-run. */
+const GONE = Symbol('gone')
 const CLEARED: Bookkeeping = { garmin_workout_id: null, garmin_schedule_id: null, garmin_synced_at: null }
 
 /** A connectapi 404 means the workout or the entry is gone already; a 404 from the token refresh says nothing about it. */
@@ -147,7 +149,41 @@ export async function syncWorkoutsToGarmin(supabase: SupabaseClient, userId: str
         }
     }
 
-    /** W8: create, stamp the id, schedule, then stamp the entry and the version the workout matches. */
+    /**
+     * A send's stamp, which also says whether the session is still there: the manual planner can
+     * delete it mid-run. GONE when the update matched no row.
+     */
+    const stampSent = async (id: string, fields: Bookkeeping): Promise<string | typeof GONE | null> => {
+        const { data, error } = await supabase.from('planned_sessions').update(fields).eq('id', id).eq('user_id', userId).select('id')
+        if (error) return `planned_sessions stamp: ${error.code}`
+        return !data || data.length === 0 ? GONE : null
+    }
+
+    /**
+     * Best effort, W2's order: take what this send just put on Garmin back off it, because its
+     * session is gone and no later run could find it by row. Failures are ignored; the account's
+     * own workout list still shows the workout.
+     */
+    const withdraw = async (workoutId: number, scheduleId: number | null): Promise<void> => {
+        if (scheduleId !== null) {
+            try {
+                await garmin.delete(`/workout-service/schedule/${scheduleId}`)
+            } catch {
+                // Ignored, as above.
+            }
+        }
+        try {
+            await garmin.delete(`/workout-service/workout/${workoutId}`)
+        } catch {
+            // Ignored, as above.
+        }
+    }
+
+    /**
+     * W8: create, stamp the id, schedule, then stamp the entry and the version the workout matches.
+     * If either stamp finds the session gone, the workout (and its entry, if scheduled) comes back
+     * off Garmin and the session counts as skipped (roborev 364).
+     */
     const send = async (row: WatchRow, payload: GarminWorkout): Promise<string | typeof SKIPPED | null> => {
         let workoutId: unknown
         try {
@@ -156,22 +192,12 @@ export async function syncWorkoutsToGarmin(supabase: SupabaseClient, userId: str
             return `watch create: ${errorStatus(err)}`
         }
         if (typeof workoutId !== 'number') return 'watch create: no id'
-        const first = await supabase
-            .from('planned_sessions')
-            .update({ garmin_workout_id: workoutId, garmin_schedule_id: null, garmin_synced_at: null })
-            .eq('id', row.id)
-            .eq('user_id', userId)
-            .select('id')
-        if (first.error) return `planned_sessions stamp: ${first.error.code}`
-        if (!first.data || first.data.length === 0) {
-            // The session went mid-run (the manual planner): take the workout back off Garmin, best effort, and schedule nothing.
-            try {
-                await garmin.delete(`/workout-service/workout/${workoutId}`)
-            } catch {
-                // Ignored: the next run cannot find it by row, and the account's own list shows it.
-            }
+        const first = await stampSent(row.id, { garmin_workout_id: workoutId, garmin_schedule_id: null, garmin_synced_at: null })
+        if (first === GONE) {
+            await withdraw(workoutId, null)
             return SKIPPED
         }
+        if (first) return first
         let scheduleId: unknown
         try {
             scheduleId = (await garmin.post<{ workoutScheduleId?: unknown }>(`/workout-service/schedule/${workoutId}`, { date: row.planned_date }))?.workoutScheduleId
@@ -179,7 +205,12 @@ export async function syncWorkoutsToGarmin(supabase: SupabaseClient, userId: str
             return `watch schedule: ${errorStatus(err)}`
         }
         if (typeof scheduleId !== 'number') return 'watch schedule: no id'
-        return stamp(row.id, { garmin_workout_id: workoutId, garmin_schedule_id: scheduleId, garmin_synced_at: row.updated_at })
+        const second = await stampSent(row.id, { garmin_workout_id: workoutId, garmin_schedule_id: scheduleId, garmin_synced_at: row.updated_at })
+        if (second === GONE) {
+            await withdraw(workoutId, scheduleId)
+            return SKIPPED
+        }
+        return second
     }
 
     const passes = async (): Promise<WatchSyncResult> => {
