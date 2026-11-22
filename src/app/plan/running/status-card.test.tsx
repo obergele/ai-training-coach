@@ -74,7 +74,8 @@ describe('FitnessDialog', () => {
         await user.type(screen.getByLabelText('LTHR'), '172')
         await user.click(screen.getByRole('button', { name: 'Save' }))
         expect(onSaveFitnessAction).toHaveBeenCalledWith({ result: null, max_hr: 190, rest_hr: null, lthr: 172 })
-        expect(await screen.findByRole('status')).toHaveTextContent('Fitness inputs saved. Your plan is updated.')
+        // The switch's empty status region is on the card too (Wave 5 V7): find the line by its text.
+        expect(await screen.findByText('Fitness inputs saved. Your plan is updated.')).toHaveAttribute('role', 'status')
         expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     })
 
@@ -94,7 +95,7 @@ describe('FitnessDialog', () => {
         const user = userEvent.setup()
         await user.click(screen.getByRole('button', { name: 'Edit fitness inputs' }))
         await user.click(screen.getByRole('button', { name: 'Save' }))
-        expect(await screen.findByRole('alert')).toHaveTextContent('Could not update your running plan. Try again.')
+        expect(await within(screen.getByRole('dialog')).findByRole('alert')).toHaveTextContent('Could not update your running plan. Try again.')
         expect(screen.getByRole('dialog')).toBeInTheDocument()
     })
 
@@ -104,7 +105,7 @@ describe('FitnessDialog', () => {
         const user = userEvent.setup()
         await user.click(screen.getByRole('button', { name: 'Edit fitness inputs' }))
         await user.click(screen.getByRole('button', { name: 'Save' }))
-        expect(await screen.findByRole('alert')).toHaveTextContent(RUNNING_SAVE_FAILED)
+        expect(await within(screen.getByRole('dialog')).findByRole('alert')).toHaveTextContent(RUNNING_SAVE_FAILED)
         expect(screen.getByRole('dialog')).toBeInTheDocument()
         // The failure commits a moment before the button leaves "Saving…": wait for it.
         expect(await screen.findByRole('button', { name: 'Save' })).toBeEnabled()

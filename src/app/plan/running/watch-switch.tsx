@@ -9,7 +9,9 @@ import type { WatchPayload } from './schemas'
 /**
  * Send runs to my watch (running plan spec §9.2 item 2, §10.4; Wave 4 W11).
  * The switch shows its new state at once and reverts if the save is refused.
- * The whole row is its label, at least 44 px tall. It is not keyed on the
+ * The whole row is its label, at least 44 px tall. Its two message regions are
+ * always mounted, and only their text changes, so a screen reader announces them
+ * (Wave 5 V7). It is not keyed on the
  * saved value: the save's revalidation would remount it and drop the warning
  * it just showed, and it is the only writer of send_to_watch.
  */
@@ -46,11 +48,11 @@ export function WatchSwitch({ on, onSetAction }: { on: boolean; onSetAction: (pa
             <p id="send-to-watch-help" className="text-xs text-muted-foreground">
                 Your next seven days of runs go to Garmin Connect as structured workouts. Sync your watch to get them.
             </p>
-            {message && (
-                <p role={message.tone === 'error' ? 'alert' : 'status'} className={message.tone === 'error' ? 'text-sm text-destructive' : 'text-sm'}>
-                    {message.text}
-                </p>
-            )}
+            {/* V7: both regions are always mounted, and only their text changes, so a screen reader announces it. */}
+            <div className="text-sm">
+                <p role="status">{message?.tone === 'warning' ? message.text : null}</p>
+                <p role="alert" className="text-destructive">{message?.tone === 'error' ? message.text : null}</p>
+            </div>
         </div>
     )
 }

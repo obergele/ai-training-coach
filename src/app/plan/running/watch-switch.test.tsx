@@ -13,7 +13,22 @@ describe('WatchSwitch (W11)', () => {
         await userEvent.click(toggle())
         expect(onSetAction).toHaveBeenCalledWith({ on: true })
         expect(toggle()).toHaveAttribute('aria-checked', 'true')
-        expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+        expect(screen.getByRole('alert')).toBeEmptyDOMElement()
+    })
+
+    it('keeps both live regions mounted and empty until there is something to say, so a screen reader announces it (Wave 5 V7)', async () => {
+        const warning = "Saved, but Garmin isn't connected, so no runs were sent to your watch."
+        render(<WatchSwitch on={false} onSetAction={vi.fn().mockResolvedValue({ ok: true, warning })} />)
+        const status = screen.getByRole('status')
+        const alert = screen.getByRole('alert')
+        expect(status).toBeEmptyDOMElement()
+        expect(alert).toBeEmptyDOMElement()
+
+        await userEvent.click(toggle())
+        await waitFor(() => expect(status).toHaveTextContent(warning))
+        // The same nodes, not new ones: a region mounted together with its text is often not announced.
+        expect(screen.getByRole('status')).toBe(status)
+        expect(screen.getByRole('alert')).toBe(alert)
     })
 
     it('toggles from a tap anywhere on its row, which is at least 44 px tall', async () => {
