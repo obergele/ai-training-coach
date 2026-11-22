@@ -2,7 +2,9 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { deleteCalendarEvent, listPlanEvents } from '@/utils/google/calendar'
 
 /**
- * Older than any calendar run: the planner route's maxDuration is 300 s. A tagged event younger than this
+ * Older than any calendar run. Two entry points run the calendar reconcile, and each has maxDuration 300 s:
+ * `/api/planner/run` (src/app/api/planner/run/route.ts) and the Plan page (src/app/plan/page.tsx, behind
+ * syncPlanWithGoogle). Raise either and this must grow with it. A tagged event younger than this
  * may be another run's insert whose stamp has not landed yet (running plan Wave 7 T4).
  */
 export const ORPHAN_GRACE_MINUTES = 10

@@ -10,7 +10,9 @@ const EVENTS_URL = `https://www.googleapis.com/calendar/v3/calendars/${CALENDAR_
 
 /**
  * The private property every event the planner inserts carries (running plan Wave 7 T4), so an event that
- * has lost its row can be found again. Private: only this app's calendar reads see it.
+ * has lost its row can be found again. Google's private extended properties are private to this calendar's
+ * copy of the event, and any client that can read the calendar sees them. The value is a constant, so it
+ * exposes nothing.
  */
 export const PLAN_EVENT_TAG = { key: 'sportTracker', value: 'planned-session' } as const
 
