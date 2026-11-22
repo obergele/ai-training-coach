@@ -17,6 +17,9 @@ import { toGarminWorkout, type GarminWorkout, type PayloadWorkout } from './work
  * Calls are sequential: GarminClient refreshes on a 401 inside each request,
  * with no lock. Tokens are saved after the writes on every path that had a
  * client (§10.5).
+ * Nothing locks two reconciles apart (the switch, a morning run, a Re-plan), so every write of a
+ * row's Garmin ids is compare-and-set on garmin_workout_id, and a send that loses its row or fails
+ * to stamp it takes back off Garmin what it put there (Wave 5 V3, V4).
  *
  * Nothing here logs a payload or a token: a step, a status, a workout's id.
  */
@@ -40,8 +43,8 @@ export type WatchSyncOptions = {
 type Bookkeeping = Pick<WatchRow, 'garmin_workout_id' | 'garmin_schedule_id' | 'garmin_synced_at'>
 /** send() found its session deleted mid-run. */
 const SKIPPED = Symbol('skipped')
-/** A send's stamp matched no row: the session was deleted mid-run. */
-const GONE = Symbol('gone')
+/** A send's stamp matched no row: the session was deleted mid-run, or another run stamped it first (V3). */
+const LOST = Symbol('lost')
 const CLEARED: Bookkeeping = { garmin_workout_id: null, garmin_schedule_id: null, garmin_synced_at: null }
 
 /** A connectapi 404 means the workout or the entry is gone already; a 404 from the token refresh says nothing about it. */
@@ -112,8 +115,10 @@ export async function syncWorkoutsToGarmin(supabase: SupabaseClient, userId: str
 
     const outOfTime = () => opts.deadline !== undefined && now().getTime() >= opts.deadline
 
-    const stamp = async (id: string, fields: Bookkeeping): Promise<string | null> => {
-        const { error } = await supabase.from('planned_sessions').update(fields).eq('id', id).eq('user_id', userId)
+    /** V3: a removal clears the row only while it still holds the workout this run removed. */
+    const clearStamp = async (row: WatchRow): Promise<string | null> => {
+        const { error } = await supabase.from('planned_sessions').update(CLEARED)
+            .eq('id', row.id).eq('user_id', userId).eq('garmin_workout_id', row.garmin_workout_id!)
         return error ? `planned_sessions stamp: ${error.code}` : null
     }
 
@@ -150,19 +155,22 @@ export async function syncWorkoutsToGarmin(supabase: SupabaseClient, userId: str
     }
 
     /**
-     * A send's stamp, which also says whether the session is still there: the manual planner can
-     * delete it mid-run. GONE when the update matched no row.
+     * V3: a send's stamp, written only while the row still holds `holding`: the workout id this run
+     * read (null for a create), or the one it has just created. LOST when it matched no row: the
+     * manual planner deleted the session mid-run, or another run stamped it first.
      */
-    const stampSent = async (id: string, fields: Bookkeeping): Promise<string | typeof GONE | null> => {
-        const { data, error } = await supabase.from('planned_sessions').update(fields).eq('id', id).eq('user_id', userId).select('id')
+    const stampSent = async (id: string, holding: number | null, fields: Bookkeeping): Promise<string | typeof LOST | null> => {
+        const base = supabase.from('planned_sessions').update(fields).eq('id', id).eq('user_id', userId)
+        const query = holding === null ? base.is('garmin_workout_id', null) : base.eq('garmin_workout_id', holding)
+        const { data, error } = await query.select('id')
         if (error) return `planned_sessions stamp: ${error.code}`
-        return !data || data.length === 0 ? GONE : null
+        return !data || data.length === 0 ? LOST : null
     }
 
     /**
-     * Best effort, W2's order: take what this send just put on Garmin back off it, because its
-     * session is gone and no later run could find it by row. Failures are ignored; the account's
-     * own workout list still shows the workout.
+     * Best effort, W2's order: take what this send just put on Garmin back off it, because no row will
+     * ever find it. Its session is gone, another run owns the row (V3), or the stamp failed (V4).
+     * Failures are ignored; the account's own workout list still shows the workout.
      */
     const withdraw = async (workoutId: number, scheduleId: number | null): Promise<void> => {
         if (scheduleId !== null) {
@@ -181,8 +189,8 @@ export async function syncWorkoutsToGarmin(supabase: SupabaseClient, userId: str
 
     /**
      * W8: create, stamp the id, schedule, then stamp the entry and the version the workout matches.
-     * If either stamp finds the session gone, the workout (and its entry, if scheduled) comes back
-     * off Garmin and the session counts as skipped (roborev 364).
+     * Each stamp is compare-and-set (V3). If one loses its row or fails (V4), the workout, and its
+     * entry once scheduled, come back off Garmin: a lost row counts as skipped, a failure is reported.
      */
     const send = async (row: WatchRow, payload: GarminWorkout): Promise<string | typeof SKIPPED | null> => {
         let workoutId: unknown
@@ -192,25 +200,27 @@ export async function syncWorkoutsToGarmin(supabase: SupabaseClient, userId: str
             return `watch create: ${errorStatus(err)}`
         }
         if (typeof workoutId !== 'number') return 'watch create: no id'
-        const first = await stampSent(row.id, { garmin_workout_id: workoutId, garmin_schedule_id: null, garmin_synced_at: null })
-        if (first === GONE) {
+        // A recreate's row still holds the old id here: removeFromGarmin only deleted it on Garmin.
+        const first = await stampSent(row.id, row.garmin_workout_id, { garmin_workout_id: workoutId, garmin_schedule_id: null, garmin_synced_at: null })
+        if (first !== null) {
             await withdraw(workoutId, null)
-            return SKIPPED
+            return first === LOST ? SKIPPED : first
         }
-        if (first) return first
         let scheduleId: unknown
         try {
             scheduleId = (await garmin.post<{ workoutScheduleId?: unknown }>(`/workout-service/schedule/${workoutId}`, { date: row.planned_date }))?.workoutScheduleId
         } catch (err) {
+            // V5: the entry's state is unknown; the row keeps the workout, and the next run recreates it.
             return `watch schedule: ${errorStatus(err)}`
         }
         if (typeof scheduleId !== 'number') return 'watch schedule: no id'
-        const second = await stampSent(row.id, { garmin_workout_id: workoutId, garmin_schedule_id: scheduleId, garmin_synced_at: row.updated_at })
-        if (second === GONE) {
+        const second = await stampSent(row.id, workoutId, { garmin_workout_id: workoutId, garmin_schedule_id: scheduleId, garmin_synced_at: row.updated_at })
+        if (second !== null) {
+            // Only this run knows the entry, so it goes now, before the workout (W2).
             await withdraw(workoutId, scheduleId)
-            return SKIPPED
+            return second === LOST ? SKIPPED : second
         }
-        return second
+        return null
     }
 
     const passes = async (): Promise<WatchSyncResult> => {
@@ -218,12 +228,14 @@ export async function syncWorkoutsToGarmin(supabase: SupabaseClient, userId: str
             if (outOfTime()) return fail('watch: out of time')
             const problem = await removeFromGarmin(row)
             if (problem) return fail(problem)
-            // W3: a cancelled row goes once the calendar is done with it too.
+            // W3: a cancelled row goes once the calendar is done with it too. V3: either write only while
+            // the row still holds the workout just removed; one another run has stamped since stays tracked.
             if (row.status === 'cancelled' && row.google_event_id === null) {
-                const { error } = await supabase.from('planned_sessions').delete().eq('id', row.id).eq('user_id', userId)
+                const { error } = await supabase.from('planned_sessions').delete()
+                    .eq('id', row.id).eq('user_id', userId).eq('garmin_workout_id', row.garmin_workout_id!)
                 if (error) return fail(`planned_sessions delete: ${error.code}`)
             } else {
-                const cleared = await stamp(row.id, CLEARED)
+                const cleared = await clearStamp(row)
                 if (cleared) return fail(cleared)
             }
             counts.removed += 1
