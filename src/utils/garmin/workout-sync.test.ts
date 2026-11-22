@@ -33,11 +33,17 @@ function fakeGarmin() {
     let afterSchedule: (() => Promise<void>) | null = null
     let afterDelete: (() => Promise<void>) | null = null
     let refreshStatus = 200
+    let expired = false
+    let refreshBody: Record<string, unknown> = { message: 'refresh' }
 
     async function handle(url: URL, init?: RequestInit): Promise<Response> {
         const method = init?.method ?? 'GET'
         const path = url.pathname
         calls.push({ method, path })
+        if (expired) {
+            expired = false
+            return json({ message: 'expired' }, 401)
+        }
         const failure = failures.find(f => f.method === method && path.startsWith(f.prefix))
         if (failure) return json({ message: 'failed' }, failure.status)
         const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {}
@@ -82,7 +88,12 @@ function fakeGarmin() {
         /** Runs after each workout DELETE that found its workout, before its answer goes back. */
         onDelete(fn: () => Promise<void>) { afterDelete = fn },
         /** What diauth.garmin.com answers a token refresh with. */
-        refreshAnswers(status: number) { refreshStatus = status },
+        refreshAnswers(status: number, body: Record<string, unknown> = { message: 'refresh' }) {
+            refreshStatus = status
+            refreshBody = body
+        },
+        /** The next connectapi call answers 401, so the client refreshes. */
+        expireOnce() { expired = true },
         /** A workout and its schedule entry already on Garmin, as an earlier run left them. */
         seed(workoutId: number, scheduleId: number, date: string) {
             workouts.set(workoutId, { workoutName: 'ST · seeded' })
@@ -92,7 +103,7 @@ function fakeGarmin() {
             vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
                 const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url)
                 if (url.hostname === 'connectapi.garmin.com') return handle(url, init)
-                if (url.hostname === 'diauth.garmin.com') return Promise.resolve(json({ message: 'refresh' }, refreshStatus))
+                if (url.hostname === 'diauth.garmin.com') return Promise.resolve(json(refreshBody, refreshStatus))
                 return realFetch(input, init)
             })
         },
@@ -192,6 +203,12 @@ describe.skipIf(!stackIsUp)('syncWorkoutsToGarmin', () => {
     async function setSending(on: boolean) {
         const { error } = await user.from('running_plans').update({ send_to_watch: on }).eq('user_id', userId)
         expect(error).toBeNull()
+    }
+
+    /** Every save encrypts afresh, so an unchanged ciphertext means nothing was written. */
+    async function storedCipher(): Promise<string> {
+        const { data } = await admin.from('garmin_credentials').select('tokens_encrypted').eq('user_id', userId).single()
+        return data!.tokens_encrypted as string
     }
 
     beforeAll(async () => {
@@ -409,19 +426,41 @@ describe.skipIf(!stackIsUp)('syncWorkoutsToGarmin', () => {
         expect(garmin.writes()).toHaveLength(0)
     })
 
-    it('loads the stored tokens without a client, says disconnected without any, and saves the tokens after its writes', async () => {
+    it('loads the stored tokens without a client, says disconnected without any, and writes back none it did not refresh (T5)', async () => {
         await addRun('2026-11-24')
         await admin.from('garmin_credentials').delete().eq('user_id', userId)
         expect(await sync({ client: null })).toEqual({ status: 'disconnected' })
         expect(garmin.calls).toHaveLength(0)
 
         await new SupabaseTokenStore(user, userId).connect(tokens)
-        const stampOf = async () => (await user.from('garmin_credentials').select('updated_at').eq('user_id', userId).single()).data!.updated_at as string
-        const before = await stampOf()
-        await new Promise(resolve => setTimeout(resolve, 20))
+        const before = await storedCipher()
 
         expect(await sync({ client: null })).toMatchObject({ status: 'synced', created: 1 })
-        expect(Date.parse(await stampOf())).toBeGreaterThan(Date.parse(before))
+        expect(await storedCipher()).toBe(before)
+    })
+
+    it('saves the tokens a refresh rotated during the run (T5)', async () => {
+        await addRun('2026-11-24')
+        await new SupabaseTokenStore(user, userId).connect(tokens)
+        garmin.expireOnce()
+        garmin.refreshAnswers(200, { access_token: 'access-2', refresh_token: 'refresh-2' })
+
+        expect(await sync({ client: null })).toMatchObject({ status: 'synced', created: 1 })
+        expect(JSON.parse((await new SupabaseTokenStore(user, userId).load())!))
+            .toEqual({ di_token: 'access-2', di_refresh_token: 'refresh-2', di_client_id: 'client' })
+    })
+
+    it('never writes back over tokens another process rotated meanwhile, when it refreshed none itself (T5)', async () => {
+        await addRun('2026-11-24')
+        await new SupabaseTokenStore(user, userId).connect(tokens)
+        const rotated = { di_token: 'access-9', di_refresh_token: 'refresh-9', di_client_id: 'client' }
+        garmin.onCreate(async () => {
+            // The morning sync refreshes and saves its rotated tokens while this run (a manual save) waits on Garmin.
+            await new SupabaseTokenStore(user, userId).save(rotated)
+        })
+
+        expect(await sync({ client: null })).toMatchObject({ status: 'synced', created: 1 })
+        expect(JSON.parse((await new SupabaseTokenStore(user, userId).load())!)).toEqual(rotated)
     })
 
     it('takes a fresh workout back off Garmin when its first stamp fails, leaving nothing untracked (V4)', async () => {

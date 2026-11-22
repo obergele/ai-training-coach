@@ -1,7 +1,8 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { addDays, format, parseISO } from 'date-fns'
-import { GarminAuthenticationError, GarminClient } from 'garmin-auth/client'
+import { GarminAuthenticationError, type GarminClient } from 'garmin-auth/client'
 import { DAILY_ENDPOINTS } from 'garmin-auth/endpoints'
+import { clientFromStored, saveIfRefreshed } from './token-persist'
 import { activitiesRangePath, errorStatus, fetchDisplayName, garminGet } from './client'
 import { mapActivities, mapDailyMetrics, withoutFailedEndpoints, type DailyPayloads } from './mapping'
 import { SupabaseTokenStore } from './token-store'
@@ -113,13 +114,15 @@ export async function syncGarmin(
     }
     if (!tokens) return { status: 'disconnected', reason: 'no_tokens' }
 
-    const client = new GarminClient()
-    client.loads(tokens)
+    const client = clientFromStored(tokens)
 
-    /** Best effort, on every path out of the fetch phase: a rotated refresh token must reach the database even when the run fails. */
+    /**
+     * Best effort, on every path out of the fetch phase: a rotated refresh token must reach the database even
+     * when the run fails. Tokens no refresh changed are left alone (Wave 7 T5).
+     */
     async function persistTokens(): Promise<string | null> {
         try {
-            await store.save(client.dumps())
+            await saveIfRefreshed(store, client)
             return null
         } catch (err) {
             return err instanceof Error ? err.message : 'token persist failed'

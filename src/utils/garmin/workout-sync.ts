@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { GarminClient } from 'garmin-auth/client'
+import type { GarminClient } from 'garmin-auth/client'
 import { errorStatus } from './client'
+import { clientFromStored, saveIfRefreshed } from './token-persist'
 import { SupabaseTokenStore } from './token-store'
 import { planWatchSync, watchWindowEnd, WATCH_ROW_COLUMNS, type WatchRow } from './watch-plan'
 import { removeFromGarmin, withdraw } from './watch-garmin'
@@ -18,8 +19,8 @@ import { toGarminWorkout, type GarminWorkout, type PayloadWorkout } from './work
  * Garmin schedule entry first (W2). A Garmin error stops the run and reports
  * the counts so far; a payload that cannot be built skips its session (W8).
  * Calls are sequential: GarminClient refreshes on a 401 inside each request,
- * with no lock. Tokens are saved after the writes on every path that had a
- * client (§10.5).
+ * with no lock. Tokens a refresh rotated are saved after the writes, on every
+ * path that had a client (§10.5; Wave 7 T5).
  * Nothing locks two reconciles apart (the switch, a morning run, a Re-plan), so every write of a
  * row's Garmin ids is compare-and-set on the workout and the schedule entry (Wave 5 V3, final review), and a send that loses its row or fails to stamp it takes back off Garmin what
  * it put there (Wave 5 V3, V4).
@@ -106,13 +107,8 @@ export async function syncWorkoutsToGarmin(supabase: SupabaseClient, userId: str
         for (const workout of (data ?? []) as PayloadWorkout[]) workouts.set(workout.id, workout)
     }
 
-    // 4. The client: the caller's, else one from the stored tokens.
-    let client = opts.client ?? null
-    if (!client) {
-        client = new GarminClient()
-        client.loads(stored!)
-    }
-    const garmin = client
+    // 4. The client: the caller's, else one from the stored tokens, which remembers them (T5).
+    const garmin = opts.client ?? clientFromStored(stored!)
 
     const outOfTime = () => opts.deadline !== undefined && now().getTime() >= opts.deadline
 
@@ -245,9 +241,9 @@ export async function syncWorkoutsToGarmin(supabase: SupabaseClient, userId: str
         outcome = fail(`watch: ${err instanceof Error ? err.name : 'unknown'}`)
     }
 
-    // §10.5: tokens after the writes, on every path that had a client. A refresh may have rotated them.
+    // §10.5, T5: tokens after the writes, on every path that had a client, when a refresh has rotated them.
     try {
-        await new SupabaseTokenStore(supabase, userId).save(garmin.dumps())
+        await saveIfRefreshed(new SupabaseTokenStore(supabase, userId), garmin)
     } catch (err) {
         const message = err instanceof Error && err.message.startsWith('garmin_credentials') ? err.message : 'tokens: save failed'
         return outcome.status === 'error' ? { ...outcome, message: `${outcome.message}; ${message}` } : fail(message)
