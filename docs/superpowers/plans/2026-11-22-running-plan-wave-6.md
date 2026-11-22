@@ -197,6 +197,7 @@ Code comments cite these numbers.
     user.
   - **For a user with no running plan,** sending is off and nothing is held, so it costs two reads
     and no Garmin call.
+  - *Final review: the save's refresh moved after its insert (see spec §10.4); a hung Garmin call between retire and insert could lose the save.*
 - **U7 — The after-race lead-in is never checked.** `generatePlan` becomes `draftPlan`, the
   unchecked generation, followed by the invariant check. The lead-in calls `draftPlan` only.
   - **Why.** Its drafts are never written. The plan that is written is still checked in full,
