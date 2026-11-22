@@ -9,7 +9,8 @@ import { readPlannerTimezone } from '@/utils/planner/settings'
 import {
     saveErrorCode, saveFitness, saveGoal, startMaintenancePlan, type SaveContext, type SaveOutcome,
 } from '@/utils/running/plan/save'
-import { firstIssue, fitnessSchema, goalSchema, maintenanceSchema } from './schemas'
+import { saveSendToWatch } from '@/utils/running/plan/send-to-watch'
+import { firstIssue, fitnessSchema, goalSchema, maintenanceSchema, watchSchema } from './schemas'
 import { RUNNING_SAVE_FAILED, type RunningActionResult } from './action-types'
 
 /**
@@ -64,4 +65,13 @@ export async function saveFitnessInputs(payload: unknown): Promise<RunningAction
     const parsed = fitnessSchema(s.ctx.today).safeParse(payload)
     if (!parsed.success) return { error: firstIssue(parsed.error) }
     return run('saveFitnessInputs', () => saveFitness(s.supabase, s.userId, parsed.data, s.ctx))
+}
+
+/** Running plan spec §10.4 (W10): the status card's "Send runs to my watch". */
+export async function setSendToWatch(payload: unknown): Promise<RunningActionResult> {
+    const s = await session()
+    if ('error' in s) return s
+    const parsed = watchSchema.safeParse(payload)
+    if (!parsed.success) return { error: firstIssue(parsed.error) }
+    return run('setSendToWatch', () => saveSendToWatch(s.supabase, s.userId, parsed.data.on, s.ctx))
 }

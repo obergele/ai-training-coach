@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import {
-    easyStructure, estimate, goalPaceOf, longStructure, qualityStructure, raceStructure, timeTrialStructure,
+    easyStructure, estimate, goalPaceOf, longFinishKm, longStructure, qualityStructure, raceStructure, timeTrialStructure,
     type StructureContext,
 } from './structure'
 import { buildZones } from './zones'
@@ -139,5 +139,30 @@ describe('the treadmill with no HR known', () => {
     it('sizes a belt-speed work step by its own pace, as when HR is known', () => {
         expect(estimate(qualityStructure('intervals_4x4', treadmillNoHr), noHr.zones))
             .toEqual(estimate(qualityStructure('intervals_4x4', treadmill), zones))
+    })
+})
+
+describe('longFinishKm (Wave 4 W12)', () => {
+    it('gives the finish asked for when it is at most half the run', () => {
+        expect(longFinishKm(14, 3)).toBe(3)
+        expect(longFinishKm(10, 5)).toBe(5)
+    })
+
+    it('steps down to the largest catalogue step that fits half the run', () => {
+        expect(longFinishKm(9, 5)).toBe(3)
+        expect(longFinishKm(7, 5)).toBe(3)
+    })
+
+    it('gives no finish when no step fits, or none was asked for', () => {
+        expect(longFinishKm(5, 5)).toBe(0)
+        expect(longFinishKm(5.5, 3)).toBe(0)
+        expect(longFinishKm(14, 0)).toBe(0)
+    })
+})
+
+describe('longStructure guards (Wave 4 W12)', () => {
+    it('refuses a finish that is not shorter than the run, which would leave a steady step of 0 m or less', () => {
+        expect(() => longStructure(5, 5, outdoor)).toThrow('a long finish of 5 km does not fit a 5 km long run')
+        expect(() => longStructure(4, 5, outdoor)).toThrow('a long finish of 5 km does not fit a 4 km long run')
     })
 })

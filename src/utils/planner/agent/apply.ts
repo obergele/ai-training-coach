@@ -23,7 +23,11 @@ export async function applyPlanDiff(
     const retired = await retirePlanRows(
         supabase,
         userId,
-        diff.cancel.map(id => ({ id, google_event_id: byId.get(id)?.google_event_id ?? null })),
+        diff.cancel.map(id => ({
+            id,
+            google_event_id: byId.get(id)?.google_event_id ?? null,
+            garmin_workout_id: byId.get(id)?.garmin_workout_id ?? null,
+        })),
     )
     if (retired.error) return { ok: false, error: retired.error }
 

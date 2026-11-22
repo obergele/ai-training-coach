@@ -92,6 +92,8 @@ export const SHORT_RACE_PACE_RECOVER_S = 120
 export const RACE_PACE_REP_M = { half3k: 3000, tenK1500: 1500, tenK2k: 2000, fiveK800: 800, fiveK1k: 1000, taper1k: 1000 } as const
 /** §6.6: long-finish goal-pace kilometres in peak (half only): 3, then 5. */
 export const LONG_FINISH_STEPS_KM: readonly number[] = [3, 5]
+/** Wave 4 W12: a long finish takes at most this share of its long run. */
+export const LONG_FINISH_MAX_SHARE = 0.5
 export const STRIDE_S = 20
 /** Plan decision D7: 6 strides (the top of 4–6), 4 in race week; 40 s easy between. */
 export const STRIDE_COUNT = 6
@@ -218,3 +220,13 @@ export const EVIDENCE_RUNS = 3
 export const RAISE_GAP_DAYS = 21
 /** §7.6: hold_progression holds one or two weeks. */
 export const HOLD_WEEKS_MAX = 2
+
+// ── Wave 4: the watch (spec §10) ──
+/** §10.3: easy steps and 4×4 recoveries are steered by an HR range of [cap − 20, cap]. */
+export const EASY_HR_RANGE_BPM = 20
+/** W5: a single pace widens by this many s/km either side into a pace target, so the watch does not alert all the way through. */
+export const PACE_TARGET_TOLERANCE_S = 5
+/** §10.1: the watch holds the runs of today and the next six days. */
+export const WATCH_WINDOW_DAYS = 7
+/** W4: a workout whose day is this many days past is deleted from Garmin (owner decision 2026-11-22). */
+export const WATCH_PRUNE_DAYS = 14

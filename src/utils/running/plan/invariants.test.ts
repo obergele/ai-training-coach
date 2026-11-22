@@ -187,7 +187,7 @@ describe('checkPlanInvariants: a restarted cutback rhythm (Wave 3 R2)', () => {
     })
 
     it('skips the restart week like any cutback', () => {
-        expect(checkPlanInvariants(weeks, { ...mctx, plan: { ...mctx.plan, rhythm_from: '2027-03-08' } })).toEqual([])
+        expect(checkPlanInvariants(weeks, { ...mctx, plan: { ...mctx.plan, restarts: ['2027-03-08'] } })).toEqual([])
     })
 })
 

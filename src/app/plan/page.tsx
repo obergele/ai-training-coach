@@ -13,7 +13,7 @@ import { syncPlanWithGoogle } from './google-actions'
 import { PlanTabs } from './plan-tabs'
 import { parsePlanTab } from './plan-tab'
 import { RunningTab } from './running/running-tab'
-import { saveFitnessInputs, saveRunningGoal, startMaintenance } from './running/actions'
+import { saveFitnessInputs, saveRunningGoal, setSendToWatch, startMaintenance } from './running/actions'
 import { saveErrorCode } from '@/utils/running/plan/save'
 import { loadRunningView } from '@/utils/running/tab/load'
 import type { RunningView } from '@/utils/running/tab/view'
@@ -57,7 +57,7 @@ export default async function PlanPage({ searchParams }: { searchParams: Promise
 
     const { data: runs } = await supabase
         .from('planner_runs')
-        .select('id, status, output, started_at, finished_at, calendar_synced')
+        .select('id, status, output, started_at, finished_at, calendar_synced, watch_synced')
         .eq('user_id', userId)
         .eq('run_date', todayStr)
 
@@ -124,6 +124,7 @@ export default async function PlanPage({ searchParams }: { searchParams: Promise
                         onSaveGoalAction={saveRunningGoal}
                         onStartMaintenanceAction={startMaintenance}
                         onSaveFitnessAction={saveFitnessInputs}
+                        onSetSendToWatchAction={setSendToWatch}
                         onReplanAction={replanNow}
                     />
                 }

@@ -1,7 +1,7 @@
 import { format, parseISO } from 'date-fns'
 import type { PredictorRow } from '@/utils/running/plan/anchor'
 import { goalCheck, type GoalStatus } from '@/utils/running/plan/goal-check'
-import { isCutbackWeek, raceWeeks, rhythmIndex, shortPlanWarning } from '@/utils/running/plan/phases'
+import { isCutbackWeek, raceWeeks, rhythmIndex, rhythmRestarts, shortPlanWarning } from '@/utils/running/plan/phases'
 import { addDays, addWeeks, seasonOf, weekStartOf, weeksBetween } from '@/utils/running/plan/season'
 import type {
     Fitness, ManualResult, PlanKind, RaceDistance, RunningPlanRow, RunningWorkoutRow, Slot, WorkoutActual, WorkoutStatus,
@@ -40,7 +40,7 @@ export type WeekView = {
     workouts: { id: string; title: string; distance: string }[]
 }
 export type GoalView = { status: GoalStatus; label: string; goal: string; predicted_now: string; predicted_race: string }
-export type StatusView = { title: string; goal: GoalView | null; fitness: string; timeline: string; warnings: string[] }
+export type StatusView = { title: string; goal: GoalView | null; fitness: string; timeline: string; warnings: string[]; sendToWatch: boolean }
 export type HrNumbers = { max: number | null; rest: number | null; lthr: number | null }
 export type FormView = {
     /** Per distance: no plan, and no race prediction for it, so a result is required to start one (§9.2 empty states, R23). */
@@ -147,7 +147,7 @@ function statusView(input: ViewInput, plan: RunningPlanRow, own: readonly Runnin
             vdot: plan.fitness.vdot,
             distance: plan.distance,
             goal_seconds: plan.goal_seconds,
-            weeks: raceWeeks(plan.distance, plan.start_week, plan.race_date, plan.adjustments?.rhythm_from ?? null),
+            weeks: raceWeeks(plan.distance, plan.start_week, plan.race_date, rhythmRestarts(plan.adjustments)),
             fromWeek: thisMonday > plan.start_week ? thisMonday : plan.start_week,
         })
         goal = {
@@ -165,7 +165,8 @@ function statusView(input: ViewInput, plan: RunningPlanRow, own: readonly Runnin
     if (ahead.some(w => w.environment === 'outdoor') && !input.categories.includes('RUN')) warnings.push(NO_RUN_TYPE_WARNING)
     if (ahead.some(w => w.environment === 'treadmill') && !input.categories.includes('TREADMILL')) warnings.push(NO_TREADMILL_TYPE_WARNING)
 
-    const phase = own.find(w => w.week_start === thisMonday)?.phase ?? null
+    // W13: this week's phase from every row of the plan (the week after a race, this week is not one of its own weeks).
+    const phase = input.workouts.find(w => w.week_start === thisMonday)?.phase ?? null
     const f = plan.fitness
     return {
         title: plan.kind === 'race' && plan.distance ? `${DISTANCE_LABEL[plan.distance]} plan` : 'Maintenance plan',
@@ -173,6 +174,7 @@ function statusView(input: ViewInput, plan: RunningPlanRow, own: readonly Runnin
         fitness: `VDOT ${f.vdot.toFixed(1)} · ${SOURCE_LABEL[f.source]}, ${format(parseISO(f.date), 'd MMM')} · ${f.confidence} confidence`,
         timeline: [phase ? PHASE_LABEL[phase] : null, toRace, seasonLabel(thisMonday)].filter(Boolean).join(' · '),
         warnings,
+        sendToWatch: plan.send_to_watch,
     }
 }
 
@@ -186,7 +188,7 @@ function weekViews(own: readonly RunningWorkoutRow[], plan: RunningPlanRow, this
         const total = rows.reduce((s, r) => s + r.distance_km, 0)
         const long = rows.find(r => r.slot === 2 && (r.kind === 'long' || r.kind === 'long_finish'))
         const markers: WeekMarker[] = []
-        if (isCutbackWeek(rhythmIndex(plan.start_week, week, plan.adjustments?.rhythm_from ?? null), phase)) markers.push('cutback')
+        if (isCutbackWeek(rhythmIndex(plan.start_week, week, rhythmRestarts(plan.adjustments)), phase)) markers.push('cutback')
         if (rows.some(r => r.kind === 'time_trial')) markers.push('time_trial')
         if (rows.some(r => r.kind === 'race')) markers.push('race')
         return {
@@ -224,6 +226,6 @@ export function buildRunningView(input: ViewInput): RunningView {
         weeks: weekViews(own, plan, thisMonday),
         chart: weeklyDistanceSeries(input.runs, own, plan, today),
         form,
-        review: reviewView(input.reviews, input.workouts, input.timezone),
+        review: reviewView(input.reviews, input.workouts, input.timezone, today),
     }
 }

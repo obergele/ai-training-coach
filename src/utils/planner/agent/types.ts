@@ -86,7 +86,7 @@ export type ProposedSession = AgentPlan['plan'][number]
 // ---------------------------------------------------------------------------
 
 export const PLAN_ROW_COLUMNS =
-    'id, activity_type_id, planned_date, planned_time, duration_minutes, title, notes, intensity, source, status, google_event_id, updated_at, google_synced_at, running_workout_id'
+    'id, activity_type_id, planned_date, planned_time, duration_minutes, title, notes, intensity, source, status, google_event_id, updated_at, google_synced_at, running_workout_id, garmin_workout_id'
 
 export type PlanRow = {
     id: string
@@ -106,6 +106,8 @@ export type PlanRow = {
     google_synced_at: string | null
     /** The running workout this session places (running plan spec §8), or null. */
     running_workout_id: string | null
+    /** Wave 4: the Garmin workout this session was sent as (W3: a row holding one is cancelled, never deleted, by retirePlanRows). */
+    garmin_workout_id?: number | null
 }
 
 /** A row to insert; user_id is added by the writer from the session. */

@@ -1,4 +1,7 @@
-import { COOLDOWN_M, RACE_DISTANCE_M, STRIDE_RECOVER_S, STRIDE_S, TIME_TRIAL_M, TREADMILL_INCLINE_PCT, WARMUP_M } from './constants'
+import {
+    COOLDOWN_M, LONG_FINISH_MAX_SHARE, LONG_FINISH_STEPS_KM, RACE_DISTANCE_M, STRIDE_RECOVER_S, STRIDE_S, TIME_TRIAL_M,
+    TREADMILL_INCLINE_PCT, WARMUP_M,
+} from './constants'
 import { MAIN_SETS, type MainSetId } from './catalogue'
 import type { Environment, RaceDistance, Segment, Step, Structure } from './types'
 import { easyMidPace, predictSeconds } from './vdot'
@@ -120,12 +123,25 @@ export function easyStructure(amount: { km: number } | { minutes: number }, stri
     return { segments }
 }
 
-/** A long run; a long finish runs its last `finishKm` at goal pace. */
+/**
+ * The goal-pace finish a long run of `longKm` carries (Wave 4 W12): the largest
+ * catalogue step that is no more than `wantedKm` and no more than half the run.
+ * 0 when none fits: the run is then a plain long run.
+ */
+export function longFinishKm(longKm: number, wantedKm: number): number {
+    if (wantedKm <= 0) return 0
+    const fits = LONG_FINISH_STEPS_KM.filter(step => step <= wantedKm && step <= longKm * LONG_FINISH_MAX_SHARE)
+    return fits.length > 0 ? Math.max(...fits) : 0
+}
+
+/** A long run; a long finish runs its last `finishKm` at goal pace. Callers size the finish with longFinishKm. */
 export function longStructure(km: number, finishKm: number, ctx: StructureContext): Structure {
     const total = Math.round(km * 1000)
     if (finishKm <= 0) return { segments: [{ label: 'Main', steps: [easyStep('steady', { distance_m: total }, ctx, true)] }] }
     if (ctx.goalPace === null) throw new Error('a long finish needs a goal pace')
     const finish = Math.round(finishKm * 1000)
+    // W12: a finish that is not shorter than the run would leave a steady step of 0 m or less.
+    if (finish >= total) throw new Error(`a long finish of ${finishKm} km does not fit a ${km} km long run`)
     return {
         segments: [{
             label: 'Main',

@@ -1,0 +1,578 @@
+{
+  "4x4 outdoor": {
+    "workoutName": "ST · 4×4 min",
+    "description": "4×4 min notes",
+    "sportType": {
+      "sportTypeId": 1,
+      "sportTypeKey": "running"
+    },
+    "workoutSegments": [
+      {
+        "segmentOrder": 1,
+        "sportType": {
+          "sportTypeId": 1,
+          "sportTypeKey": "running"
+        },
+        "workoutSteps": [
+          {
+            "type": "ExecutableStepDTO",
+            "stepOrder": 1,
+            "stepType": {
+              "stepTypeId": 1,
+              "stepTypeKey": "warmup"
+            },
+            "endCondition": {
+              "conditionTypeId": 3,
+              "conditionTypeKey": "distance"
+            },
+            "endConditionValue": 2000,
+            "targetType": {
+              "workoutTargetTypeId": 4,
+              "workoutTargetTypeKey": "heart.rate.zone"
+            },
+            "targetValueOne": 133,
+            "targetValueTwo": 153
+          },
+          {
+            "type": "RepeatGroupDTO",
+            "stepOrder": 2,
+            "stepType": {
+              "stepTypeId": 6,
+              "stepTypeKey": "repeat"
+            },
+            "numberOfIterations": 4,
+            "smartRepeat": false,
+            "workoutSteps": [
+              {
+                "type": "ExecutableStepDTO",
+                "stepOrder": 3,
+                "stepType": {
+                  "stepTypeId": 3,
+                  "stepTypeKey": "interval"
+                },
+                "endCondition": {
+                  "conditionTypeId": 2,
+                  "conditionTypeKey": "time"
+                },
+                "endConditionValue": 240,
+                "targetType": {
+                  "workoutTargetTypeId": 4,
+                  "workoutTargetTypeKey": "heart.rate.zone"
+                },
+                "targetValueOne": 170,
+                "targetValueTwo": 180,
+                "description": "Guide pace 4:11/km"
+              },
+              {
+                "type": "ExecutableStepDTO",
+                "stepOrder": 4,
+                "stepType": {
+                  "stepTypeId": 4,
+                  "stepTypeKey": "recovery"
+                },
+                "endCondition": {
+                  "conditionTypeId": 2,
+                  "conditionTypeKey": "time"
+                },
+                "endConditionValue": 180,
+                "targetType": {
+                  "workoutTargetTypeId": 4,
+                  "workoutTargetTypeKey": "heart.rate.zone"
+                },
+                "targetValueOne": 133,
+                "targetValueTwo": 153
+              }
+            ]
+          },
+          {
+            "type": "ExecutableStepDTO",
+            "stepOrder": 5,
+            "stepType": {
+              "stepTypeId": 2,
+              "stepTypeKey": "cooldown"
+            },
+            "endCondition": {
+              "conditionTypeId": 3,
+              "conditionTypeKey": "distance"
+            },
+            "endConditionValue": 1500,
+            "targetType": {
+              "workoutTargetTypeId": 4,
+              "workoutTargetTypeKey": "heart.rate.zone"
+            },
+            "targetValueOne": 133,
+            "targetValueTwo": 153
+          }
+        ]
+      }
+    ]
+  },
+  "3x10 treadmill": {
+    "workoutName": "ST · 3×10 min",
+    "description": "3×10 min notes",
+    "sportType": {
+      "sportTypeId": 1,
+      "sportTypeKey": "running"
+    },
+    "workoutSegments": [
+      {
+        "segmentOrder": 1,
+        "sportType": {
+          "sportTypeId": 1,
+          "sportTypeKey": "running"
+        },
+        "workoutSteps": [
+          {
+            "type": "ExecutableStepDTO",
+            "stepOrder": 1,
+            "stepType": {
+              "stepTypeId": 1,
+              "stepTypeKey": "warmup"
+            },
+            "endCondition": {
+              "conditionTypeId": 3,
+              "conditionTypeKey": "distance"
+            },
+            "endConditionValue": 2000,
+            "targetType": {
+              "workoutTargetTypeId": 4,
+              "workoutTargetTypeKey": "heart.rate.zone"
+            },
+            "targetValueOne": 133,
+            "targetValueTwo": 153
+          },
+          {
+            "type": "RepeatGroupDTO",
+            "stepOrder": 2,
+            "stepType": {
+              "stepTypeId": 6,
+              "stepTypeKey": "repeat"
+            },
+            "numberOfIterations": 3,
+            "smartRepeat": false,
+            "workoutSteps": [
+              {
+                "type": "ExecutableStepDTO",
+                "stepOrder": 3,
+                "stepType": {
+                  "stepTypeId": 3,
+                  "stepTypeKey": "interval"
+                },
+                "endCondition": {
+                  "conditionTypeId": 2,
+                  "conditionTypeKey": "time"
+                },
+                "endConditionValue": 600,
+                "targetType": {
+                  "workoutTargetTypeId": 4,
+                  "workoutTargetTypeKey": "heart.rate.zone"
+                },
+                "targetValueOne": 158,
+                "targetValueTwo": 167,
+                "description": "Start at 12.9 km/h, adjust to HR"
+              },
+              {
+                "type": "ExecutableStepDTO",
+                "stepOrder": 4,
+                "stepType": {
+                  "stepTypeId": 4,
+                  "stepTypeKey": "recovery"
+                },
+                "endCondition": {
+                  "conditionTypeId": 2,
+                  "conditionTypeKey": "time"
+                },
+                "endConditionValue": 120,
+                "targetType": {
+                  "workoutTargetTypeId": 1,
+                  "workoutTargetTypeKey": "no.target"
+                },
+                "description": "Belt 9.4 km/h"
+              }
+            ]
+          },
+          {
+            "type": "ExecutableStepDTO",
+            "stepOrder": 5,
+            "stepType": {
+              "stepTypeId": 2,
+              "stepTypeKey": "cooldown"
+            },
+            "endCondition": {
+              "conditionTypeId": 3,
+              "conditionTypeKey": "distance"
+            },
+            "endConditionValue": 1500,
+            "targetType": {
+              "workoutTargetTypeId": 4,
+              "workoutTargetTypeKey": "heart.rate.zone"
+            },
+            "targetValueOne": 133,
+            "targetValueTwo": 153
+          }
+        ]
+      }
+    ]
+  },
+  "3x3 km at goal pace": {
+    "workoutName": "ST · 3×3 km at goal pace",
+    "description": "3×3 km at goal pace notes",
+    "sportType": {
+      "sportTypeId": 1,
+      "sportTypeKey": "running"
+    },
+    "workoutSegments": [
+      {
+        "segmentOrder": 1,
+        "sportType": {
+          "sportTypeId": 1,
+          "sportTypeKey": "running"
+        },
+        "workoutSteps": [
+          {
+            "type": "ExecutableStepDTO",
+            "stepOrder": 1,
+            "stepType": {
+              "stepTypeId": 1,
+              "stepTypeKey": "warmup"
+            },
+            "endCondition": {
+              "conditionTypeId": 3,
+              "conditionTypeKey": "distance"
+            },
+            "endConditionValue": 2000,
+            "targetType": {
+              "workoutTargetTypeId": 4,
+              "workoutTargetTypeKey": "heart.rate.zone"
+            },
+            "targetValueOne": 133,
+            "targetValueTwo": 153
+          },
+          {
+            "type": "RepeatGroupDTO",
+            "stepOrder": 2,
+            "stepType": {
+              "stepTypeId": 6,
+              "stepTypeKey": "repeat"
+            },
+            "numberOfIterations": 3,
+            "smartRepeat": false,
+            "workoutSteps": [
+              {
+                "type": "ExecutableStepDTO",
+                "stepOrder": 3,
+                "stepType": {
+                  "stepTypeId": 3,
+                  "stepTypeKey": "interval"
+                },
+                "endCondition": {
+                  "conditionTypeId": 3,
+                  "conditionTypeKey": "distance"
+                },
+                "endConditionValue": 3000,
+                "targetType": {
+                  "workoutTargetTypeId": 6,
+                  "workoutTargetTypeKey": "pace.zone"
+                },
+                "targetValueOne": 3.584,
+                "targetValueTwo": 3.46
+              },
+              {
+                "type": "ExecutableStepDTO",
+                "stepOrder": 4,
+                "stepType": {
+                  "stepTypeId": 4,
+                  "stepTypeKey": "recovery"
+                },
+                "endCondition": {
+                  "conditionTypeId": 2,
+                  "conditionTypeKey": "time"
+                },
+                "endConditionValue": 180,
+                "targetType": {
+                  "workoutTargetTypeId": 1,
+                  "workoutTargetTypeKey": "no.target"
+                }
+              }
+            ]
+          },
+          {
+            "type": "ExecutableStepDTO",
+            "stepOrder": 5,
+            "stepType": {
+              "stepTypeId": 2,
+              "stepTypeKey": "cooldown"
+            },
+            "endCondition": {
+              "conditionTypeId": 3,
+              "conditionTypeKey": "distance"
+            },
+            "endConditionValue": 1500,
+            "targetType": {
+              "workoutTargetTypeId": 4,
+              "workoutTargetTypeKey": "heart.rate.zone"
+            },
+            "targetValueOne": 133,
+            "targetValueTwo": 153
+          }
+        ]
+      }
+    ]
+  },
+  "long finish": {
+    "workoutName": "ST · Long run 16 km, last 5 km at goal pace",
+    "description": "Long run 16 km, last 5 km at goal pace notes",
+    "sportType": {
+      "sportTypeId": 1,
+      "sportTypeKey": "running"
+    },
+    "workoutSegments": [
+      {
+        "segmentOrder": 1,
+        "sportType": {
+          "sportTypeId": 1,
+          "sportTypeKey": "running"
+        },
+        "workoutSteps": [
+          {
+            "type": "ExecutableStepDTO",
+            "stepOrder": 1,
+            "stepType": {
+              "stepTypeId": 3,
+              "stepTypeKey": "interval"
+            },
+            "endCondition": {
+              "conditionTypeId": 3,
+              "conditionTypeKey": "distance"
+            },
+            "endConditionValue": 11000,
+            "targetType": {
+              "workoutTargetTypeId": 4,
+              "workoutTargetTypeKey": "heart.rate.zone"
+            },
+            "targetValueOne": 133,
+            "targetValueTwo": 153
+          },
+          {
+            "type": "ExecutableStepDTO",
+            "stepOrder": 2,
+            "stepType": {
+              "stepTypeId": 3,
+              "stepTypeKey": "interval"
+            },
+            "endCondition": {
+              "conditionTypeId": 3,
+              "conditionTypeKey": "distance"
+            },
+            "endConditionValue": 5000,
+            "targetType": {
+              "workoutTargetTypeId": 6,
+              "workoutTargetTypeKey": "pace.zone"
+            },
+            "targetValueOne": 3.584,
+            "targetValueTwo": 3.46
+          }
+        ]
+      }
+    ]
+  },
+  "time trial treadmill": {
+    "workoutName": "ST · 5K time trial",
+    "description": "5K time trial notes",
+    "sportType": {
+      "sportTypeId": 1,
+      "sportTypeKey": "running"
+    },
+    "workoutSegments": [
+      {
+        "segmentOrder": 1,
+        "sportType": {
+          "sportTypeId": 1,
+          "sportTypeKey": "running"
+        },
+        "workoutSteps": [
+          {
+            "type": "ExecutableStepDTO",
+            "stepOrder": 1,
+            "stepType": {
+              "stepTypeId": 1,
+              "stepTypeKey": "warmup"
+            },
+            "endCondition": {
+              "conditionTypeId": 3,
+              "conditionTypeKey": "distance"
+            },
+            "endConditionValue": 2000,
+            "targetType": {
+              "workoutTargetTypeId": 4,
+              "workoutTargetTypeKey": "heart.rate.zone"
+            },
+            "targetValueOne": 133,
+            "targetValueTwo": 153
+          },
+          {
+            "type": "ExecutableStepDTO",
+            "stepOrder": 2,
+            "stepType": {
+              "stepTypeId": 3,
+              "stepTypeKey": "interval"
+            },
+            "endCondition": {
+              "conditionTypeId": 3,
+              "conditionTypeKey": "distance"
+            },
+            "endConditionValue": 5000,
+            "targetType": {
+              "workoutTargetTypeId": 6,
+              "workoutTargetTypeKey": "pace.zone"
+            },
+            "targetValueOne": 3.879,
+            "targetValueTwo": 3.734,
+            "description": "Belt 13.7 km/h"
+          },
+          {
+            "type": "ExecutableStepDTO",
+            "stepOrder": 3,
+            "stepType": {
+              "stepTypeId": 2,
+              "stepTypeKey": "cooldown"
+            },
+            "endCondition": {
+              "conditionTypeId": 3,
+              "conditionTypeKey": "distance"
+            },
+            "endConditionValue": 1500,
+            "targetType": {
+              "workoutTargetTypeId": 4,
+              "workoutTargetTypeKey": "heart.rate.zone"
+            },
+            "targetValueOne": 133,
+            "targetValueTwo": 153
+          }
+        ]
+      }
+    ]
+  },
+  "easy with strides": {
+    "workoutName": "ST · Easy 6 km + strides",
+    "description": "Easy 6 km + strides notes",
+    "sportType": {
+      "sportTypeId": 1,
+      "sportTypeKey": "running"
+    },
+    "workoutSegments": [
+      {
+        "segmentOrder": 1,
+        "sportType": {
+          "sportTypeId": 1,
+          "sportTypeKey": "running"
+        },
+        "workoutSteps": [
+          {
+            "type": "ExecutableStepDTO",
+            "stepOrder": 1,
+            "stepType": {
+              "stepTypeId": 3,
+              "stepTypeKey": "interval"
+            },
+            "endCondition": {
+              "conditionTypeId": 3,
+              "conditionTypeKey": "distance"
+            },
+            "endConditionValue": 6000,
+            "targetType": {
+              "workoutTargetTypeId": 4,
+              "workoutTargetTypeKey": "heart.rate.zone"
+            },
+            "targetValueOne": 133,
+            "targetValueTwo": 153
+          },
+          {
+            "type": "RepeatGroupDTO",
+            "stepOrder": 2,
+            "stepType": {
+              "stepTypeId": 6,
+              "stepTypeKey": "repeat"
+            },
+            "numberOfIterations": 6,
+            "smartRepeat": false,
+            "workoutSteps": [
+              {
+                "type": "ExecutableStepDTO",
+                "stepOrder": 3,
+                "stepType": {
+                  "stepTypeId": 3,
+                  "stepTypeKey": "interval"
+                },
+                "endCondition": {
+                  "conditionTypeId": 2,
+                  "conditionTypeKey": "time"
+                },
+                "endConditionValue": 20,
+                "targetType": {
+                  "workoutTargetTypeId": 1,
+                  "workoutTargetTypeKey": "no.target"
+                }
+              },
+              {
+                "type": "ExecutableStepDTO",
+                "stepOrder": 4,
+                "stepType": {
+                  "stepTypeId": 4,
+                  "stepTypeKey": "recovery"
+                },
+                "endCondition": {
+                  "conditionTypeId": 2,
+                  "conditionTypeKey": "time"
+                },
+                "endConditionValue": 40,
+                "targetType": {
+                  "workoutTargetTypeId": 1,
+                  "workoutTargetTypeKey": "no.target"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "race": {
+    "workoutName": "ST · Race: half marathon",
+    "description": "Race: half marathon notes",
+    "sportType": {
+      "sportTypeId": 1,
+      "sportTypeKey": "running"
+    },
+    "workoutSegments": [
+      {
+        "segmentOrder": 1,
+        "sportType": {
+          "sportTypeId": 1,
+          "sportTypeKey": "running"
+        },
+        "workoutSteps": [
+          {
+            "type": "ExecutableStepDTO",
+            "stepOrder": 1,
+            "stepType": {
+              "stepTypeId": 3,
+              "stepTypeKey": "interval"
+            },
+            "endCondition": {
+              "conditionTypeId": 3,
+              "conditionTypeKey": "distance"
+            },
+            "endConditionValue": 21097.5,
+            "targetType": {
+              "workoutTargetTypeId": 6,
+              "workoutTargetTypeKey": "pace.zone"
+            },
+            "targetValueOne": 3.584,
+            "targetValueTwo": 3.46
+          }
+        ]
+      }
+    ]
+  }
+}

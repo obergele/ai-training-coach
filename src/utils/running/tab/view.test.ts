@@ -63,11 +63,16 @@ describe('buildRunningView', () => {
             fitness: 'VDOT 43.8 · Time trial, 4 Nov · high confidence',
             timeline: 'Build · 15 weeks to race day · Outdoor season until 29 Nov',
             warnings: [],
+            sendToWatch: false,
         })
         expect(view.status!.goal).toMatchObject({ goal: '1:45:00' })
         expect(['on_track', 'stretch', 'unrealistic']).toContain(view.status!.goal!.status)
         expect(view.status!.goal!.predicted_now).toMatch(/^\d:\d{2}:\d{2}$/)
         expect(view.status!.goal!.predicted_race).toMatch(/^\d:\d{2}:\d{2}$/)
+    })
+
+    it("carries the plan's Send runs to my watch (W11)", () => {
+        expect(buildRunningView(input({ plan: { ...PLAN, send_to_watch: true } })).status!.sendToWatch).toBe(true)
     })
 
     it('warns of a short plan, of no HR, and of a missing activity type for the weeks ahead', () => {
@@ -114,6 +119,19 @@ describe('buildRunningView', () => {
         const maintenance = { ...PLAN, kind: 'maintenance' as const, distance: null, goal_seconds: null, race_date: null }
         const view = buildRunningView(input({ plan: maintenance, workouts: [workout('m1', '2026-11-23', 1, 'tempo', 9.5, { phase: 'maintenance_pace' })] }))
         expect(view.status).toMatchObject({ title: 'Maintenance plan', goal: null, timeline: 'Pace block · Outdoor season until 29 Nov' })
+    })
+})
+
+describe('buildRunningView: this week\'s phase the week after a race (W13)', () => {
+    it("shows this week's phase from this week's rows the week after a race (W13)", () => {
+        const view = buildRunningView(input({
+            plan: { ...PLAN, kind: 'maintenance', distance: null, goal_seconds: null, race_date: null, start_week: '2026-11-30' },
+            workouts: [
+                workout('r1', '2026-11-23', 1, 'recovery', 5, { phase: 'recovery' }),
+                workout('r2', '2026-11-23', 2, 'recovery', 6, { phase: 'recovery' }),
+            ],
+        }))
+        expect(view.status!.timeline.startsWith('Recovery')).toBe(true)
     })
 })
 

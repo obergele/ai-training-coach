@@ -3,6 +3,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { PASSWORD, checkStackIsUp, makeAdminClient, signIn } from '@/test/competition-fixtures'
 import { loadWorkouts, regeneratePlan } from '@/utils/running/plan/persist'
 import type { Fitness, RunningPlanRow } from '@/utils/running/plan/types'
+import { afterRaceLong } from '@/utils/running/plan/maintenance'
 import { applyReconcile } from './apply-reconcile'
 
 const stackIsUp = await checkStackIsUp()
@@ -166,8 +167,8 @@ describe.skipIf(!stackIsUp)('applyReconcile', () => {
             kind: 'maintenance', distance: null, goal_seconds: null, race_date: null, start_week: '2026-12-07',
             fitness: { vdot: 43.4, source: 'race', date: '2026-11-29' },
         })
-        // A change of kind clears the race plan's adjustments (R2).
-        expect((await planRow(userId)).adjustments).toEqual({})
+        // A change of kind clears the race plan's adjustments (R2), and records the after-race cap (W14).
+        expect((await planRow(userId)).adjustments).toEqual({ after_race: { peak_long_km: expect.any(Number), week: '2026-12-07' } })
         const rows = await loadWorkouts(user, userId, plan.id)
         expect(rows.filter(w => w.week_start >= '2026-12-07').map(w => [w.week_start, w.slot, w.phase])).toEqual([
             ['2026-12-07', 1, 'maintenance_distance'], ['2026-12-07', 2, 'maintenance_distance'],
@@ -177,6 +178,23 @@ describe.skipIf(!stackIsUp)('applyReconcile', () => {
         ])
         // The recovery week the race plan wrote stays.
         expect(rows.filter(w => w.week_start === '2026-11-30').map(w => w.kind)).toEqual(['recovery', 'recovery'])
+    })
+
+    it('keeps the after-race cap when the first maintenance week is regenerated before it starts (W14)', async () => {
+        const { user, userId, plan } = await withPlan({ kind: 'race', distance: '5k', goal_seconds: 1400, race_date: '2026-11-29', start_week: '2026-11-23' })
+        await regeneratePlan(user, userId, plan, { fromWeek: '2026-11-23', today: '2026-11-23', timezone: TZ, now: at('2026-11-23T06:00:00Z') })
+        // An unmatched 14 km run inside the 30 days, so the longest run exceeds the cap and the cap binds.
+        await seedRun(userId, '2026-11-16T08:00:00Z', 14)
+        await seedRun(userId, '2026-11-29T08:00:00Z', 5, [{ distance_m: 5000, duration_seconds: 1350 }])
+        await applyReconcile(user, userId, { plan, today: '2026-11-30', timezone: TZ, hrChanged: false, now: at('2026-11-30T12:00:00Z') })
+        const longOf = async () => (await loadWorkouts(user, userId, plan.id)).find(w => w.week_start === '2026-12-07' && w.slot === 2)!.distance_km
+        const capped = await longOf()
+        const peak = ((await planRow(userId)).adjustments as { after_race: { peak_long_km: number } }).after_race.peak_long_km
+        expect(capped).toBeLessThanOrEqual(afterRaceLong(peak))
+
+        // Two days later an HR change regenerates from next Monday, the maintenance plan's first week.
+        await regeneratePlan(user, userId, await planRow(userId), { fromWeek: '2026-12-07', today: '2026-12-02', timezone: TZ, now: at('2026-12-02T06:00:00Z') })
+        expect(await longOf()).toBe(capped)
     })
 
     it('a retry after a crash before the stamp replays nothing: the after-race block and the anchor survive', async () => {

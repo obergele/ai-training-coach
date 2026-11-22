@@ -45,6 +45,17 @@ describe('buildReviewBrief (§7.4)', () => {
             { week_start: '2026-03-16', slot: 1, kind: 'tempo', title: tempo.title, status: 'completed', flags: [] },
         ])
     })
+
+    it("takes this week's phase from this week's rows, even when the plan now starts next week (W13)", () => {
+        // The morning after a race: the plan turned into maintenance from next Monday, and this
+        // week's rows are the race plan's recovery week.
+        const recovery = ctx.workouts.map(w => (w.week_start === '2026-03-16' ? { ...w, phase: 'recovery' as const } : w))
+        const after = buildReviewBrief({
+            ctx: { ...ctx, plan: { ...ctx.plan, start_week: '2026-03-23' }, workouts: recovery },
+            timezone: 'Europe/Helsinki', readiness: [], missed: [], runs: [],
+        })
+        expect(after.plan.phase).toBe('recovery')
+    })
 })
 
 describe('fitLaps (§7.4)', () => {

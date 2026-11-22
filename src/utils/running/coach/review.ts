@@ -3,7 +3,7 @@ import { isTreadmillSport } from '@/utils/garmin/sports'
 import type { CallResult } from '@/utils/planner/agent/call'
 import type { ValidationResult } from '@/utils/planner/agent/types'
 import { MAX_REVIEW_RUNS } from '@/utils/running/plan/constants'
-import { SOFTENED_PREFIX } from '@/utils/running/plan/render'
+import { isSoftenedSession } from '@/utils/running/plan/render'
 import type { RunningPlanRow, WorkoutActual } from '@/utils/running/plan/types'
 import { buildZones, effectiveHr } from '@/utils/running/plan/zones'
 import { applyReviewOps, stampReviewed, writeRunSignals } from './apply-ops'
@@ -31,6 +31,8 @@ import { runSignals, type RunSignals } from './signals'
 /** §3.2: the review's slice, and what it must leave the Morning Coach (one full attempt plus one minimum retry). */
 export const REVIEW_SLICE_MS = 60_000
 export const COACH_RESERVE_MS = 140_000
+/** Wave 4 W16: the part of the review's slice kept for the writes after the call (the operations and the stamps). */
+export const REVIEW_WRITE_RESERVE_MS = 10_000
 /** §7.7. */
 export const REVIEW_FAILED_SUMMARY = "The review couldn't adjust the plan; it stands as it was."
 /** M7: appended to the assessment when the R16 guard dropped the operations, so the card never claims changes that were not made. */
@@ -96,8 +98,6 @@ function sessionFor(sessions: readonly ReviewSession[], workoutId: string, date:
     return linked.find(s => s.planned_date === date) ?? [...linked].sort((a, b) => (a.planned_date < b.planned_date ? 1 : -1))[0] ?? null
 }
 
-const isSoftened = (session: ReviewSession) => session.intensity === 'easy' && (session.notes ?? '').startsWith(SOFTENED_PREFIX)
-
 /** R10: a run's facts on its workout's actual. */
 export function withSignals(actual: WorkoutActual | null, signals: RunSignals): WorkoutActual {
     const base: WorkoutActual = actual ?? { distance_km: null, moving_seconds: null, pace_s_per_km: null, avg_hr: null, flags: [] }
@@ -124,7 +124,7 @@ export async function runReview(
     const reviewed: ReviewedRun[] = args.runs.map(run => {
         const workout = run.workout_id ? byId.get(run.workout_id) ?? null : null
         const session = workout ? sessionFor(data.sessions, workout.id, run.date) : null
-        const softened = session !== null && isSoftened(session)
+        const softened = session !== null && isSoftenedSession(session)
         const kind = workout?.kind
         const reference = !softened && (kind === 'tempo' || kind === 'intervals')
             ? referenceFor(references, kind, isTreadmillSport(run.sport) ? 'treadmill' : 'outdoor', run.date)
@@ -159,7 +159,8 @@ export async function runReview(
     const started = args.now().getTime()
     if (args.deadline - started < REVIEW_SLICE_MS + COACH_RESERVE_MS) return { ...base, status: 'skipped_budget' }
 
-    const result = await deps.call(brief, output => validateReviewOps(output, ctx), started + REVIEW_SLICE_MS)
+    // W16: the call ends early enough for the writes after it to fit inside the slice, so the Morning Coach's reserve holds.
+    const result = await deps.call(brief, output => validateReviewOps(output, ctx), started + REVIEW_SLICE_MS - REVIEW_WRITE_RESERVE_MS)
     const usage = { model: result.model, input_tokens: result.inputTokens, output_tokens: result.outputTokens }
     const covered = { activities: args.runs.map(r => r.garmin_activity_id), missed: missedIds }
     if (result.kind === 'transient' || result.kind === 'error') return { ...base, ...usage, status: 'failed_retryable', error: result.error }

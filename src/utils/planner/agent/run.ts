@@ -3,6 +3,7 @@ import { formatInTimeZone } from 'date-fns-tz'
 import { syncGarmin } from '@/utils/garmin/sync'
 import { runRunningCoach } from '@/utils/running/coach/run'
 import { syncPlanToCalendar, type CalendarSyncResult } from '@/utils/planner/calendar-sync'
+import { syncWorkoutsToGarmin, type WatchSyncResult } from '@/utils/garmin/workout-sync'
 import { readPlannerTimezone } from '@/utils/planner/settings'
 import { applyPlanDiff } from './apply'
 import { buildBrief } from './brief'
@@ -53,6 +54,7 @@ export type PlannerDeps = {
     loadContext: (supabase: SupabaseClient, userId: string, clock: PlannerClock) => Promise<LoadResult>
     coach: (brief: Brief, deadline: number) => Promise<CoachResult>
     syncCalendar: typeof syncPlanToCalendar
+    syncWatch: typeof syncWorkoutsToGarmin
     sendPush: typeof sendPlannerPush
     runningCoach: typeof runRunningCoach
 }
@@ -65,6 +67,7 @@ export function defaultPlannerDeps(): PlannerDeps {
         loadContext: (supabase, userId, clock) => loadPlannerContext(supabase, userId, clock),
         coach: (brief, deadline) => planWithCoach({ transport, brief, validate: plan => validateAgentPlan(plan, brief), deadline }),
         syncCalendar: syncPlanToCalendar,
+        syncWatch: syncWorkoutsToGarmin,
         sendPush: sendPlannerPush,
         runningCoach: runRunningCoach,
     }
@@ -81,6 +84,7 @@ type RunUpdate = {
     message_title?: string | null
     message_body?: string | null
     calendar_synced?: boolean | null
+    watch_synced?: boolean | null
     push_sent?: number
     model?: string
     input_tokens?: number
@@ -130,12 +134,12 @@ async function acquireLock(
     return { runId: data.id as string }
 }
 
-type FinalRun = { id: string; status: StoredRunStatus; calendar_synced: boolean | null }
+type FinalRun = { id: string; status: StoredRunStatus; calendar_synced: boolean | null; watch_synced: boolean | null }
 
 async function finalRunsToday(supabase: SupabaseClient, userId: string, today: string, currentRunId: string): Promise<{ runs: FinalRun[] } | { error: string }> {
     const { data, error } = await supabase
         .from('planner_runs')
-        .select('id, status, calendar_synced')
+        .select('id, status, calendar_synced, watch_synced')
         .eq('user_id', userId)
         .eq('run_date', today)
         .in('status', [...FINAL_STATUSES])
@@ -162,6 +166,15 @@ function withCalendarLine(body: string, calendar: CalendarSyncResult | null): st
     return body
 }
 
+/** W9: planner_runs.watch_synced. NULL when there was nothing to send (or no Garmin to send to), false when it failed. */
+export function watchFlag(watch: WatchSyncResult): boolean | null {
+    return watch.status === 'synced' ? true : watch.status === 'error' ? false : null
+}
+
+const ZERO = { created: 0, recreated: 0, removed: 0, skipped: 0 }
+/** W9: a rejected watch reconcile is a failed one; it never fails a run whose plan is already applied. */
+const watchFailure = (err: unknown): WatchSyncResult => ({ status: 'error', message: `watch: ${err instanceof Error ? err.name : 'unknown'}`, ...ZERO })
+
 export async function runMorningPlanner(
     supabase: SupabaseClient,
     userId: string,
@@ -170,6 +183,8 @@ export async function runMorningPlanner(
 ): Promise<RunResult> {
     const startedAt = deps.now()
     const deadline = startedAt.getTime() + RUN_BUDGET_MS - APPLY_RESERVE_MS
+    // §10.4: the watch reconcile may use the whole run budget; push and finalise fit in what maxDuration leaves.
+    const watchDeadline = startedAt.getTime() + RUN_BUDGET_MS
     // A failed read must not become 'UTC': the wrong timezone plans the wrong
     // day. No lock yet, so no row: there is no clock to date one with.
     const settings = await readPlannerTimezone(supabase, userId)
@@ -212,15 +227,39 @@ export async function runMorningPlanner(
             if ('error' in final) return await finish('failed_retryable', { error: final.error })
             if (final.runs.length > 0) {
                 const latestDone = final.runs.find(run => run.status === 'done')
-                if (latestDone && latestDone.calendar_synced === false) {
-                    const calendar = await deps.syncCalendar(supabase, userId, { today: clock.today, timeZone: timezone })
-                    if (calendar.status === 'synced') {
-                        const { error } = await supabase.from('planner_runs').update({ calendar_synced: true }).eq('id', latestDone.id).eq('user_id', userId)
-                        if (error) console.error('planner_runs calendar flag failed:', error.code)
-                        return await finish('calendar_retry', { calendar_synced: true })
+                // Deviation D4, widened by running plan spec §10.4 (W9): a done run that left the calendar or the
+                // watch behind has that reconcile retried, and nothing else.
+                if (latestDone && (latestDone.calendar_synced === false || latestDone.watch_synced === false)) {
+                    const fields: RunUpdate = {}
+                    const fixed: { calendar_synced?: boolean; watch_synced?: boolean | null } = {}
+                    const errors: string[] = []
+                    if (latestDone.calendar_synced === false) {
+                        const calendar = await deps.syncCalendar(supabase, userId, { today: clock.today, timeZone: timezone })
+                        if (calendar.status === 'synced') fixed.calendar_synced = fields.calendar_synced = true
+                        else if (calendar.status === 'error') {
+                            fields.calendar_synced = false
+                            errors.push(calendar.message)
+                        }
+                        // not_connected / expired: nothing a retry can fix this morning.
                     }
-                    if (calendar.status === 'error') return await finish('calendar_retry', { calendar_synced: false, error: calendar.message })
-                    // not_connected / expired: nothing a retry can fix this morning.
+                    if (latestDone.watch_synced === false) {
+                        const watch = await deps.syncWatch(supabase, userId, { today: clock.today, client: null, deadline: watchDeadline }).catch(watchFailure)
+                        if (watch.status === 'error') {
+                            fields.watch_synced = false
+                            errors.push(watch.message)
+                        } else if (watch.status !== 'disconnected') {
+                            // synced, or off (sending was switched off and nothing is left on Garmin).
+                            fixed.watch_synced = fields.watch_synced = watchFlag(watch)
+                        }
+                        // disconnected: nothing a retry can fix this morning.
+                    }
+                    if (Object.keys(fixed).length > 0) {
+                        const { error } = await supabase.from('planner_runs').update(fixed).eq('id', latestDone.id).eq('user_id', userId)
+                        if (error) console.error('planner_runs sync flags failed:', error.code)
+                    }
+                    if (Object.keys(fields).length > 0) {
+                        return await finish('calendar_retry', { ...fields, error: errors.length > 0 ? errors.join('; ') : null })
+                    }
                 }
                 return await finish('already_planned')
             }
@@ -316,13 +355,17 @@ export async function runMorningPlanner(
             return await finish('failed_retryable', { sync_error: syncError, brief, output: coach.plan, violations, error: applied.error, ...usage }, { alert: true })
         }
 
-        // 8. Calendar, push, done. Google failures never fail the run (spec §8).
+        // 8. Calendar, watch, push, done. Google and Garmin write failures never fail the run (spec §8, running plan §10.5).
         const calendar = google === 'not_connected' ? null : await deps.syncCalendar(supabase, userId, { today: clock.today, timeZone: timezone })
+        const watch = await deps
+            .syncWatch(supabase, userId, { today: clock.today, client: sync.status === 'synced' ? sync.client : null, deadline: watchDeadline })
+            .catch(watchFailure)
         const body = withCalendarLine(coach.plan.push.body, calendar)
         const sent = await push({ title: coach.plan.push.title, body })
         // On a done run, `error` carries the non-fatal notes: a calendar
         // failure and any loader warning (e.g. an unparseable profile, spec §5.2).
-        const notes = [calendar?.status === 'error' ? calendar.message : null, sent.error, ...warnings].filter((note): note is string => note !== null)
+        const notes = [calendar?.status === 'error' ? calendar.message : null,
+            watch.status === 'error' ? watch.message : null, sent.error, ...warnings].filter((note): note is string => note !== null)
 
         return await finish('done', {
             sync_error: syncError,
@@ -333,6 +376,7 @@ export async function runMorningPlanner(
             message_title: coach.plan.push.title,
             message_body: body,
             calendar_synced: calendar === null ? null : calendar.status === 'synced',
+            watch_synced: watchFlag(watch),
             push_sent: sent.delivered,
             error: notes.length > 0 ? notes.join('; ') : null,
             ...usage,

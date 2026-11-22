@@ -9,6 +9,7 @@ const actions = {
     onSaveGoalAction: vi.fn().mockResolvedValue({ ok: true }),
     onStartMaintenanceAction: vi.fn().mockResolvedValue({ ok: true }),
     onSaveFitnessAction: vi.fn().mockResolvedValue({ ok: true }),
+    onSetSendToWatchAction: vi.fn().mockResolvedValue({ ok: true }),
     onReplanAction: vi.fn().mockResolvedValue({ status: 'done', message: 'Done.' }),
 }
 const FORM = { needsResult: { '5k': false, '10k': false, half: false }, result: null, hr: { max: null, rest: null, lthr: null }, placeholders: { max: null, rest: null, lthr: null } }
@@ -16,7 +17,7 @@ const EMPTY: RunningView = { today: '2026-11-25', plan: null, status: null, star
 const FULL: RunningView = {
     ...EMPTY,
     plan: { kind: 'race', distance: 'half', goal_seconds: 6300, race_date: '2027-03-14' },
-    status: { title: 'Half marathon plan', goal: null, fitness: 'VDOT 43.8 · Time trial, 4 Nov · high confidence', timeline: 'Build', warnings: [] },
+    status: { title: 'Half marathon plan', goal: null, fitness: 'VDOT 43.8 · Time trial, 4 Nov · high confidence', timeline: 'Build', warnings: [], sendToWatch: false },
 }
 
 describe('RunningTab (§9.2)', () => {

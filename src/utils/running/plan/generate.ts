@@ -7,11 +7,11 @@ import {
     afterRaceLong, blockEnd, blockPhase, blockTypeOf, maintenanceCeilingKm, maintenanceEasy, maintenanceLong,
     nextBlockType, type BlockType,
 } from './maintenance'
-import { maintenancePosition, raceWeeks } from './phases'
+import { maintenancePosition, raceWeeks, rhythmRestarts } from './phases'
 import { renderWorkout } from './render'
 import { addWeeks, environmentOf, seasonOf, slotsOf } from './season'
 import {
-    easyStructure, estimate, goalPaceOf, longStructure, qualityStructure, raceStructure, timeTrialStructure,
+    easyStructure, estimate, goalPaceOf, longFinishKm, longStructure, qualityStructure, raceStructure, timeTrialStructure,
     type StructureContext,
 } from './structure'
 import type {
@@ -44,8 +44,6 @@ export type GenerateInput = {
     /** The plan's existing rows, any status. */
     existing: readonly PlanWorkout[]
     lastTime?: LastTimePaces
-    /** Set when a maintenance plan follows a race: its first block starts from 70% of the peak long run. */
-    afterRace?: { peak_long_km: number } | null
 }
 
 export type GenerateResult = {
@@ -131,7 +129,7 @@ export function generatePlan(input: GenerateInput): GenerateResult {
     let weeks: PlanWeek[]
     let choices: WeekChoice[]
     if (plan.kind === 'race') {
-        const all = raceWeeks(plan.distance!, plan.start_week, plan.race_date!, plan.adjustments?.rhythm_from ?? null)
+        const all = raceWeeks(plan.distance!, plan.start_week, plan.race_date!, rhythmRestarts(plan.adjustments))
         // Weeks before fromWeek keep the trials their rows hold (any status: a missed trial week was still
         // one), so a re-anchor that ages the anchor differently cannot shift the ramps after them.
         const pastTrials = new Set(input.existing
@@ -182,7 +180,8 @@ export function generatePlan(input: GenerateInput): GenerateResult {
         } else {
             put(1, () => qualityDraft(week, choice.quality!, ctx, plan, zones))
             const sized = sizeWeek({ week, qualityKm: rows[0].distance_km, environment, state, peak, input, tmCap })
-            const finishKm = choice.long.kind === 'long_finish' ? choice.long.finish_km : 0
+            // W12: the finish is sized to the long run, so the kind and the structure always agree.
+            const finishKm = choice.long.kind === 'long_finish' ? longFinishKm(sized.long_km, choice.long.finish_km) : 0
             put(2, () => makeDraft(week, 2, finishKm > 0 ? 'long_finish' : 'long', environment, longStructure(sized.long_km, finishKm, ctx), zones))
             const easyKm = sized.easy_km
             if (easyKm !== null) put(3, () => makeDraft(week, 3, 'easy_strides', environment, easyStructure({ km: easyKm }, STRIDE_COUNT, ctx), zones))
@@ -210,7 +209,7 @@ export function generatePlan(input: GenerateInput): GenerateResult {
         ...plannedDrafts,
     ]
     const violations = checkPlanInvariants(whole, {
-        plan: { kind: plan.kind, distance: plan.distance, race_date: plan.race_date, start_week: plan.start_week, rhythm_from: plan.adjustments?.rhythm_from ?? null },
+        plan: { kind: plan.kind, distance: plan.distance, race_date: plan.race_date, start_week: plan.start_week, restarts: rhythmRestarts(plan.adjustments) },
         fromWeek,
         volume: input.volume,
         treadmillCapKm: tmCap,
@@ -255,7 +254,9 @@ function sizeWeek(a: {
     let long: number
     if (block) {
         long = maintenanceLong(block, state.refLong, environment, maintenanceCeilingKm(environment, tmCap), tmCap)
-        if (state.first && input.afterRace) long = Math.min(long, afterRaceLong(input.afterRace.peak_long_km))
+        // W14: the after-race week is capped whenever it is generated, not only by the transition.
+        const afterRace = input.plan.adjustments?.after_race
+        if (afterRace && week.week_start === afterRace.week) long = Math.min(long, afterRaceLong(afterRace.peak_long_km))
     } else {
         long = longRunCap({ reference: state.refLong, peak: PEAK_LONG_KM[input.plan.distance!], environment, treadmillCapKm: tmCap })
     }
@@ -281,29 +282,32 @@ function sizeWeek(a: {
  */
 function maintenanceLayout(input: GenerateInput, fromWeek: string, state: State, tmCap: number): { weeks: PlanWeek[]; choices: WeekChoice[] } {
     const start = input.plan.start_week
-    const rhythm = input.plan.adjustments?.rhythm_from ?? null
+    const restarts = rhythmRestarts(input.plan.adjustments)
+    // W14: the after-race week's block starts as a distance block whenever its type is not already known.
+    const afterRace = input.plan.adjustments?.after_race ?? null
+    const afterRaceBlock = afterRace ? maintenancePosition(start, afterRace.week, restarts).block : null
     const known = new Map<number, BlockType>()
     let lastExisting = fromWeek
     for (const row of input.existing) {
         if (row.week_start < start) continue
         if (row.week_start > lastExisting) lastExisting = row.week_start
         const type = blockTypeOf(row.phase)
-        if (type && row.week_start < fromWeek) known.set(maintenancePosition(start, row.week_start, rhythm).block, type)
+        if (type && row.week_start < fromWeek) known.set(maintenancePosition(start, row.week_start, restarts).block, type)
     }
-    const end = blockEnd(start, lastExisting, rhythm)
+    const end = blockEnd(start, lastExisting, restarts)
     const weeks: PlanWeek[] = []
     const choices: WeekChoice[] = []
     for (let week = fromWeek; week <= end; week = addWeeks(week, 1)) {
-        const { block, position } = maintenancePosition(start, week, rhythm)
+        const { block, position } = maintenancePosition(start, week, restarts)
         const season = seasonOf(week)
         if (!known.has(block)) {
             const ceiling = maintenanceCeilingKm(environmentOf(season), tmCap)
-            const type = input.afterRace && weeks.length === 0 ? 'distance' : nextBlockType(known.get(block - 1) ?? null, state.refLong, ceiling)
+            const type = block === afterRaceBlock ? 'distance' : nextBlockType(known.get(block - 1) ?? null, state.refLong, ceiling)
             known.set(block, type)
         }
         const type = known.get(block)!
         weeks.push({ week_start: week, index: block * MAINTENANCE_BLOCK_WEEKS + position, season, phase: blockPhase(type), cutback: position === 3 })
-        choices.push({ quality: maintenanceChoice(type, position, week === rhythm), long: { kind: 'long' } })
+        choices.push({ quality: maintenanceChoice(type, position, restarts.includes(week)), long: { kind: 'long' } })
     }
     return { weeks, choices }
 }

@@ -3,7 +3,7 @@ import { formatInTimeZone } from 'date-fns-tz'
 import { RUNNING_SPORTS } from '@/utils/garmin/sports'
 import type { PredictorRow } from './anchor'
 import { RECENT_WEEKS, RESTING_HR_DAYS } from './constants'
-import { generatePlan, type GenerateInput } from './generate'
+import { generatePlan } from './generate'
 import { addDays, weekStartOf } from './season'
 import type { Environment, PlanWorkout, RunningPlanRow, RunningWorkoutRow, VolumeInputs, WorkoutActual, WorkoutDraft } from './types'
 import { volumeInputs } from './volume'
@@ -28,7 +28,6 @@ export type RegenerateOptions = {
     fromWeek: string
     today: string
     timezone: string
-    afterRace?: GenerateInput['afterRace']
     lastTime?: LastTimePaces
     now?: () => Date
 }
@@ -178,7 +177,6 @@ export async function regeneratePlan(
         volume,
         existing: existing as PlanWorkout[],
         lastTime,
-        afterRace: opts.afterRace,
     })
     const { written, deleted } = await writeGenerated(supabase, userId, plan, existing, drafts, fromWeek, now)
     return { drafts, written, deleted }

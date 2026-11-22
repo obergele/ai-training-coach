@@ -4,20 +4,23 @@ import type { GoalStatus } from '@/utils/running/plan/goal-check'
 import type { FormView, StatusView } from '@/utils/running/tab/view'
 import type { RunningActionResult } from './action-types'
 import { FitnessDialog } from './fitness-dialog'
-import type { FitnessPayload } from './schemas'
+import type { FitnessPayload, WatchPayload } from './schemas'
+import { WatchSwitch } from './watch-switch'
 
 const BADGE_ICON: Record<GoalStatus, LucideIcon> = { on_track: CheckCircle2, stretch: TrendingUp, unrealistic: CircleAlert }
 
 /**
  * The status card (running plan spec §9.2 item 2): the goal check with its
  * badge (a label and an icon, never colour alone), the fitness source, the
- * phase, weeks to race and season, the warnings, and Edit fitness inputs.
+ * phase, weeks to race and season, the warnings, Edit fitness inputs, and
+ * Send runs to my watch (Wave 4).
  */
-export function StatusCard({ status, form, today, onSaveFitnessAction }: {
+export function StatusCard({ status, form, today, onSaveFitnessAction, onSetSendToWatchAction }: {
     status: StatusView
     form: FormView
     today: string
     onSaveFitnessAction: (payload: FitnessPayload) => Promise<RunningActionResult>
+    onSetSendToWatchAction: (payload: WatchPayload) => Promise<RunningActionResult>
 }) {
     const goal = status.goal
     const Icon = goal ? BADGE_ICON[goal.status] : null
@@ -56,6 +59,7 @@ export function StatusCard({ status, form, today, onSaveFitnessAction }: {
                     </ul>
                 )}
                 <FitnessDialog today={today} form={form} onSaveFitnessAction={onSaveFitnessAction} />
+                <WatchSwitch on={status.sendToWatch} onSetAction={onSetSendToWatchAction} />
             </CardContent>
         </Card>
     )

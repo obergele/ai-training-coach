@@ -12,6 +12,7 @@ const STATUS: StatusView = {
     fitness: 'VDOT 43.8 · Time trial, 4 Nov · high confidence',
     timeline: 'Build · 15 weeks to race day · Outdoor season until 29 Nov',
     warnings: ['No activity type in the Treadmill category: add one in Settings so the coach can schedule treadmill runs.'],
+    sendToWatch: false,
 }
 const FORM: FormView = {
     needsResult: { '5k': false, '10k': false, half: false }, result: null,
@@ -21,8 +22,9 @@ const FORM: FormView = {
 
 function renderCard(status: StatusView = STATUS) {
     const onSaveFitnessAction = vi.fn().mockResolvedValue({ ok: true })
-    render(<StatusCard status={status} form={FORM} today={TODAY} onSaveFitnessAction={onSaveFitnessAction} />)
-    return { onSaveFitnessAction }
+    const onSetSendToWatchAction = vi.fn().mockResolvedValue({ ok: true })
+    render(<StatusCard status={status} form={FORM} today={TODAY} onSaveFitnessAction={onSaveFitnessAction} onSetSendToWatchAction={onSetSendToWatchAction} />)
+    return { onSaveFitnessAction, onSetSendToWatchAction }
 }
 
 describe('StatusCard (§9.2 item 2)', () => {
@@ -42,6 +44,14 @@ describe('StatusCard (§9.2 item 2)', () => {
         renderCard({ ...STATUS, title: 'Maintenance plan', goal: null, warnings: [] })
         expect(screen.queryByText('Predicted today')).not.toBeInTheDocument()
         expect(screen.queryByRole('list', { name: 'Warnings' })).not.toBeInTheDocument()
+    })
+
+    it('shows Send runs to my watch under Edit fitness inputs, in its saved state (W11)', () => {
+        renderCard({ ...STATUS, sendToWatch: true })
+        const watch = screen.getByRole('switch', { name: 'Send runs to my watch' })
+        expect(watch).toHaveAttribute('aria-checked', 'true')
+        const edit = screen.getByRole('button', { name: 'Edit fitness inputs' })
+        expect(edit.compareDocumentPosition(watch) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     })
 })
 

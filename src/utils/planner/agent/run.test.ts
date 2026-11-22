@@ -40,6 +40,7 @@ describe.skipIf(!stackIsUp)('runMorningPlanner', () => {
                 loadPlannerContext(s, u, c, { getGoogleAccess: async () => ({ status: 'not_connected' }), fetchNaiveBusyIntervals: vi.fn() })),
             coach: vi.fn<PlannerDeps['coach']>().mockResolvedValue(okCoach()),
             syncCalendar: vi.fn<PlannerDeps['syncCalendar']>().mockResolvedValue({ status: 'synced', inserted: 0, updated: 0, deleted: 0, skipped: 0 }),
+            syncWatch: vi.fn<PlannerDeps['syncWatch']>().mockResolvedValue({ status: 'off' }),
             sendPush: vi.fn<PlannerDeps['sendPush']>().mockResolvedValue({ delivered: 1 }),
             runningCoach: vi.fn<PlannerDeps['runningCoach']>().mockResolvedValue({ status: 'no_plan', reviewId: null, summary: null, warnings: [] }),
             ...overrides,
@@ -444,6 +445,76 @@ describe.skipIf(!stackIsUp)('runMorningPlanner', () => {
             expect(row.error).toContain(warning)
         })
     })
+
+    it('sends the runs to the watch with the synced client, before the push, and records watch_synced (§10.4)', async () => {
+        await makeFresh()
+        const client = new GarminClient()
+        const d = deps('09:00', {
+            syncGarmin: vi.fn<PlannerDeps['syncGarmin']>().mockResolvedValue({ status: 'synced', daysUpserted: 2, activitiesUpserted: 0, warnings: [], client }),
+            syncWatch: vi.fn<PlannerDeps['syncWatch']>().mockResolvedValue({ status: 'synced', created: 2, recreated: 0, removed: 0, skipped: 0 }),
+        })
+
+        expect(await runMorningPlanner(user, userId, { trigger: 'schedule' }, d)).toMatchObject({ status: 'done' })
+        expect(d.syncWatch).toHaveBeenCalledWith(user, userId, { today: '2026-10-06', client, deadline: at('09:00').getTime() + RUN_BUDGET_MS })
+        expect(vi.mocked(d.syncWatch).mock.invocationCallOrder[0]).toBeGreaterThan(vi.mocked(d.coach).mock.invocationCallOrder[0])
+        expect(vi.mocked(d.syncWatch).mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(d.sendPush).mock.invocationCallOrder[0])
+        expect((await runs())[0]).toMatchObject({ status: 'done', watch_synced: true, error: null })
+    })
+
+    it('finishes done when the watch fails, recording watch_synced false and why (§10.5)', async () => {
+        await makeFresh()
+        const d = deps('09:00', {
+            syncWatch: vi.fn<PlannerDeps['syncWatch']>().mockResolvedValue({ status: 'error', message: 'watch create: 500', created: 0, recreated: 0, removed: 0, skipped: 0 }),
+        })
+
+        expect(await runMorningPlanner(user, userId, { trigger: 'schedule' }, d)).toMatchObject({ status: 'done' })
+        expect((await runs())[0]).toMatchObject({ status: 'done', watch_synced: false, error: 'watch create: 500' })
+    })
+
+    it('records watch_synced null with nothing to send, and survives a watch reconcile that rejects', async () => {
+        await makeFresh()
+        await runMorningPlanner(user, userId, { trigger: 'manual' }, deps('09:00'))
+        expect((await runs())[0].watch_synced).toBeNull()
+
+        await user.from('planner_runs').delete().eq('user_id', userId)
+        const rejecting = deps('09:30', { syncWatch: vi.fn<PlannerDeps['syncWatch']>().mockRejectedValue(new TypeError('boom')) })
+        expect(await runMorningPlanner(user, userId, { trigger: 'manual' }, rejecting)).toMatchObject({ status: 'done' })
+        expect((await runs())[0]).toMatchObject({ status: 'done', watch_synced: false, error: 'watch: TypeError' })
+    })
+
+    it('retries only the watch when the done run left it behind (§10.4)', async () => {
+        await user.from('planner_runs').insert({ user_id: userId, run_date: '2026-10-06', trigger: 'schedule', status: 'done', watch_synced: false, started_at: at('08:30').toISOString() })
+        const d = deps('09:00', { syncWatch: vi.fn<PlannerDeps['syncWatch']>().mockResolvedValue({ status: 'synced', created: 1, recreated: 0, removed: 0, skipped: 0 }) })
+
+        expect(await runMorningPlanner(user, userId, { trigger: 'schedule' }, d)).toMatchObject({ status: 'calendar_retry' })
+        expect(d.syncWatch).toHaveBeenCalledWith(user, userId, { today: '2026-10-06', client: null, deadline: at('09:00').getTime() + RUN_BUDGET_MS })
+        expect(d.syncCalendar).not.toHaveBeenCalled()
+        expect(d.syncGarmin).not.toHaveBeenCalled()
+        expect(d.coach).not.toHaveBeenCalled()
+        expect((await runs()).map(r => [r.status, r.watch_synced])).toEqual([['done', true], ['calendar_retry', true]])
+    })
+
+    it('finalises already_planned when the retried watch finds Garmin disconnected, leaving the done row flagged', async () => {
+        await user.from('planner_runs').insert({ user_id: userId, run_date: '2026-10-06', trigger: 'schedule', status: 'done', watch_synced: false, started_at: at('08:30').toISOString() })
+        const d = deps('09:00', { syncWatch: vi.fn<PlannerDeps['syncWatch']>().mockResolvedValue({ status: 'disconnected' }) })
+
+        expect(await runMorningPlanner(user, userId, { trigger: 'schedule' }, d)).toMatchObject({ status: 'already_planned' })
+        expect(d.coach).not.toHaveBeenCalled()
+        expect((await runs()).map(r => [r.status, r.watch_synced])).toEqual([['done', false], ['already_planned', null]])
+    })
+
+    it('retries both when both were left behind, and keeps the watch flagged while it still fails', async () => {
+        await user.from('planner_runs').insert({ user_id: userId, run_date: '2026-10-06', trigger: 'schedule', status: 'done', calendar_synced: false, watch_synced: false, started_at: at('08:30').toISOString() })
+        const d = deps('09:00', {
+            syncWatch: vi.fn<PlannerDeps['syncWatch']>().mockResolvedValue({ status: 'error', message: 'watch delete: 503', created: 0, recreated: 0, removed: 0, skipped: 0 }),
+        })
+
+        expect(await runMorningPlanner(user, userId, { trigger: 'schedule' }, d)).toMatchObject({ status: 'calendar_retry' })
+        expect((await runs()).map(r => [r.status, r.calendar_synced, r.watch_synced, r.error])).toEqual([
+            ['done', true, false, null],
+            ['calendar_retry', true, false, 'watch delete: 503'],
+        ])
+    })
 })
 
 /**
@@ -485,6 +556,7 @@ describe('runMorningPlanner with a failing database', () => {
         loadContext: vi.fn(),
         coach: vi.fn(),
         syncCalendar: vi.fn(),
+        syncWatch: vi.fn(),
         sendPush: vi.fn(),
         runningCoach: vi.fn(),
     })

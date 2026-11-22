@@ -150,18 +150,32 @@ export function renderWorkout(workout: RenderableWorkout, zones: Zones): { title
 export const SOFTENED_PREFIX = 'Softened by your coach'
 
 /**
- * A run the Morning Coach softened (running plan spec §8, Wave 2c plan
- * decision C5): an easy run of `minutes`, steered by the workout's own easy
- * target (its steady part, else its warm-up or cool-down), headed
- * "Softened by your coach".
+ * The one easy step a softened session runs (Wave 2c C5): `minutes` at the
+ * workout's own easy target (its steady part, else its warm-up or cool-down).
+ * The watch sends the same step (Wave 4 W6), so the notes and the watch agree.
  */
-export function renderSoftened(workout: RenderableWorkout & { title: string }, minutes: number): { title: string; notes: string } {
-    const steps = workout.structure.segments.flatMap(segment => segment.steps)
+export function softenedStep(structure: Structure, minutes: number): Step {
+    const steps = structure.segments.flatMap(segment => segment.steps)
     const easy = steps.find(s => s.kind === 'steady') ?? steps.find(s => s.kind === 'warmup' || s.kind === 'cooldown')
     const step: Step = { kind: 'steady', seconds: minutes * 60 }
     if (easy?.pace_s_per_km) step.pace_s_per_km = easy.pace_s_per_km
     if (easy?.speed_kmh !== undefined) step.speed_kmh = easy.speed_kmh
     if (easy?.hr_max !== undefined) step.hr_max = easy.hr_max
+    return step
+}
+
+/** A session the Morning Coach softened (Wave 2c C5): its intensity is easy and its notes open with SOFTENED_PREFIX (Wave 3 R11). */
+export function isSoftenedSession(session: { intensity: string | null; notes: string | null }): boolean {
+    return session.intensity === 'easy' && (session.notes ?? '').startsWith(SOFTENED_PREFIX)
+}
+
+/**
+ * A run the Morning Coach softened (running plan spec §8, Wave 2c plan
+ * decision C5): an easy run of `minutes`, steered by the workout's own easy
+ * target, headed "Softened by your coach".
+ */
+export function renderSoftened(workout: RenderableWorkout & { title: string }, minutes: number): { title: string; notes: string } {
+    const step = softenedStep(workout.structure, minutes)
     const sentences = [`${SOFTENED_PREFIX} from ${workout.title}.`]
     if (workout.environment === 'treadmill') sentences.push(`Treadmill, ${TREADMILL_INCLINE_PCT}% incline.`)
     sentences.push(`${formatAmount(step)} easy${easyTargets(step)}.`)

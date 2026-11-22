@@ -205,11 +205,24 @@ describe('generatePlan: maintenance', () => {
 
     it('starts after a race with a distance block at 70% of the peak long run', () => {
         const plan = generatePlan({
-            plan: maintenance('2027-04-19', '2027-04-11'), hr: HR, fromWeek: '2027-04-19',
-            volume: { recent_weekly_km: 30, longest_30d_km: 21.1 }, existing: [], afterRace: { peak_long_km: 17 },
+            plan: { ...maintenance('2027-04-19', '2027-04-11'), adjustments: { after_race: { peak_long_km: 17, week: '2027-04-19' } } },
+            hr: HR, fromWeek: '2027-04-19', volume: { recent_weekly_km: 30, longest_30d_km: 21.1 }, existing: [],
         })
         expect(plan.weeks[0].phase).toBe('maintenance_distance')
         expect(plan.weeks.map(w => slot(plan.drafts, w.week_start, 2)!.distance_km)).toEqual([11.5, 12.5, 13.5, 10])
+    })
+
+    it('keeps the after-race cap when that first week is generated again before it starts (W14)', () => {
+        const after = { ...maintenance('2027-04-19', '2027-04-11'), adjustments: { after_race: { peak_long_km: 17, week: '2027-04-19' } } }
+        const volume = { recent_weekly_km: 30, longest_30d_km: 21.1 }
+        const first = generatePlan({ plan: after, hr: HR, fromWeek: '2027-04-19', volume, existing: [] })
+        // An HR change or a Running-tab save regenerates from the same week: the rows exist, all planned.
+        const again = generatePlan({ plan: after, hr: { ...HR, max: 188 }, fromWeek: '2027-04-19', volume, existing: asRows(first.drafts, () => 'planned') })
+        expect(again.weeks[0].phase).toBe('maintenance_distance')
+        expect(slot(again.drafts, '2027-04-19', 2)!.distance_km).toBe(11.5)
+        // Without the stored cap the same regeneration starts from the 30-day longest run instead.
+        const uncapped = generatePlan({ plan: maintenance('2027-04-19', '2027-04-11'), hr: HR, fromWeek: '2027-04-19', volume, existing: asRows(first.drafts, () => 'planned') })
+        expect(slot(uncapped.drafts, '2027-04-19', 2)!.distance_km).toBeGreaterThan(11.5)
     })
 })
 
@@ -326,5 +339,25 @@ describe('structureContext', () => {
         expect(ctx).toMatchObject({ environment: 'treadmill', vdot: 45, goalPace: 284 })
         expect(ctx.zones.hr.easy_cap).toBe(153)
         expect(structureContext({ ...HALF, kind: 'maintenance', distance: null, goal_seconds: null, race_date: null }, HR, {}, 'outdoor').goalPace).toBeNull()
+    })
+})
+
+describe('generatePlan: a long finish always fits its run (Wave 4 W12)', () => {
+    // A half marathon six weeks out from a small base: the peak's long runs are short.
+    const SHORT: GeneratePlan = { kind: 'race', distance: 'half', goal_seconds: 6600, race_date: '2027-05-09', start_week: '2027-03-29', fitness: fitness(42, '2027-03-20') }
+    const plan = generatePlan({ plan: SHORT, hr: HR, fromWeek: '2027-03-29', volume: { recent_weekly_km: 14, longest_30d_km: 6 }, existing: [] })
+
+    it('keeps every long finish to at most half its long run, and every step longer than 0 m', () => {
+        const finishes = plan.drafts.filter(d => d.kind === 'long_finish')
+        expect(finishes.length).toBeGreaterThan(0)
+        for (const d of finishes) {
+            const [steady, finish] = d.structure.segments[0].steps
+            expect(finish.distance_m!).toBeLessThanOrEqual((steady.distance_m! + finish.distance_m!) / 2)
+        }
+        for (const d of plan.drafts) {
+            for (const step of d.structure.segments.flatMap(s => s.steps)) {
+                expect((step.distance_m ?? 0) > 0 || (step.seconds ?? 0) > 0).toBe(true)
+            }
+        }
     })
 })

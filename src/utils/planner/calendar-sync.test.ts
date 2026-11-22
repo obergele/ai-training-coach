@@ -225,4 +225,17 @@ describe.skipIf(!stackIsUp)('syncPlanToCalendar', () => {
             end: { dateTime: '2026-10-07T05:00:00.000Z' },
         })
     })
+
+    it('keeps a cancelled row that still holds a watch workout, removing only its event (W3)', async () => {
+        const id = await addRow({ planned_date: '2026-10-07', planned_time: '07:00', source: 'agent' })
+        await sync()
+        const eventId = (await row(id))!.google_event_id
+        await user.from('planned_sessions').update({ status: 'cancelled', garmin_workout_id: 77 }).eq('id', id)
+        const waiting = await addRow({ planned_date: '2026-10-08', planned_time: '07:00', source: 'agent', status: 'cancelled', garmin_workout_id: 78 })
+
+        expect(await sync()).toMatchObject({ status: 'synced', deleted: 1 })
+        expect(google.events.has(eventId)).toBe(false)
+        expect(await row(id)).toMatchObject({ status: 'cancelled', google_event_id: null, google_synced_at: null, garmin_workout_id: 77 })
+        expect(await row(waiting)).toMatchObject({ status: 'cancelled', google_event_id: null, garmin_workout_id: 78 })
+    })
 })
