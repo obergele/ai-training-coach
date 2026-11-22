@@ -45,4 +45,13 @@ describe('ReviewCard (§9.2 item 3, R21)', () => {
         await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(REPLAN_THREW))
         expect(screen.getByRole('button', { name: 'Review my run' })).toBeEnabled()
     })
+
+    it('keeps its status region mounted, empty until Review my run answers (U10)', async () => {
+        render(<ReviewCard review={REVIEW} onReplanAction={vi.fn().mockRejectedValue(new Error('Failed to fetch'))} />)
+        const status = screen.getByRole('status')
+        expect(status).toBeEmptyDOMElement()
+        await userEvent.click(screen.getByRole('button', { name: 'Review my run' }))
+        await waitFor(() => expect(status).toHaveTextContent(REPLAN_THREW))
+        expect(screen.getByRole('status')).toBe(status)
+    })
 })

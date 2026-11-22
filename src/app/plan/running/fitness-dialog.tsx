@@ -6,6 +6,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/compone
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import type { FormView } from '@/utils/running/tab/view'
+import { OutcomeStatus, type Outcome } from '../outcome-status'
 import { RUNNING_SAVE_FAILED, type RunningActionResult } from './action-types'
 import { fromHr, fromResult, toHr, toResult, type HrFields, type ResultFields } from './form-values'
 import { ResultFieldset } from './result-fieldset'
@@ -18,6 +19,8 @@ const HR_ROWS = [
 ] as const
 
 const hrFieldsOf = (form: FormView): HrFields => ({ max: fromHr(form.hr.max), rest: fromHr(form.hr.rest), lthr: fromHr(form.hr.lthr) })
+
+const SAVED: Outcome = { ok: true, text: 'Fitness inputs saved. Your plan is updated.' }
 
 /**
  * Edit fitness inputs (running plan spec §9.2): a recent result and the three
@@ -82,10 +85,12 @@ export function FitnessDialog({ today, form, onSaveFitnessAction }: {
 
     return (
         <>
-            <Button type="button" variant="outline" className="h-11 w-full" onClick={openDialog}>
-                Edit fitness inputs
-            </Button>
-            {saved && <p role="status" className="text-sm text-muted-foreground">Fitness inputs saved. Your plan is updated.</p>}
+            <div>
+                <Button type="button" variant="outline" className="h-11 w-full" onClick={openDialog}>
+                    Edit fitness inputs
+                </Button>
+                <OutcomeStatus outcome={saved ? SAVED : null} className="mt-3" />
+            </div>
             <Dialog open={open} onOpenChange={setOpen}>
                 <DialogContent>
                     <DialogTitle>Fitness inputs</DialogTitle>
@@ -112,10 +117,12 @@ export function FitnessDialog({ today, form, onSaveFitnessAction }: {
                                 {errors[row.error] && <p className="text-sm text-destructive">{errors[row.error]}</p>}
                             </div>
                         ))}
-                        <Button type="button" className="h-11 w-full" onClick={save} disabled={isPending}>
-                            {isPending ? 'Saving…' : 'Save'}
-                        </Button>
-                        {failure && <p role="alert" className="text-sm font-medium text-destructive">{failure}</p>}
+                        <div>
+                            <Button type="button" className="h-11 w-full" onClick={save} disabled={isPending}>
+                                {isPending ? 'Saving…' : 'Save'}
+                            </Button>
+                            <p role="alert" className="mt-4 text-sm font-medium text-destructive empty:mt-0">{failure}</p>
+                        </div>
                     </div>
                 </DialogContent>
             </Dialog>

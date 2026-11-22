@@ -6,6 +6,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { cn } from '@/lib/utils'
 import type { CoachSummary } from '@/utils/planner/agent/summary'
 import type { ReplanResult } from './action-types'
+import { OutcomeStatus } from './outcome-status'
 import { useReplan } from './use-replan'
 
 interface CoachCardProps {
@@ -35,15 +36,13 @@ export function CoachCard({ summary, onReplanAction }: CoachCardProps) {
                 <p className={cn('text-xs', summary?.tone === 'problem' ? 'text-destructive' : 'text-muted-foreground')}>
                     {summary?.statusLine ?? 'No plan from the coach yet today.'}
                 </p>
-                <Button type="button" variant="outline" className="h-11 w-full" onClick={replan} disabled={isPending}>
-                    <RefreshCw className={cn('h-4 w-4', isPending && 'animate-spin')} />
-                    {isPending ? 'Re-planning…' : 'Re-plan now'}
-                </Button>
-                {outcome && (
-                    <p role="status" className={cn('text-sm', outcome.ok ? 'text-muted-foreground' : 'font-medium text-destructive')}>
-                        {outcome.text}
-                    </p>
-                )}
+                <div>
+                    <Button type="button" variant="outline" className="h-11 w-full" onClick={replan} disabled={isPending}>
+                        <RefreshCw className={cn('h-4 w-4', isPending && 'animate-spin')} />
+                        {isPending ? 'Re-planning…' : 'Re-plan now'}
+                    </Button>
+                    <OutcomeStatus outcome={outcome} className="mt-3" />
+                </div>
             </CardContent>
         </Card>
     )

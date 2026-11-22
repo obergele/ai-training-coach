@@ -22,6 +22,8 @@ function fakeGoogle() {
     const calls: { method: string; id: string | null; body?: Record<string, unknown> }[] = []
     let nextId = 1
     let postsAllowed = Infinity
+    let afterDelete: (() => Promise<void>) | null = null
+    let afterInsert: (() => Promise<void>) | null = null
 
     async function handle(url: URL, init?: RequestInit): Promise<Response> {
         const method = init?.method ?? 'GET'
@@ -34,6 +36,7 @@ function fakeGoogle() {
             if (postsAllowed-- <= 0) return json({ error: { message: 'Backend Error' } }, 500)
             const created = { id: `evt-${nextId++}`, ...(body as Omit<FakeEvent, 'id'>) }
             events.set(created.id, created)
+            if (afterInsert) await afterInsert()
             return json(created)
         }
         if (method === 'PATCH' && id) {
@@ -43,7 +46,9 @@ function fakeGoogle() {
             return json(events.get(id))
         }
         if (method === 'DELETE' && id) {
-            return events.delete(id) ? new Response(null, { status: 204 }) : json({ error: { message: 'Gone' } }, 410)
+            const deleted = events.delete(id)
+            if (afterDelete) await afterDelete()
+            return deleted ? new Response(null, { status: 204 }) : json({ error: { message: 'Gone' } }, 410)
         }
         return json({ error: { message: 'unrouted' } }, 500)
     }
@@ -53,6 +58,10 @@ function fakeGoogle() {
         calls,
         writes: () => calls.filter(c => c.method !== 'GET'),
         failPostsAfter(n: number) { postsAllowed = n },
+        /** Runs after each DELETE, before its answer goes back. */
+        onDelete(fn: () => Promise<void>) { afterDelete = fn },
+        /** Runs after each insert is stored, before its answer goes back. */
+        onInsert(fn: () => Promise<void>) { afterInsert = fn },
         install() {
             vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
                 const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url)
@@ -237,5 +246,48 @@ describe.skipIf(!stackIsUp)('syncPlanToCalendar', () => {
         expect(google.events.has(eventId)).toBe(false)
         expect(await row(id)).toMatchObject({ status: 'cancelled', google_event_id: null, google_synced_at: null, garmin_workout_id: 77 })
         expect(await row(waiting)).toMatchObject({ status: 'cancelled', google_event_id: null, garmin_workout_id: 78 })
+    })
+
+    it('never deletes a cancelled row that gained a watch workout while its event was removed (U4)', async () => {
+        const id = await addRow({ planned_date: '2026-10-07', planned_time: '07:00', source: 'agent' })
+        await sync()
+        await user.from('planned_sessions').update({ status: 'cancelled' }).eq('id', id)
+        google.onDelete(async () => {
+            // The watch switch's reconcile, which read the session while it was still planned, stamps it meanwhile.
+            await admin.from('planned_sessions').update({ garmin_workout_id: 901 }).eq('id', id)
+        })
+
+        expect(await sync()).toMatchObject({ status: 'synced', deleted: 1 })
+
+        expect(await row(id)).toMatchObject({ status: 'cancelled', google_event_id: null, garmin_workout_id: 901 })
+    })
+
+    it('takes an event back off the calendar when its session was retired and deleted while it was inserted (U5)', async () => {
+        const id = await addRow({ planned_date: '2026-10-07', planned_time: '07:00', source: 'agent' })
+        google.onInsert(async () => {
+            // The manual planner retires the session meanwhile: no event yet and no workout, so it is deleted.
+            await admin.from('planned_sessions').delete().eq('id', id)
+        })
+
+        expect(await sync()).toEqual({ status: 'synced', inserted: 0, updated: 0, deleted: 0, skipped: 1 })
+
+        expect(google.events.size).toBe(0)
+        expect(google.calls.filter(c => c.method === 'DELETE')).toHaveLength(1)
+    })
+
+    it('keeps the event another calendar run stamped first, and takes its own back off (U5)', async () => {
+        const id = await addRow({ planned_date: '2026-10-07', planned_time: '07:00', source: 'agent' })
+        let raced = false
+        google.onInsert(async () => {
+            if (raced) return
+            raced = true
+            // Another run (the morning job, or Add to Google Calendar) inserted and stamped its own event meanwhile.
+            await admin.from('planned_sessions').update({ google_event_id: 'evt-other' }).eq('id', id)
+        })
+
+        expect(await sync()).toEqual({ status: 'synced', inserted: 0, updated: 0, deleted: 0, skipped: 1 })
+
+        expect(google.events.size).toBe(0)
+        expect(await row(id)).toMatchObject({ google_event_id: 'evt-other' })
     })
 })

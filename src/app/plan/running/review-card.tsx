@@ -6,6 +6,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { cn } from '@/lib/utils'
 import type { ReviewView } from '@/utils/running/tab/review'
 import type { ReplanResult } from '../action-types'
+import { OutcomeStatus } from '../outcome-status'
 import { useReplan } from '../use-replan'
 
 export const NO_REVIEW_YET = 'No review yet. Your runs are reviewed each morning once they sync.'
@@ -38,15 +39,13 @@ export function ReviewCard({ review, onReplanAction }: ReviewCardProps) {
                     </ul>
                 )}
                 {review?.status && <p className="text-xs text-destructive">{review.status}</p>}
-                <Button type="button" variant="outline" className="h-11 w-full" onClick={replan} disabled={isPending}>
-                    <RefreshCw className={cn('h-4 w-4', isPending && 'animate-spin')} />
-                    {isPending ? 'Reviewing…' : 'Review my run'}
-                </Button>
-                {outcome && (
-                    <p role="status" className={cn('text-sm', outcome.ok ? 'text-muted-foreground' : 'font-medium text-destructive')}>
-                        {outcome.text}
-                    </p>
-                )}
+                <div>
+                    <Button type="button" variant="outline" className="h-11 w-full" onClick={replan} disabled={isPending}>
+                        <RefreshCw className={cn('h-4 w-4', isPending && 'animate-spin')} />
+                        {isPending ? 'Reviewing…' : 'Review my run'}
+                    </Button>
+                    <OutcomeStatus outcome={outcome} className="mt-3" />
+                </div>
             </CardContent>
         </Card>
     )

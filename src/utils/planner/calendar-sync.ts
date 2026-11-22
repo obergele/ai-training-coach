@@ -6,6 +6,7 @@ import { deleteCalendarEvent, insertCalendarEvent, updateCalendarEvent, type Cal
 import { fetchNaiveBusyIntervals } from '@/utils/google/naive-time'
 import { DEFAULT_SESSION_DURATION_MINUTES } from './schedule'
 import { PLAN_ROW_COLUMNS, type PlanRow } from './agent/types'
+import { sweepRetiredRows } from './plan-rows'
 
 /**
  * Makes Google Calendar match planned_sessions (spec §7.2). It has no memory
@@ -13,10 +14,11 @@ import { PLAN_ROW_COLUMNS, type PlanRow } from './agent/types'
  * which is what makes it safe to run again after any failure, and what lets
  * the Plan page's "Add to Google Calendar" button be this same function.
  *
- *   A. every cancelled row: delete its event (404/410 = already gone), then
- *      the row, unless the row still holds a watch workout (running plan
- *      Wave 4 W3): then only its event id is cleared, and the watch
- *      reconcile deletes the row once its workout is gone;
+ *   A. every cancelled row with an event: delete the event (404/410 = already
+ *      gone), then clear its id, compared on that event. Then the sweep
+ *      (sweepRetiredRows; running plan Wave 6 U4) deletes every cancelled row
+ *      that holds neither an event nor a watch workout, as the rows are now: a
+ *      row still holding a workout waits for the watch reconcile (Wave 4 W3);
  *   B. every planned manual/agent row from today with an event and
  *      updated_at > google_synced_at: PATCH the event (an event deleted by
  *      hand is re-inserted instead, deviation D15);
@@ -32,7 +34,10 @@ import { PLAN_ROW_COLUMNS, type PlanRow } from './agent/types'
  *
  * Failure stops the run and reports the counts so far. A crash between an
  * insert and its stamp can leave one duplicate event; that needs a
- * transaction spanning Google and Postgres, which no one offers.
+ * transaction spanning Google and Postgres, which no one offers. An insert
+ * whose stamp matches no row is taken back off the calendar: its session was
+ * retired meanwhile, or another run stamped its own event first (running plan
+ * Wave 6 U5).
  */
 
 export type CalendarSyncCounts = { inserted: number; updated: number; deleted: number; skipped: number }
@@ -57,32 +62,30 @@ export async function syncPlanToCalendar(
     const token = access.accessToken
 
     try {
-        // A. Cancelled rows. A row still holding a watch workout loses only its event (W3).
+        // A. Cancelled rows: each event goes, then its id, compared on the event deleted. The sweep then deletes
+        // every cancelled row holding neither an event nor a watch workout, deciding on the rows as they are (U4).
         const { data: cancelled, error: cancelledError } = await supabase
             .from('planned_sessions')
-            .select('id, google_event_id, garmin_workout_id')
+            .select('id, google_event_id')
             .eq('user_id', userId)
             .eq('status', 'cancelled')
+            .not('google_event_id', 'is', null)
         if (cancelledError) return fail(`planned_sessions read: ${cancelledError.code}`)
 
         for (const row of cancelled ?? []) {
-            if (row.google_event_id) {
-                const removed = await deleteCalendarEvent(token, row.google_event_id)
-                if (!removed.ok) return fail(`calendar delete: ${removed.status}`)
-                counts.deleted += 1
-            }
-            if (row.garmin_workout_id === null) {
-                const { error } = await supabase.from('planned_sessions').delete().eq('id', row.id).eq('user_id', userId)
-                if (error) return fail(`planned_sessions delete: ${error.code}`)
-            } else if (row.google_event_id) {
-                const { error } = await supabase
-                    .from('planned_sessions')
-                    .update({ google_event_id: null, google_synced_at: null })
-                    .eq('id', row.id)
-                    .eq('user_id', userId)
-                if (error) return fail(`planned_sessions stamp: ${error.code}`)
-            }
+            const removed = await deleteCalendarEvent(token, row.google_event_id)
+            if (!removed.ok) return fail(`calendar delete: ${removed.status}`)
+            counts.deleted += 1
+            const { error } = await supabase
+                .from('planned_sessions')
+                .update({ google_event_id: null, google_synced_at: null })
+                .eq('id', row.id)
+                .eq('user_id', userId)
+                .eq('google_event_id', row.google_event_id)
+            if (error) return fail(`planned_sessions stamp: ${error.code}`)
         }
+        const swept = await sweepRetiredRows(supabase, userId)
+        if (swept.error) return fail(swept.error)
 
         // The live plan, and what it takes to describe it.
         const [rowsResult, typesResult, settingsResult] = await Promise.all([
@@ -175,8 +178,22 @@ export async function syncPlanToCalendar(
                 }
                 const created = await insertCalendarEvent(token, event)
                 if ('error' in created) return fail('calendar insert')
-                const stampError = await stamp(row.id, { google_event_id: created.id, google_synced_at: row.updated_at })
-                if (stampError) return fail(stampError)
+                // U5: the id is written only while the row holds no event. A write that matches no row has lost it,
+                // and no row will ever find this event, so it goes again. An error keeps it: the write may have landed.
+                const { data: stamped, error: stampError } = await supabase
+                    .from('planned_sessions')
+                    .update({ google_event_id: created.id, google_synced_at: row.updated_at })
+                    .eq('id', row.id)
+                    .eq('user_id', userId)
+                    .is('google_event_id', null)
+                    .select('id')
+                if (stampError) return fail(`planned_sessions stamp: ${stampError.code}`)
+                if (!stamped || stamped.length === 0) {
+                    const withdrawn = await deleteCalendarEvent(token, created.id)
+                    if (!withdrawn.ok) return fail(`calendar delete: ${withdrawn.status}`)
+                    counts.skipped += 1
+                    continue
+                }
                 counts.inserted += 1
             }
         }

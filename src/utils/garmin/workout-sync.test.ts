@@ -100,10 +100,13 @@ function fakeGarmin() {
 }
 
 /**
- * The user's client, except that its `nth` update of planned_sessions (1-based) answers with a database
- * error instead of reaching Postgres. Every other call goes through untouched.
+ * The user's client, except for its `nth` update of planned_sessions (1-based).
+ * - 'fails': the update answers with a database error instead of reaching Postgres.
+ * - 'is lost': the update runs and commits, then answers with the same error, as when a
+ *   connection drops after the commit.
+ * Every other call goes through untouched.
  */
-function failingNthUpdate(client: SupabaseClient, nth: number): SupabaseClient {
+function nthUpdate(client: SupabaseClient, nth: number, answer: 'fails' | 'is lost'): SupabaseClient {
     let updates = 0
     const failed = { data: null, error: { code: 'XX000', message: 'injected' } }
     // A query chain that takes any filter and resolves to the failure.
@@ -115,6 +118,17 @@ function failingNthUpdate(client: SupabaseClient, nth: number): SupabaseClient {
         const value: unknown = Reflect.get(obj, prop)
         return typeof value === 'function' ? value.bind(obj) : value
     }
+    /** A real query chain whose answer is replaced: every filter still applies, the query runs, then it resolves to the failure. */
+    const lost = (query: object): object => new Proxy(query, {
+        get(q, p) {
+            if (p === 'then') {
+                return (resolve: (value: typeof failed) => unknown, reject: (reason: unknown) => unknown) =>
+                    (q as PromiseLike<unknown>).then(() => resolve(failed), reject)
+            }
+            const value: unknown = Reflect.get(q, p)
+            return typeof value === 'function' ? (...args: unknown[]) => lost(Reflect.apply(value, q, args) as object) : value
+        },
+    })
     return new Proxy(client, {
         get(target, prop) {
             if (prop !== 'from') return own(target, prop)
@@ -124,13 +138,19 @@ function failingNthUpdate(client: SupabaseClient, nth: number): SupabaseClient {
                 return new Proxy(builder, {
                     get(b, p) {
                         if (p !== 'update') return own(b, p)
-                        return (...args: unknown[]) => (++updates === nth ? chain : Reflect.apply(b.update, b, args))
+                        return (...args: unknown[]) => {
+                            const real = () => Reflect.apply(b.update, b, args) as object
+                            if (++updates !== nth) return real()
+                            return answer === 'fails' ? chain : lost(real())
+                        }
                     },
                 })
             }
         },
     })
 }
+const failingNthUpdate = (client: SupabaseClient, nth: number) => nthUpdate(client, nth, 'fails')
+const losingNthUpdate = (client: SupabaseClient, nth: number) => nthUpdate(client, nth, 'is lost')
 
 describe.skipIf(!stackIsUp)('syncWorkoutsToGarmin', () => {
     const admin = makeAdminClient()
@@ -475,7 +495,7 @@ describe.skipIf(!stackIsUp)('syncWorkoutsToGarmin', () => {
 
         expect(await sync()).toMatchObject({ status: 'synced', removed: 1 })
         expect(garmin.workouts.has(old.garmin_workout_id)).toBe(false)
-        expect(await row(id)).toMatchObject({ garmin_workout_id: 777, garmin_schedule_id: 778 })
+        expect(await row(id)).toMatchObject({ garmin_workout_id: 777, garmin_schedule_id: 778, garmin_synced_at: old.updated_at })
 
         expect(await sync()).toMatchObject({ status: 'synced', removed: 1 })
         expect(garmin.workouts.size).toBe(0)
@@ -527,6 +547,70 @@ describe.skipIf(!stackIsUp)('syncWorkoutsToGarmin', () => {
         expect(garmin.workouts.size).toBe(0)
         expect(garmin.schedules.size).toBe(0)
         expect(await row(id)).toBeNull()
+    })
+
+    it("never overwrites a schedule entry another run stamped while this run recreated the session; the next run takes it off (U2, U3)", async () => {
+        // Sending is on, so the row {777, no entry, never synced} is a recreate; another run's second stamp lands as 777 goes.
+        const id = await raceSecondStamp({})
+
+        expect(await sync()).toEqual({ status: 'synced', created: 0, recreated: 0, removed: 0, skipped: 1 })
+        // This run deleted 777 and withdrew its own fresh workout. The other run's entry stays tracked, and the row is stale.
+        expect(garmin.workouts.size).toBe(0)
+        expect([...garmin.schedules.keys()]).toEqual([778])
+        expect(await row(id)).toMatchObject({ garmin_workout_id: 777, garmin_schedule_id: 778, garmin_synced_at: null })
+
+        // The entry goes, the workout answers 404 (gone, W2), and the session is sent again.
+        expect(await sync()).toMatchObject({ status: 'synced', recreated: 1 })
+        const sent = (await row(id))!
+        expect([...garmin.workouts.keys()]).toEqual([sent.garmin_workout_id])
+        expect([...garmin.schedules.entries()]).toEqual([[sent.garmin_schedule_id, { workoutId: sent.garmin_workout_id, date: '2026-11-24' }]])
+    })
+
+    it('marks the session stale when its second stamp commits but the answer is lost; the next run sends it again (U3)', async () => {
+        const id = await addRun('2026-11-24')
+
+        expect(await syncWorkoutsToGarmin(losingNthUpdate(user, 2), userId, { today: TODAY, client: newClient() }))
+            .toMatchObject({ status: 'error', message: 'planned_sessions stamp: XX000' })
+        // The stamp landed, but the run withdrew the entry and the workout it names: the row must not say synced.
+        expect(garmin.workouts.size).toBe(0)
+        expect(garmin.schedules.size).toBe(0)
+        expect(await row(id)).toMatchObject({ garmin_workout_id: expect.any(Number), garmin_schedule_id: expect.any(Number), garmin_synced_at: null })
+
+        expect(await sync()).toMatchObject({ status: 'synced', recreated: 1 })
+        const sent = (await row(id))!
+        expect(garmin.workouts.has(sent.garmin_workout_id)).toBe(true)
+        expect(garmin.schedules.get(sent.garmin_schedule_id)).toEqual({ workoutId: sent.garmin_workout_id, date: '2026-11-24' })
+    })
+
+    it('marks a row stale when its removal finds it changed, so a switch turned back on sends the session again (U3)', async () => {
+        await setSending(false)
+        const id = await raceSecondStamp({})
+
+        expect(await sync()).toMatchObject({ status: 'synced', removed: 1 })
+        expect(await row(id)).toMatchObject({ garmin_workout_id: 777, garmin_schedule_id: 778, garmin_synced_at: null })
+
+        // Without the mark the row would say synced on a workout Garmin no longer has, and the session would stay off the watch.
+        await setSending(true)
+        expect(await sync()).toMatchObject({ status: 'synced', recreated: 1 })
+        const sent = (await row(id))!
+        expect([...garmin.workouts.keys()]).toEqual([sent.garmin_workout_id])
+        expect([...garmin.schedules.entries()]).toEqual([[sent.garmin_schedule_id, { workoutId: sent.garmin_workout_id, date: '2026-11-24' }]])
+    })
+
+    it('deletes a row retired while its workout was being removed, once it holds no copy (U4)', async () => {
+        const id = await addRun('2026-11-24')
+        await sync()
+        await setSending(false)
+        garmin.onDelete(async () => {
+            // The manual planner retires the session meanwhile: it holds a workout, so it is only cancelled.
+            await user.from('planned_sessions').update({ status: 'cancelled' }).eq('id', id)
+        })
+
+        expect(await sync()).toMatchObject({ status: 'synced', removed: 1 })
+
+        expect(await row(id)).toBeNull()
+        expect(garmin.workouts.size).toBe(0)
+        expect(garmin.schedules.size).toBe(0)
     })
 
     describe('with nothing to do', () => {

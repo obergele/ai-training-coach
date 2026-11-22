@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { MAX_WEEKLY_EFFORTS, type PlannedSlot } from '@/utils/planner/schedule'
 import { retirePlanFrom } from '@/utils/planner/plan-rows'
+import { refreshWatchQuietly } from '@/utils/garmin/watch-refresh'
 import type { ActionResult } from './action-types'
 
 /**
@@ -14,6 +15,7 @@ import type { ActionResult } from './action-types'
  * Planner 2.0 (spec §5.3): rows are retired, not deleted, so their calendar
  * events can be removed by the reconcile; commitments and past rows are
  * left alone; new rows are marked source = 'manual'.
+ * The watch follows once the new rows are written, quietly (running plan Wave 6 U6).
  */
 export async function persistPlanRows(
     supabase: SupabaseClient,
@@ -46,21 +48,22 @@ export async function persistPlanRows(
     const retired = await retirePlanFrom(supabase, userId, today)
     if (retired.error) return { error: 'Could not replace your saved plan. Try again.' }
 
-    if (slots.length === 0) {
-        return { success: true }
+    let result: ActionResult = { success: true }
+    if (slots.length > 0) {
+        const rows = slots.map(slot => ({
+            user_id: userId,
+            activity_type_id: slot.activityTypeId,
+            planned_date: slot.date,
+            planned_time: slot.time,
+            duration_minutes: slot.durationMinutes ?? null,
+            source: 'manual',
+        }))
+
+        const { error: insertError } = await supabase.from('planned_sessions').insert(rows)
+        if (insertError) result = { error: insertError.message }
     }
-
-    const rows = slots.map(slot => ({
-        user_id: userId,
-        activity_type_id: slot.activityTypeId,
-        planned_date: slot.date,
-        planned_time: slot.time,
-        duration_minutes: slot.durationMinutes ?? null,
-        source: 'manual',
-    }))
-
-    const { error: insertError } = await supabase.from('planned_sessions').insert(rows)
-    if (insertError) return { error: insertError.message }
-
-    return { success: true }
+    // Running plan Wave 6 U6 (final review): the watch follows the retire once the new rows are written, or the
+    // insert has failed, so a slow Garmin call can never sit between the retire and the insert.
+    await refreshWatchQuietly(supabase, userId, today)
+    return result
 }

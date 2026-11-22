@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { RUNNING_SAVE_FAILED } from './action-types'
 import { GoalBar } from './goal-bar'
@@ -31,7 +31,7 @@ describe('GoalBar (§9.2 item 1)', () => {
         await user.type(screen.getByLabelText('Goal time, minutes'), '42')
         await user.click(screen.getByRole('button', { name: 'Save goal' }))
         expect(onSaveGoalAction).toHaveBeenCalledWith({ distance: '10k', goal_seconds: 2520, race_date: '2027-03-07', result: null })
-        expect(await screen.findByRole('status')).toHaveTextContent('Goal saved. Your plan is updated.')
+        await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Goal saved. Your plan is updated.'))
     })
 
     it("shows the action's short-plan warning, or its error", async () => {
@@ -39,7 +39,7 @@ describe('GoalBar (§9.2 item 1)', () => {
         const user = userEvent.setup()
         onSaveGoalAction.mockResolvedValueOnce({ ok: true, warning: 'Only 8 weeks to race day.' })
         await user.click(screen.getByRole('button', { name: 'Save goal' }))
-        expect(await screen.findByRole('status')).toHaveTextContent('Only 8 weeks to race day.')
+        await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Only 8 weeks to race day.'))
         onSaveGoalAction.mockResolvedValueOnce({ error: 'Pick a race day on or after Mon 23 Nov: the plan can only change from that week.' })
         // The outcome commits a moment before the button leaves "Saving…": wait for it.
         await user.click(await screen.findByRole('button', { name: 'Save goal' }))
@@ -83,13 +83,13 @@ describe('GoalBar (§9.2 item 1)', () => {
         const user = userEvent.setup()
         onSaveGoalAction.mockRejectedValueOnce(new Error('Failed to fetch'))
         await user.click(screen.getByRole('button', { name: 'Save goal' }))
-        expect(await screen.findByRole('status')).toHaveTextContent(RUNNING_SAVE_FAILED)
+        await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(RUNNING_SAVE_FAILED))
         // The outcome commits a moment before the buttons leave "Saving…": wait for them.
         expect(await screen.findByRole('button', { name: 'Save goal' })).toBeEnabled()
         onStartMaintenanceAction.mockRejectedValueOnce(new Error('Failed to find Server Action'))
         await user.click(screen.getByRole('button', { name: 'No race' }))
         expect(onStartMaintenanceAction).toHaveBeenCalledWith({ result: null })
-        expect(await screen.findByRole('status')).toHaveTextContent(RUNNING_SAVE_FAILED)
+        await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(RUNNING_SAVE_FAILED))
         expect(await screen.findByRole('button', { name: 'Save goal' })).toBeEnabled()
     })
 
@@ -97,7 +97,7 @@ describe('GoalBar (§9.2 item 1)', () => {
         const { onStartMaintenanceAction } = renderBar({ plan: RACE_PLAN })
         await userEvent.setup().click(screen.getByRole('button', { name: 'No race' }))
         expect(onStartMaintenanceAction).toHaveBeenCalledWith({ result: null })
-        expect(await screen.findByRole('status')).toHaveTextContent('Maintenance plan started.')
+        await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Maintenance plan started.'))
     })
 
     it('offers neither No race nor Start maintenance plan on a maintenance plan', () => {
@@ -125,5 +125,14 @@ describe('GoalBar (§9.2 item 1)', () => {
         // No race anchors on the half, which Garmin predicts: it needs no result.
         await user.click(screen.getByRole('button', { name: 'Start maintenance plan' }))
         expect(onStartMaintenanceAction).toHaveBeenCalledWith({ result: null })
+    })
+
+    it('keeps its status region mounted, empty until a save answers (U10)', async () => {
+        renderBar({ plan: RACE_PLAN })
+        const status = screen.getByRole('status')
+        expect(status).toBeEmptyDOMElement()
+        await userEvent.setup().click(screen.getByRole('button', { name: 'Save goal' }))
+        await waitFor(() => expect(status).toHaveTextContent('Goal saved. Your plan is updated.'))
+        expect(screen.getByRole('status')).toBe(status)
     })
 })
