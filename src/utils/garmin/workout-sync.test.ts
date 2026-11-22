@@ -597,6 +597,52 @@ describe.skipIf(!stackIsUp)('syncWorkoutsToGarmin', () => {
         expect([...garmin.schedules.entries()]).toEqual([[sent.garmin_schedule_id, { workoutId: sent.garmin_workout_id, date: '2026-11-24' }]])
     })
 
+    it("forgets the workout a recreate deleted when its first stamp fails, so another run's second stamp cannot land on it (T6)", async () => {
+        // Run A has stamped {777, no entry} and scheduled 777 as entry 778; its second stamp is still on its way.
+        garmin.seed(777, 778, '2026-11-24')
+        const id = await addRun('2026-11-24', { garmin_workout_id: 777, garmin_schedule_id: null })
+
+        // This run reads {777, no entry, never synced}: a recreate. It deletes 777, and its first stamp fails.
+        expect(await syncWorkoutsToGarmin(failingNthUpdate(user, 1), userId, { today: TODAY, client: newClient() }))
+            .toEqual({ status: 'error', message: 'planned_sessions stamp: XX000', created: 0, recreated: 0, removed: 0, skipped: 0 })
+        expect(garmin.workouts.size).toBe(0)
+        expect(await row(id)).toMatchObject({ garmin_workout_id: null, garmin_schedule_id: null, garmin_synced_at: null })
+
+        // A's second stamp compares on {777, no entry}. It matches no row now, so A withdraws 778 (V3).
+        const { data: stamped, error } = await admin.from('planned_sessions')
+            .update({ garmin_workout_id: 777, garmin_schedule_id: 778, garmin_synced_at: new Date().toISOString() })
+            .eq('id', id).eq('garmin_workout_id', 777).is('garmin_schedule_id', null)
+            .select('id')
+        expect(error).toBeNull()
+        expect(stamped).toEqual([])
+        garmin.schedules.delete(778)
+
+        // The next run sends the session afresh.
+        expect(await sync()).toMatchObject({ status: 'synced', created: 1 })
+        const sent = (await row(id))!
+        expect(garmin.schedules.get(sent.garmin_schedule_id)).toEqual({ workoutId: sent.garmin_workout_id, date: '2026-11-24' })
+    })
+
+    it('marks a row stale when its removal cannot clear it, and reports the error; the next run removes it (U3)', async () => {
+        const id = await addRun('2026-11-24')
+        await sync()
+        const sent = (await row(id))!
+        await setSending(false)
+
+        // The first planned_sessions update is the removal's clear.
+        expect(await syncWorkoutsToGarmin(failingNthUpdate(user, 1), userId, { today: TODAY, client: newClient() }))
+            .toEqual({ status: 'error', message: 'planned_sessions stamp: XX000', created: 0, recreated: 0, removed: 0, skipped: 0 })
+        expect(garmin.workouts.size).toBe(0)
+        expect(garmin.schedules.size).toBe(0)
+        expect(await row(id)).toMatchObject({
+            garmin_workout_id: sent.garmin_workout_id, garmin_schedule_id: sent.garmin_schedule_id, garmin_synced_at: null,
+        })
+
+        // Both answer 404, which counts as gone (W2), and the ids are cleared.
+        expect(await sync()).toMatchObject({ status: 'synced', removed: 1 })
+        expect(await row(id)).toMatchObject({ garmin_workout_id: null, garmin_schedule_id: null, garmin_synced_at: null })
+    })
+
     it('deletes a row retired while its workout was being removed, once it holds no copy (U4)', async () => {
         const id = await addRun('2026-11-24')
         await sync()

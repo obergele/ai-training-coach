@@ -23,8 +23,10 @@ import { toGarminWorkout, type GarminWorkout, type PayloadWorkout } from './work
  * Nothing locks two reconciles apart (the switch, a morning run, a Re-plan), so every write of a
  * row's Garmin ids is compare-and-set on the workout and the schedule entry (Wave 5 V3, final review), and a send that loses its row or fails to stamp it takes back off Garmin what
  * it put there (Wave 5 V3, V4).
- * A run that has deleted a workout and cannot record it on the row marks the row stale, so the next
- * run puts it right (Wave 6 U3); a recreate's first stamp compares on the schedule entry too (U2).
+ * A run that has deleted a workout clears the row's ids while the row still holds what it read, and
+ * otherwise marks the row stale, so the next run puts it right (Wave 6 U3, Wave 7 T6); a recreate's
+ * first stamp compares on the schedule entry too (U2). The Garmin deletes are in watch-garmin.ts and
+ * the row writes in watch-stamps.ts.
  *
  * Nothing here logs a payload or a token: a step, a status, a workout's id.
  */
@@ -52,7 +54,7 @@ export async function syncWorkoutsToGarmin(supabase: SupabaseClient, userId: str
     const now = opts.now ?? (() => new Date())
     const counts: WatchSyncCounts = { created: 0, recreated: 0, removed: 0, skipped: 0 }
     const fail = (message: string): WatchSyncResult => ({ status: 'error', message, ...counts })
-    const { stampSent, clearStamp, markStale } = watchStamps(supabase, userId)
+    const { stampSent, markStale, forget } = watchStamps(supabase, userId)
 
     // 1. Is sending on? A user with no plan is off.
     const plan = await supabase.from('running_plans').select('send_to_watch').eq('user_id', userId).maybeSingle()
@@ -133,7 +135,7 @@ export async function syncWorkoutsToGarmin(supabase: SupabaseClient, userId: str
      * W8: create, stamp the id, schedule, then stamp the entry and the version the workout matches.
      * Each stamp is compare-and-set (V3, U2). If one loses its row or fails (V4), the workout, and its
      * entry once scheduled, come back off Garmin: a lost row counts as skipped, a failure is reported.
-     * U3 then marks stale a row that may still hold a workout this run has deleted.
+     * A recreate whose first stamp fails forgets the workout it deleted (T6); a failed second stamp marks the row stale (U3).
      */
     const send = async (row: WatchRow, payload: GarminWorkout): Promise<string | typeof SKIPPED | null> => {
         let workoutId: unknown
@@ -152,10 +154,11 @@ export async function syncWorkoutsToGarmin(supabase: SupabaseClient, userId: str
         )
         if (first !== null) {
             await withdraw(garmin, workoutId, null)
-            // U3: a recreate has already deleted the row's old workout, and the row may say synced on it now.
-            const stale = row.garmin_workout_id === null ? null : await markStale(row.id, row.garmin_workout_id)
-            if (first === LOST) return stale ?? SKIPPED
-            return stale ? `${first}; ${stale}` : first
+            // T6: a recreate has already deleted the row's old workout and entry. Forgetting them makes a second stamp
+            // another run still has on its way, compared on that workout, lose; a row changed meanwhile is marked stale (U3).
+            const forgotten = row.garmin_workout_id === null ? null : await forget(row)
+            if (first === LOST) return forgotten ?? SKIPPED
+            return forgotten ? `${first}; ${forgotten}` : first
         }
         let scheduleId: unknown
         try {
@@ -187,15 +190,11 @@ export async function syncWorkoutsToGarmin(supabase: SupabaseClient, userId: str
             if (outOfTime()) return fail('watch: out of time')
             const problem = await removeFromGarmin(garmin, row)
             if (problem) return fail(problem)
-            // V3: the ids are cleared only while the row still holds the workout just removed and the entry read
-            // with it (Wave 5, final review). A row another run has stamped since stays tracked, and a later run
-            // removes it; U3 marks it stale meanwhile.
-            const cleared = await clearStamp(row)
-            if (cleared !== null) {
-                const stale = await markStale(row.id, row.garmin_workout_id!)
-                if (cleared !== LOST) return fail(stale ? `${cleared}; ${stale}` : cleared)
-                if (stale) return fail(stale)
-            }
+            // V3, T6: the ids are cleared only while the row still holds the workout just removed and the entry
+            // read with it (Wave 5, final review). A row another run has stamped since stays tracked, marked stale
+            // (U3), and a later run removes it.
+            const forgotten = await forget(row)
+            if (forgotten) return fail(forgotten)
             counts.removed += 1
         }
         // W3, U4: a cancelled row goes once neither reconcile holds a copy. The sweep decides on the rows as they
