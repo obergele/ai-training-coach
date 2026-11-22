@@ -483,6 +483,52 @@ describe.skipIf(!stackIsUp)('syncWorkoutsToGarmin', () => {
         expect(await row(id)).toMatchObject({ garmin_workout_id: null, garmin_schedule_id: null })
     })
 
+    /**
+     * Run A has stamped {W, null} and is scheduling W as S; this run reads {W, null} and removes W only.
+     * A's second stamp, {W, S}, lands meanwhile. The removal's write compares on the entry it read too, so
+     * it matches no row and S stays tracked (Wave 5, final review).
+     */
+    async function raceSecondStamp(session: Record<string, unknown>): Promise<string> {
+        garmin.seed(777, 778, '2026-11-24')
+        const id = await addRun('2026-11-24', { garmin_workout_id: 777, garmin_schedule_id: null, ...session })
+        let raced = false
+        garmin.onDelete(async () => {
+            if (raced) return
+            raced = true
+            const { data } = await admin.from('planned_sessions').select('updated_at').eq('id', id).single()
+            await admin.from('planned_sessions').update({ garmin_workout_id: 777, garmin_schedule_id: 778, garmin_synced_at: data!.updated_at }).eq('id', id)
+        })
+        return id
+    }
+
+    it("never clears a row whose schedule entry another run stamped while it removed the workout; the next run takes both off (final review)", async () => {
+        await setSending(false)
+        const id = await raceSecondStamp({})
+
+        expect(await sync()).toMatchObject({ status: 'synced', removed: 1 })
+        expect(garmin.workouts.has(777)).toBe(false)
+        expect(await row(id)).toMatchObject({ garmin_workout_id: 777, garmin_schedule_id: 778 })
+
+        // The entry goes; the workout answers 404, which counts as gone (W2).
+        expect(await sync()).toMatchObject({ status: 'synced', removed: 1 })
+        expect(garmin.workouts.size).toBe(0)
+        expect(garmin.schedules.size).toBe(0)
+        expect(await row(id)).toMatchObject({ garmin_workout_id: null, garmin_schedule_id: null, garmin_synced_at: null })
+    })
+
+    it("never deletes a cancelled row whose schedule entry another run stamped while it removed the workout; the next run deletes it (final review)", async () => {
+        const id = await raceSecondStamp({ status: 'cancelled', google_event_id: null })
+
+        expect(await sync()).toMatchObject({ status: 'synced', removed: 1 })
+        expect(garmin.workouts.has(777)).toBe(false)
+        expect(await row(id)).toMatchObject({ status: 'cancelled', garmin_workout_id: 777, garmin_schedule_id: 778 })
+
+        expect(await sync()).toMatchObject({ status: 'synced', removed: 1 })
+        expect(garmin.workouts.size).toBe(0)
+        expect(garmin.schedules.size).toBe(0)
+        expect(await row(id)).toBeNull()
+    })
+
     describe('with nothing to do', () => {
         const zero = { created: 0, recreated: 0, removed: 0, skipped: 0 }
 

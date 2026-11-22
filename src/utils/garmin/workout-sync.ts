@@ -18,8 +18,9 @@ import { toGarminWorkout, type GarminWorkout, type PayloadWorkout } from './work
  * with no lock. Tokens are saved after the writes on every path that had a
  * client (§10.5).
  * Nothing locks two reconciles apart (the switch, a morning run, a Re-plan), so every write of a
- * row's Garmin ids is compare-and-set on garmin_workout_id, and a send that loses its row or fails
- * to stamp it takes back off Garmin what it put there (Wave 5 V3, V4).
+ * row's Garmin ids is compare-and-set on garmin_workout_id (a removal's on garmin_schedule_id too,
+ * Wave 5 final review), and a send that loses its row or fails to stamp it takes back off Garmin what
+ * it put there (Wave 5 V3, V4).
  *
  * Nothing here logs a payload or a token: a step, a status, a workout's id.
  */
@@ -41,7 +42,7 @@ export type WatchSyncOptions = {
 }
 
 type Bookkeeping = Pick<WatchRow, 'garmin_workout_id' | 'garmin_schedule_id' | 'garmin_synced_at'>
-/** send() found its session deleted mid-run. */
+/** send() lost its row: the session was deleted mid-run, or another run stamped it first (V3). */
 const SKIPPED = Symbol('skipped')
 /** A send's stamp matched no row: the session was deleted mid-run, or another run stamped it first (V3). */
 const LOST = Symbol('lost')
@@ -115,10 +116,18 @@ export async function syncWorkoutsToGarmin(supabase: SupabaseClient, userId: str
 
     const outOfTime = () => opts.deadline !== undefined && now().getTime() >= opts.deadline
 
-    /** V3: a removal clears the row only while it still holds the workout this run removed. */
+    /**
+     * V3: a removal clears the row only while it still holds the workout this run removed, and (Wave 5,
+     * final review) the schedule entry it read. Otherwise another run's second stamp, {W, S}, landing while
+     * this run removed {W, null}, would be cleared with it, and S orphaned on Garmin. Compared on both, the
+     * write matches no row; the row stays {W, S}, and the next removal takes S off (W answers 404, which
+     * counts as gone). The cancelled-row delete in passes() compares the same way.
+     */
     const clearStamp = async (row: WatchRow): Promise<string | null> => {
-        const { error } = await supabase.from('planned_sessions').update(CLEARED)
+        const base = supabase.from('planned_sessions').update(CLEARED)
             .eq('id', row.id).eq('user_id', userId).eq('garmin_workout_id', row.garmin_workout_id!)
+        const query = row.garmin_schedule_id === null ? base.is('garmin_schedule_id', null) : base.eq('garmin_schedule_id', row.garmin_schedule_id)
+        const { error } = await query
         return error ? `planned_sessions stamp: ${error.code}` : null
     }
 
@@ -229,10 +238,13 @@ export async function syncWorkoutsToGarmin(supabase: SupabaseClient, userId: str
             const problem = await removeFromGarmin(row)
             if (problem) return fail(problem)
             // W3: a cancelled row goes once the calendar is done with it too. V3: either write only while
-            // the row still holds the workout just removed; one another run has stamped since stays tracked.
+            // the row still holds the workout just removed and (Wave 5, final review) the schedule entry
+            // read with it; one another run has stamped since stays tracked, and a later run removes it.
             if (row.status === 'cancelled' && row.google_event_id === null) {
-                const { error } = await supabase.from('planned_sessions').delete()
+                const base = supabase.from('planned_sessions').delete()
                     .eq('id', row.id).eq('user_id', userId).eq('garmin_workout_id', row.garmin_workout_id!)
+                const query = row.garmin_schedule_id === null ? base.is('garmin_schedule_id', null) : base.eq('garmin_schedule_id', row.garmin_schedule_id)
+                const { error } = await query
                 if (error) return fail(`planned_sessions delete: ${error.code}`)
             } else {
                 const cleared = await clearStamp(row)
