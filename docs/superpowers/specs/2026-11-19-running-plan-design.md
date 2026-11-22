@@ -517,7 +517,8 @@ long_k = min(previous + 1 km, 1.10 × reference, peak, treadmill cap)
 
 - The reference for the first generated week is `longest_30d_km`. For each later week it is
   the previous week's planned long run, assumed completed. Every regeneration re-anchors on
-  the actual runs.
+  the actual runs. In the weeks right after a race it also stays within the plan's own
+  progression (§6.9, the after-race window).
 - The treadmill cap is the distance covered in 90 minutes at the slow end of E pace.
 
 **Easy run (slot 3):** at least 4 km and at most 10 km. It takes whatever the week's target
@@ -597,6 +598,20 @@ long run starts at 70% of the race plan's peak long run.
 - **Horizon:** the plan is generated four weeks ahead. The stage adds a block when fewer than
   two weeks of planned workouts remain.
 - The caps in §6.7 apply to maintenance too.
+
+**The after-race window** (added by the Wave 5 plan, V2). For a few weeks after a race,
+`longest_30d_km` still holds the race plan's long runs; only the race itself is left out. A
+plain re-anchor would then size the first block from the pre-race peak: a regeneration from its
+second week gave 16, 16 and 12 km instead of 12.5, 13.5 and 10.
+- **The rule:** a maintenance generation that starts after the after-race week, and no later
+  than four weeks after it, takes its long-run references from the plan's own progression since
+  the after-race week, as if every planned long run had been run. It uses the lesser of that and
+  `longest_30d_km`, so actual runs can still pull a reference down.
+- **Why four weeks is enough:** the after-race week starts at least 8 days after the race
+  (§7.2's transition starts maintenance no earlier than two weeks after the race week). So
+  every pre-race run is out of the 30-day window from the Wednesday of the block's fourth
+  week. Until then, no generation starts later than the week after the first block, which is
+  where the horizon's extension starts.
 
 ### 6.10 Invariants
 
@@ -1017,6 +1032,24 @@ Added by the Wave 4 plan (`docs/superpowers/plans/2026-11-22-running-plan-wave-4
 - **Failures (W8).** A Garmin error stops the reconcile, as a calendar error does. A session
   whose payload cannot be built is skipped, and the others still go.
 
+Added by the Wave 5 plan (`docs/superpowers/plans/2026-11-22-running-plan-wave-5.md`):
+- **Compare-and-set stamps (V3).** The switch, a morning run and a Re-plan can reconcile at the
+  same time, and nothing locks them apart. So every write of a row's Garmin ids names the
+  `garmin_workout_id` the run expects the row to hold: the one it read, null for a create, or
+  the one it has just created.
+  - **A send whose stamp matches no row** has lost the row: the session was deleted, or another
+    run stamped it first. It takes back off Garmin what it has just put there, schedule entry
+    first, and skips the session.
+  - **A removal** never clears or deletes a row another run has stamped since. That row stays
+    tracked, and a later run removes its workout.
+- **Stamp failures (V4).** A database error on either stamp also takes the fresh workout, and
+  its entry, back off Garmin before the error is reported. Nothing is left on Garmin that no
+  row can find. The next run sends the session again.
+- **Accepted residual (V5).** A schedule call that fails, or answers without an id, may leave an
+  entry that Garmin knows and the row does not. The spike saw the call answer with its id every
+  time. Finding a lost entry would need Garmin's calendar endpoint, which nothing has verified.
+  The run reports the error.
+
 ### 10.3 Payload
 
 `toGarminWorkout(workout, session)` is pure and has golden-file tests. It builds the
@@ -1071,6 +1104,12 @@ calendar are unaffected. Tokens are persisted after the writes, as everywhere el
   write would mark its row as changed, and every reconcile would recreate every workout. This
   is the same reason the trigger already ignores `google_event_id` and `google_synced_at`.
 - `planner_runs` gains `watch_synced` (boolean).
+- `planned_sessions.activity_type_id` becomes `ON DELETE NO ACTION`, replacing `CASCADE`
+  (added by the Wave 5 plan, V6). The cascade deleted rows behind both reconciles' backs, so
+  their Google events and Garmin workouts were left with no row to find them by.
+  - An activity type that still has planned sessions can no longer be deleted.
+  - Deleting an account still removes everything: NO ACTION is checked at the end of the
+    statement, after every cascade has run.
 
 ## 11. Statuses and failures
 
@@ -1204,6 +1243,9 @@ That lets the tab be looked at.
    validation and application, the review card, and Review my run.
 4. **Wave 4, the watch.** The columns and the trigger change, `toGarminWorkout`, the
    reconcile, the switch, and the widened gate.
+5. **Wave 5, the carry-forward.** The after-race window (§6.9), the watch's compare-and-set
+   stamps and withdrawals (§10.2), the activity-type foreign key (§10.6), and the switch's live
+   region. Plan: `docs/superpowers/plans/2026-11-22-running-plan-wave-5.md`.
 
 **Process:** this spec and the implementation plan are committed, and roborev reviews both
 before any agent is dispatched. The owner fixes findings with `/roborev-fix`. At most two
@@ -1240,6 +1282,16 @@ implementation agents run at once.
 - For Wave 4:
   - workout create, schedule and delete accept the DI token from Vercel's IP addresses;
   - the owner's watch supports pace and HR targets in structured running workouts.
+
+  **The owner's live check (2026-11-22):**
+  - **Confirmed:** with the switch on, the workouts were created and appeared in Garmin
+    Connect's calendar. Switching off removed the calendar entries, so
+    `DELETE /workout-service/schedule/{id}` works.
+  - **Still open:**
+    - the step notes (`description`);
+    - the pace bounds' order;
+    - the half's 21097.5 m race step, which needs a race week inside the window;
+    - the home screen, which needs a workout on the day.
 
 ## 17. References
 
