@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { isCutbackWeek, maintenancePosition, racePhases, raceWeeks, rhythmIndex, shortPlanWarning } from './phases'
+import { isCutbackWeek, maintenancePosition, racePhases, raceWeeks, rhythmIndex, rhythmRestarts, shortPlanWarning, withRestart } from './phases'
 
 const count = (phases: string[]) =>
     phases.reduce<Record<string, number>>((acc, p) => ({ ...acc, [p]: (acc[p] ?? 0) + 1 }), {})
@@ -89,26 +89,58 @@ describe('raceWeeks guard (Wave 2b)', () => {
 describe('the restarted cutback rhythm (Wave 3 R2)', () => {
     it('counts from the start week until the restart, which is a cutback, and on from it after', () => {
         expect(rhythmIndex('2026-03-02', '2026-03-09')).toBe(1)
-        expect(rhythmIndex('2026-03-02', '2026-03-09', '2026-03-16')).toBe(1)
-        expect(rhythmIndex('2026-03-02', '2026-03-16', '2026-03-16')).toBe(3)
-        expect(rhythmIndex('2026-03-02', '2026-04-13', '2026-03-16')).toBe(7)
+        expect(rhythmIndex('2026-03-02', '2026-03-09', ['2026-03-16'])).toBe(1)
+        expect(rhythmIndex('2026-03-02', '2026-03-16', ['2026-03-16'])).toBe(3)
+        expect(rhythmIndex('2026-03-02', '2026-04-13', ['2026-03-16'])).toBe(7)
         // A restart before the plan's start is ignored.
-        expect(rhythmIndex('2026-03-09', '2026-03-16', '2026-03-02')).toBe(1)
+        expect(rhythmIndex('2026-03-09', '2026-03-16', ['2026-03-02'])).toBe(1)
     })
 
     it("moves a race plan's cutbacks to the restart and every fourth week after it, never into peak", () => {
         // A 10K on Saturday 4 July 2026 from Monday 2 March: base to 13 Apr, build to 25 May, peak to 22 Jun.
         const usual = raceWeeks('10k', '2026-03-02', '2026-07-04')
         expect(usual.filter(w => w.cutback).map(w => w.week_start)).toEqual(['2026-03-23', '2026-04-20', '2026-05-18'])
-        const restarted = raceWeeks('10k', '2026-03-02', '2026-07-04', '2026-03-16')
+        const restarted = raceWeeks('10k', '2026-03-02', '2026-07-04', ['2026-03-16'])
         expect(restarted.filter(w => w.cutback).map(w => w.week_start)).toEqual(['2026-03-16', '2026-04-13', '2026-05-11'])
         expect(restarted.filter(w => w.restart).map(w => w.week_start)).toEqual(['2026-03-16'])
     })
 
     it('cuts a maintenance block short at the restart and starts a new block after it', () => {
-        expect(maintenancePosition('2026-03-02', '2026-03-02', '2026-03-09')).toEqual({ block: 0, position: 0 })
-        expect(maintenancePosition('2026-03-02', '2026-03-09', '2026-03-09')).toEqual({ block: 0, position: 3 })
-        expect(maintenancePosition('2026-03-02', '2026-03-16', '2026-03-09')).toEqual({ block: 1, position: 0 })
-        expect(maintenancePosition('2026-03-02', '2026-04-13', '2026-03-09')).toEqual({ block: 2, position: 0 })
+        expect(maintenancePosition('2026-03-02', '2026-03-02', ['2026-03-09'])).toEqual({ block: 0, position: 0 })
+        expect(maintenancePosition('2026-03-02', '2026-03-09', ['2026-03-09'])).toEqual({ block: 0, position: 3 })
+        expect(maintenancePosition('2026-03-02', '2026-03-16', ['2026-03-09'])).toEqual({ block: 1, position: 0 })
+        expect(maintenancePosition('2026-03-02', '2026-04-13', ['2026-03-09'])).toEqual({ block: 2, position: 0 })
+    })
+})
+
+describe('two cutback restarts (Wave 4 W15)', () => {
+    const restarts = ['2026-03-09', '2026-03-30']
+
+    it('counts each week from the latest restart on or before it', () => {
+        // 23 March sits between the restarts: counted from 9 March, it is index 5, not a cutback.
+        expect(rhythmIndex('2026-03-02', '2026-03-23', restarts)).toBe(5)
+        expect(rhythmIndex('2026-03-02', '2026-03-30', restarts)).toBe(3)
+        expect(rhythmIndex('2026-03-02', '2026-04-27', restarts)).toBe(7)
+        // Only the later restart kept (the overwrite this fixes) made 23 March a cutback: index 3.
+        expect(rhythmIndex('2026-03-02', '2026-03-23', ['2026-03-30'])).toBe(3)
+    })
+
+    it('places maintenance blocks through every restart', () => {
+        expect(maintenancePosition('2026-03-02', '2026-03-09', restarts)).toEqual({ block: 0, position: 3 })
+        expect(maintenancePosition('2026-03-02', '2026-03-23', restarts)).toEqual({ block: 1, position: 1 })
+        expect(maintenancePosition('2026-03-02', '2026-03-30', restarts)).toEqual({ block: 1, position: 3 })
+        expect(maintenancePosition('2026-03-02', '2026-04-06', restarts)).toEqual({ block: 2, position: 0 })
+    })
+
+    it('reads restarts and the legacy rhythm_from, sorted and once each', () => {
+        expect(rhythmRestarts(undefined)).toEqual([])
+        expect(rhythmRestarts({ rhythm_from: '2026-03-09' })).toEqual(['2026-03-09'])
+        expect(rhythmRestarts({ restarts: ['2026-03-30', '2026-03-09'], rhythm_from: '2026-03-09' })).toEqual(['2026-03-09', '2026-03-30'])
+    })
+
+    it('adds a restart, keeping the earlier ones and every other adjustment, and drops rhythm_from', () => {
+        const hold = { from_week: '2026-03-02', until_week: '2026-03-09', km: 22, long_km: 10 }
+        expect(withRestart({ rhythm_from: '2026-03-09', hold }, '2026-03-30')).toEqual({ hold, restarts: ['2026-03-09', '2026-03-30'] })
+        expect(withRestart(undefined, '2026-03-30')).toEqual({ restarts: ['2026-03-30'] })
     })
 })

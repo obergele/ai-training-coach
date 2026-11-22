@@ -1,7 +1,7 @@
 import { format, parseISO } from 'date-fns'
 import type { PredictorRow } from '@/utils/running/plan/anchor'
 import { goalCheck, type GoalStatus } from '@/utils/running/plan/goal-check'
-import { isCutbackWeek, raceWeeks, rhythmIndex, shortPlanWarning } from '@/utils/running/plan/phases'
+import { isCutbackWeek, raceWeeks, rhythmIndex, rhythmRestarts, shortPlanWarning } from '@/utils/running/plan/phases'
 import { addDays, addWeeks, seasonOf, weekStartOf, weeksBetween } from '@/utils/running/plan/season'
 import type {
     Fitness, ManualResult, PlanKind, RaceDistance, RunningPlanRow, RunningWorkoutRow, Slot, WorkoutActual, WorkoutStatus,
@@ -147,7 +147,7 @@ function statusView(input: ViewInput, plan: RunningPlanRow, own: readonly Runnin
             vdot: plan.fitness.vdot,
             distance: plan.distance,
             goal_seconds: plan.goal_seconds,
-            weeks: raceWeeks(plan.distance, plan.start_week, plan.race_date, plan.adjustments?.rhythm_from ?? null),
+            weeks: raceWeeks(plan.distance, plan.start_week, plan.race_date, rhythmRestarts(plan.adjustments)),
             fromWeek: thisMonday > plan.start_week ? thisMonday : plan.start_week,
         })
         goal = {
@@ -187,7 +187,7 @@ function weekViews(own: readonly RunningWorkoutRow[], plan: RunningPlanRow, this
         const total = rows.reduce((s, r) => s + r.distance_km, 0)
         const long = rows.find(r => r.slot === 2 && (r.kind === 'long' || r.kind === 'long_finish'))
         const markers: WeekMarker[] = []
-        if (isCutbackWeek(rhythmIndex(plan.start_week, week, plan.adjustments?.rhythm_from ?? null), phase)) markers.push('cutback')
+        if (isCutbackWeek(rhythmIndex(plan.start_week, week, rhythmRestarts(plan.adjustments)), phase)) markers.push('cutback')
         if (rows.some(r => r.kind === 'time_trial')) markers.push('time_trial')
         if (rows.some(r => r.kind === 'race')) markers.push('race')
         return {

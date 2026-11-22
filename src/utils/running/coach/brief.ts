@@ -3,7 +3,7 @@ import { isTreadmillSport } from '@/utils/garmin/sports'
 import type { MetricsInput } from '@/utils/planner/agent/types'
 import { BRIEF_HISTORY_WEEKS, BRIEF_MAX_LAPS } from '@/utils/running/plan/constants'
 import { goalCheck, type GoalStatus } from '@/utils/running/plan/goal-check'
-import { raceWeeks } from '@/utils/running/plan/phases'
+import { raceWeeks, rhythmRestarts } from '@/utils/running/plan/phases'
 import { addWeeks, weekStartOf, weeksBetween } from '@/utils/running/plan/season'
 import { goalPaceOf } from '@/utils/running/plan/structure'
 import type { Environment, FitnessSource, Confidence, Phase, PlanKind, RaceDistance, RunningWorkoutRow, Slot, Structure, WorkoutKind, WorkoutStatus, Intensity } from '@/utils/running/plan/types'
@@ -125,7 +125,7 @@ export function buildReviewBrief(input: {
     const goal = race
         ? goalCheck({
             vdot: plan.fitness.vdot, distance: race.distance, goal_seconds: race.goal_seconds,
-            weeks: raceWeeks(race.distance, plan.start_week, race.race_date, plan.adjustments?.rhythm_from ?? null),
+            weeks: raceWeeks(race.distance, plan.start_week, race.race_date, rhythmRestarts(plan.adjustments)),
             fromWeek: thisWeek > plan.start_week ? thisWeek : plan.start_week,
         })
         : null

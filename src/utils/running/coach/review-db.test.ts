@@ -110,7 +110,7 @@ describe.skipIf(!stackIsUp)('the review\'s reads and writes', () => {
 
         expect(await applyReviewOps(user, userId, ctx, ops, '2026-11-04T07:00:00.000Z')).toEqual({ applied: ops.applied, warning: null })
         const stored = await admin.from('running_plans').select('adjustments, fitness').eq('id', plan.id).single()
-        expect(stored.data!.adjustments).toEqual({ rhythm_from: '2026-11-09' })
+        expect(stored.data!.adjustments).toEqual({ restarts: ['2026-11-09'] })
         expect(stored.data!.fitness).toEqual(FITNESS)
         const after = await loadWorkouts(user, userId, plan.id)
         expect(after.find(w => w.id === easy.id)).toMatchObject({ source: 'review', distance_km: shorter, status: 'planned' })
@@ -135,7 +135,7 @@ describe.skipIf(!stackIsUp)('the review\'s reads and writes', () => {
             ],
         }, ctx)
         expect(ops.violations).toEqual([])
-        expect(ops.adjustments).toEqual({ rhythm_from: '2026-11-09' })
+        expect(ops.adjustments).toEqual({ restarts: ['2026-11-09'] })
         // The kind CHECK refuses the ease's write, after the regeneration has landed.
         const failing = { ...ops, eases: ops.eases.map(e => ({ ...e, row: { ...e.row, kind: 'not_a_kind' as typeof e.row.kind } })) }
 

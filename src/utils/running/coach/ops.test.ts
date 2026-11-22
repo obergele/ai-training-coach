@@ -157,9 +157,15 @@ describe('planReviewOps: application, in memory (§7.6 order)', () => {
         expect(held.applied).toEqual([{ step: 'op', op: 'hold_progression', weeks: 2, until_week: '2026-03-30' }])
 
         const cut = planReviewOps(out(op({ op: 'cutback_next_week' })), context())
-        expect(cut.adjustments).toEqual({ rhythm_from: '2026-03-23' })
+        expect(cut.adjustments).toEqual({ restarts: ['2026-03-23'] })
         expect(cut.applied).toEqual([{ step: 'op', op: 'cutback_next_week', week: '2026-03-23' }])
         expect(cut.regeneration!.fromWeek).toBe('2026-03-23')
+    })
+
+    it('keeps an earlier restart when it restarts the rhythm again (W15)', () => {
+        // A restart before the plan's start is kept in the list but ignored by the rhythm, so the fixture's rows still hold.
+        const ctx = context({ plan: { ...context().plan, adjustments: { restarts: ['2026-02-23'] } } })
+        expect(planReviewOps(out(op({ op: 'cutback_next_week' })), ctx).adjustments).toEqual({ restarts: ['2026-02-23', '2026-03-23'] })
     })
 
     it('eases onto the regenerated rows, by id, at the adjusted paces', () => {

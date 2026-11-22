@@ -63,8 +63,12 @@ export type ManualResult = { distance_m: number; seconds: number; date: string }
 export type HoldAdjustment = { from_week: string; until_week: string; km: number; long_km: number }
 /** Wave 4 W14: the first maintenance week after a race, and the race plan's peak long run its long run is capped from. */
 export type AfterRaceAdjustment = { peak_long_km: number; week: string }
-/** `running_plans.adjustments` (Wave 3 R2, Wave 4 W14): what every later regeneration keeps. '{}' when nothing is adjusted. */
-export type PlanAdjustments = { hold?: HoldAdjustment; rhythm_from?: string; after_race?: AfterRaceAdjustment }
+/**
+ * `running_plans.adjustments` (Wave 3 R2, Wave 4 W14, W15): what every later regeneration keeps. '{}'
+ * when nothing is adjusted. `restarts` holds every cutback restart; `rhythm_from` is Wave 3's single
+ * restart, still read on rows written before Wave 4 and never written again.
+ */
+export type PlanAdjustments = { hold?: HoldAdjustment; restarts?: string[]; rhythm_from?: string; after_race?: AfterRaceAdjustment }
 
 /** One `running_plans` row as the app reads it. */
 export type RunningPlanRow = {

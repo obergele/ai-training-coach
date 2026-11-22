@@ -168,7 +168,7 @@ describe('a cutback the review asked for (Wave 3 R2)', () => {
         // The first outdoor week after winter, with an anchor older than 8 weeks: a trial week.
         const usual = raceWeekChoices(raceWeeks('10k', '2026-03-02', '2026-07-04'), '10k', '2025-12-01')
         expect(usual[0].quality).toEqual({ kind: 'time_trial' })
-        const restarted = raceWeekChoices(raceWeeks('10k', '2026-03-02', '2026-07-04', '2026-03-02'), '10k', '2025-12-01')
+        const restarted = raceWeekChoices(raceWeeks('10k', '2026-03-02', '2026-07-04', ['2026-03-02']), '10k', '2025-12-01')
         expect(restarted[0].quality).not.toEqual({ kind: 'time_trial' })
         expect(restarted[1].quality).toEqual({ kind: 'time_trial' })
     })

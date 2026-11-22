@@ -5,6 +5,7 @@ import {
 import { generatePlan, PlanInvariantError, structureContext } from '@/utils/running/plan/generate'
 import { checkPlanInvariants } from '@/utils/running/plan/invariants'
 import { addDays, addWeeks, daysBetween, nextMonday, weekStartOf } from '@/utils/running/plan/season'
+import { rhythmRestarts, withRestart } from '@/utils/running/plan/phases'
 import type {
     EffectiveHr, Fitness, HoldAdjustment, Phase, PlanAdjustments, PlanWorkout, RunningPlanRow, RunningWorkoutRow, VolumeInputs, WorkoutDraft, WorkoutKind,
 } from '@/utils/running/plan/types'
@@ -218,7 +219,7 @@ export function planReviewOps(output: ReviewOutput, ctx: ReviewContext): OpsPlan
         if (!limits.cutback_allowed) {
             violations.push('cutback_next_week: next week cannot be a cutback (limits.cutback_allowed is false).')
         } else {
-            adjustments = { ...(adjustments ?? plan.adjustments ?? {}), rhythm_from: next }
+            adjustments = withRestart(adjustments ?? plan.adjustments, next)
             applied.push({ step: 'op', op: 'cutback_next_week', week: next })
         }
     }
@@ -274,7 +275,7 @@ export function planReviewOps(output: ReviewOutput, ctx: ReviewContext): OpsPlan
         const final: PlanWorkout[] = rows.map(r => (eased.has(r.id) ? { ...r, ...eased.get(r.id)! } : r))
         const lastWeek = final.map(r => r.week_start).sort().at(-1) ?? next
         violations.push(...checkPlanInvariants(final, {
-            plan: { kind: plan.kind, distance: plan.distance, race_date: plan.race_date, start_week: plan.start_week, rhythm_from: plan.adjustments?.rhythm_from ?? null },
+            plan: { kind: plan.kind, distance: plan.distance, race_date: plan.race_date, start_week: plan.start_week, restarts: rhythmRestarts(plan.adjustments) },
             fromWeek: addWeeks(lastWeek, 1),
             volume: ctx.volume,
             treadmillCapKm: treadmillCapKm(buildZones(plan.fitness.vdot, ctx.hr, ctx.lastTime).paces),

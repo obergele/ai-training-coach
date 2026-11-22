@@ -7,7 +7,7 @@ import {
     afterRaceLong, blockEnd, blockPhase, blockTypeOf, maintenanceCeilingKm, maintenanceEasy, maintenanceLong,
     nextBlockType, type BlockType,
 } from './maintenance'
-import { maintenancePosition, raceWeeks } from './phases'
+import { maintenancePosition, raceWeeks, rhythmRestarts } from './phases'
 import { renderWorkout } from './render'
 import { addWeeks, environmentOf, seasonOf, slotsOf } from './season'
 import {
@@ -129,7 +129,7 @@ export function generatePlan(input: GenerateInput): GenerateResult {
     let weeks: PlanWeek[]
     let choices: WeekChoice[]
     if (plan.kind === 'race') {
-        const all = raceWeeks(plan.distance!, plan.start_week, plan.race_date!, plan.adjustments?.rhythm_from ?? null)
+        const all = raceWeeks(plan.distance!, plan.start_week, plan.race_date!, rhythmRestarts(plan.adjustments))
         // Weeks before fromWeek keep the trials their rows hold (any status: a missed trial week was still
         // one), so a re-anchor that ages the anchor differently cannot shift the ramps after them.
         const pastTrials = new Set(input.existing
@@ -209,7 +209,7 @@ export function generatePlan(input: GenerateInput): GenerateResult {
         ...plannedDrafts,
     ]
     const violations = checkPlanInvariants(whole, {
-        plan: { kind: plan.kind, distance: plan.distance, race_date: plan.race_date, start_week: plan.start_week, rhythm_from: plan.adjustments?.rhythm_from ?? null },
+        plan: { kind: plan.kind, distance: plan.distance, race_date: plan.race_date, start_week: plan.start_week, restarts: rhythmRestarts(plan.adjustments) },
         fromWeek,
         volume: input.volume,
         treadmillCapKm: tmCap,
@@ -282,23 +282,23 @@ function sizeWeek(a: {
  */
 function maintenanceLayout(input: GenerateInput, fromWeek: string, state: State, tmCap: number): { weeks: PlanWeek[]; choices: WeekChoice[] } {
     const start = input.plan.start_week
-    const rhythm = input.plan.adjustments?.rhythm_from ?? null
+    const restarts = rhythmRestarts(input.plan.adjustments)
     // W14: the after-race week's block starts as a distance block whenever its type is not already known.
     const afterRace = input.plan.adjustments?.after_race ?? null
-    const afterRaceBlock = afterRace ? maintenancePosition(start, afterRace.week, rhythm).block : null
+    const afterRaceBlock = afterRace ? maintenancePosition(start, afterRace.week, restarts).block : null
     const known = new Map<number, BlockType>()
     let lastExisting = fromWeek
     for (const row of input.existing) {
         if (row.week_start < start) continue
         if (row.week_start > lastExisting) lastExisting = row.week_start
         const type = blockTypeOf(row.phase)
-        if (type && row.week_start < fromWeek) known.set(maintenancePosition(start, row.week_start, rhythm).block, type)
+        if (type && row.week_start < fromWeek) known.set(maintenancePosition(start, row.week_start, restarts).block, type)
     }
-    const end = blockEnd(start, lastExisting, rhythm)
+    const end = blockEnd(start, lastExisting, restarts)
     const weeks: PlanWeek[] = []
     const choices: WeekChoice[] = []
     for (let week = fromWeek; week <= end; week = addWeeks(week, 1)) {
-        const { block, position } = maintenancePosition(start, week, rhythm)
+        const { block, position } = maintenancePosition(start, week, restarts)
         const season = seasonOf(week)
         if (!known.has(block)) {
             const ceiling = maintenanceCeilingKm(environmentOf(season), tmCap)
@@ -307,7 +307,7 @@ function maintenanceLayout(input: GenerateInput, fromWeek: string, state: State,
         }
         const type = known.get(block)!
         weeks.push({ week_start: week, index: block * MAINTENANCE_BLOCK_WEEKS + position, season, phase: blockPhase(type), cutback: position === 3 })
-        choices.push({ quality: maintenanceChoice(type, position, week === rhythm), long: { kind: 'long' } })
+        choices.push({ quality: maintenanceChoice(type, position, restarts.includes(week)), long: { kind: 'long' } })
     }
     return { weeks, choices }
 }
