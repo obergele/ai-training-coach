@@ -44,8 +44,6 @@ export type GenerateInput = {
     /** The plan's existing rows, any status. */
     existing: readonly PlanWorkout[]
     lastTime?: LastTimePaces
-    /** Set when a maintenance plan follows a race: its first block starts from 70% of the peak long run. */
-    afterRace?: { peak_long_km: number } | null
 }
 
 export type GenerateResult = {
@@ -256,7 +254,9 @@ function sizeWeek(a: {
     let long: number
     if (block) {
         long = maintenanceLong(block, state.refLong, environment, maintenanceCeilingKm(environment, tmCap), tmCap)
-        if (state.first && input.afterRace) long = Math.min(long, afterRaceLong(input.afterRace.peak_long_km))
+        // W14: the after-race week is capped whenever it is generated, not only by the transition.
+        const afterRace = input.plan.adjustments?.after_race
+        if (afterRace && week.week_start === afterRace.week) long = Math.min(long, afterRaceLong(afterRace.peak_long_km))
     } else {
         long = longRunCap({ reference: state.refLong, peak: PEAK_LONG_KM[input.plan.distance!], environment, treadmillCapKm: tmCap })
     }
@@ -283,6 +283,9 @@ function sizeWeek(a: {
 function maintenanceLayout(input: GenerateInput, fromWeek: string, state: State, tmCap: number): { weeks: PlanWeek[]; choices: WeekChoice[] } {
     const start = input.plan.start_week
     const rhythm = input.plan.adjustments?.rhythm_from ?? null
+    // W14: the after-race week's block starts as a distance block whenever its type is not already known.
+    const afterRace = input.plan.adjustments?.after_race ?? null
+    const afterRaceBlock = afterRace ? maintenancePosition(start, afterRace.week, rhythm).block : null
     const known = new Map<number, BlockType>()
     let lastExisting = fromWeek
     for (const row of input.existing) {
@@ -299,7 +302,7 @@ function maintenanceLayout(input: GenerateInput, fromWeek: string, state: State,
         const season = seasonOf(week)
         if (!known.has(block)) {
             const ceiling = maintenanceCeilingKm(environmentOf(season), tmCap)
-            const type = input.afterRace && weeks.length === 0 ? 'distance' : nextBlockType(known.get(block - 1) ?? null, state.refLong, ceiling)
+            const type = block === afterRaceBlock ? 'distance' : nextBlockType(known.get(block - 1) ?? null, state.refLong, ceiling)
             known.set(block, type)
         }
         const type = known.get(block)!

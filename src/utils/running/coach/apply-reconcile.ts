@@ -159,12 +159,13 @@ export async function applyReconcile(supabase: SupabaseClient, userId: string, o
     }
 
     // The patched plan is computed in memory first; it is written after the regeneration.
+    // A change of kind clears the race plan's adjustments (R2) and records the after-race cap (W14).
     const patch = (outcome.fitnessChanged || outcome.transition)
         ? {
             fitness: outcome.fitness,
             updated_at: stamp,
             ...(outcome.transition
-                ? { kind: 'maintenance' as const, distance: null, goal_seconds: null, race_date: null, start_week: outcome.transition.start_week, adjustments: {} }
+                ? { kind: 'maintenance' as const, distance: null, goal_seconds: null, race_date: null, start_week: outcome.transition.start_week, adjustments: { after_race: { peak_long_km: outcome.transition.peak_long_km, week: outcome.transition.start_week } } }
                 : {}),
         }
         : null
@@ -177,7 +178,6 @@ export async function applyReconcile(supabase: SupabaseClient, userId: string, o
             fromWeek: regenerateFrom,
             today: opts.today,
             timezone: opts.timezone,
-            afterRace: outcome.transition ? { peak_long_km: outcome.transition.peak_long_km } : null,
             now: opts.now,
         })
     }

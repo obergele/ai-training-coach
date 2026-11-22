@@ -61,8 +61,10 @@ export type ManualResult = { distance_m: number; seconds: number; date: string }
 
 /** §7.6 hold_progression (Wave 3 R2): volume and the long run held at one week's level, from_week to until_week (Mondays). */
 export type HoldAdjustment = { from_week: string; until_week: string; km: number; long_km: number }
-/** `running_plans.adjustments` (Wave 3 R2): what every later regeneration keeps. '{}' when nothing is adjusted. */
-export type PlanAdjustments = { hold?: HoldAdjustment; rhythm_from?: string }
+/** Wave 4 W14: the first maintenance week after a race, and the race plan's peak long run its long run is capped from. */
+export type AfterRaceAdjustment = { peak_long_km: number; week: string }
+/** `running_plans.adjustments` (Wave 3 R2, Wave 4 W14): what every later regeneration keeps. '{}' when nothing is adjusted. */
+export type PlanAdjustments = { hold?: HoldAdjustment; rhythm_from?: string; after_race?: AfterRaceAdjustment }
 
 /** One `running_plans` row as the app reads it. */
 export type RunningPlanRow = {

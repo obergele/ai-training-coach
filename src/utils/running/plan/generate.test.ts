@@ -205,11 +205,24 @@ describe('generatePlan: maintenance', () => {
 
     it('starts after a race with a distance block at 70% of the peak long run', () => {
         const plan = generatePlan({
-            plan: maintenance('2027-04-19', '2027-04-11'), hr: HR, fromWeek: '2027-04-19',
-            volume: { recent_weekly_km: 30, longest_30d_km: 21.1 }, existing: [], afterRace: { peak_long_km: 17 },
+            plan: { ...maintenance('2027-04-19', '2027-04-11'), adjustments: { after_race: { peak_long_km: 17, week: '2027-04-19' } } },
+            hr: HR, fromWeek: '2027-04-19', volume: { recent_weekly_km: 30, longest_30d_km: 21.1 }, existing: [],
         })
         expect(plan.weeks[0].phase).toBe('maintenance_distance')
         expect(plan.weeks.map(w => slot(plan.drafts, w.week_start, 2)!.distance_km)).toEqual([11.5, 12.5, 13.5, 10])
+    })
+
+    it('keeps the after-race cap when that first week is generated again before it starts (W14)', () => {
+        const after = { ...maintenance('2027-04-19', '2027-04-11'), adjustments: { after_race: { peak_long_km: 17, week: '2027-04-19' } } }
+        const volume = { recent_weekly_km: 30, longest_30d_km: 21.1 }
+        const first = generatePlan({ plan: after, hr: HR, fromWeek: '2027-04-19', volume, existing: [] })
+        // An HR change or a Running-tab save regenerates from the same week: the rows exist, all planned.
+        const again = generatePlan({ plan: after, hr: { ...HR, max: 188 }, fromWeek: '2027-04-19', volume, existing: asRows(first.drafts, () => 'planned') })
+        expect(again.weeks[0].phase).toBe('maintenance_distance')
+        expect(slot(again.drafts, '2027-04-19', 2)!.distance_km).toBe(11.5)
+        // Without the stored cap the same regeneration starts from the 30-day longest run instead.
+        const uncapped = generatePlan({ plan: maintenance('2027-04-19', '2027-04-11'), hr: HR, fromWeek: '2027-04-19', volume, existing: asRows(first.drafts, () => 'planned') })
+        expect(slot(uncapped.drafts, '2027-04-19', 2)!.distance_km).toBeGreaterThan(11.5)
     })
 })
 
