@@ -612,6 +612,10 @@ second week gave 16, 16 and 12 km instead of 12.5, 13.5 and 10.
   every pre-race run is out of the 30-day window from the Wednesday of the block's fourth
   week. Until then, no generation starts later than the week after the first block, which is
   where the horizon's extension starts.
+- **The lead-in is never checked** (added by the Wave 6 plan, U7). Its drafts are never
+  written, so only the plan the generation returns is checked against the invariants (§6.10),
+  using the reference the lead-in seeded. A lead-in therefore cannot throw, and the review's
+  operations (§7.6) are never blamed for a violation that only the lead-in would have had.
 
 ### 6.10 Invariants
 
@@ -1049,19 +1053,46 @@ Added by the Wave 5 plan (`docs/superpowers/plans/2026-11-22-running-plan-wave-5
 - **Retiring rows (final review).** `retirePlanRows` cancels every retiring row, then deletes
   only the cancelled rows that hold neither a calendar event nor a workout at that moment, so a
   workout the switch sent while the Morning Coach was thinking is never orphaned.
-- **Accepted residuals (V5, final review), carried to Wave 6:**
+- **Accepted residuals (V5, final review).**
   - A schedule call that fails, or answers without an id, may leave an entry that Garmin knows
     and the row does not. The spike saw the call answer with its id every time. Finding a lost
     entry would need Garmin's calendar endpoint, which nothing has verified. The run reports
-    the error.
+    the error. **Still accepted after Wave 6.**
   - A recreate that reads a row between another run's two stamps deletes the workout but not
     the entry it never saw, and its own stamp then wins, so that entry is orphaned (window: one
-    Garmin round trip).
+    Garmin round trip). **Fixed by Wave 6 (U2, U3).**
   - A second stamp that commits but whose answer is lost makes the run withdraw the workout and
     entry while the row says synced, so the session is off the watch until its row changes.
-  - The fix carried to Wave 6: compare a recreate's first stamp on the workout and the entry,
-    and whenever a run has deleted workout X and then loses or fails its row write, mark any row
-    still holding X stale (`garmin_synced_at = null`).
+    **Fixed by Wave 6 (U3).**
+
+Added by the Wave 6 plan (`docs/superpowers/plans/2026-11-22-running-plan-wave-6.md`):
+- **A recreate's first stamp compares on the entry too (U2).** It names the workout **and** the
+  schedule entry the run read. A row whose second stamp another run has landed since then no
+  longer matches, so the recreate cannot overwrite that entry. It withdraws its own workout and
+  skips the session, as any lost stamp does.
+- **Stale marks (U3).** A run may delete workout X from Garmin and then fail to record that on
+  the row: the write matches no row, fails, or commits with its answer lost. The run then sets
+  `garmin_synced_at = null` on the row, but only while that row still holds X. The next run sees
+  the row as stale and recreates or removes it; deleting X then answers 404, which counts as
+  gone. This covers the two residuals above. It also covers a removal whose write finds the row
+  changed: that row would otherwise stay "synced" on a deleted workout, and a switch turned back
+  on would never send the session again.
+- **The sweep (U4).** Cancelled rows are deleted in one place: `sweepRetiredRows`, a single
+  statement that deletes the user's cancelled rows holding neither an event nor a workout, as
+  they are when it runs.
+  - `retirePlanRows` ends with the sweep instead of its own delete by id.
+  - The calendar reconcile's pass A clears each event id, compared on the event it deleted,
+    then sweeps.
+  - The watch's removal pass always clears its ids, then sweeps.
+
+  No reconcile decides to delete a row on an earlier read any more. A row stranded by an
+  earlier failure goes at the next sweep; before, nothing deleted it for a user with no Google
+  connection. This replaces W3's "whichever finishes last deletes the row".
+- **The calendar's insert stamp (U5; the owner's decision, 2026-11-22).** `syncPlanToCalendar`'s
+  pass C writes a new event's id only while the row holds none. A write that matches no row has
+  lost it: the session was retired and deleted meanwhile, or another calendar run stamped its own
+  event first. No row will ever find that event, so it is deleted again and the session counts
+  as skipped. A database error keeps the event, as before, because its write may have landed.
 
 ### 10.3 Payload
 
@@ -1103,6 +1134,11 @@ A softened session sends its softened variant. The spike pins the exact payload 
   only the reconciles that failed, and finalise as `calendar_retry` (W9).
 - **The switch:** the status card's **Send runs to my watch** switch calls `setSendToWatch`,
   which updates the column and runs the reconcile at once.
+- **A manual plan change** (added by the Wave 6 plan, U6; the owner's decision, 2026-11-22).
+  The weekly planner's save and **Clear plan** retire sessions that may be on the watch. Each
+  runs the reconcile right after its retire, with the stored tokens, and quietly: the change
+  already stands, nothing new is shown, a failure is logged by step and status, and the next
+  morning run reconciles again.
 
 ### 10.5 Failures
 
@@ -1259,6 +1295,11 @@ That lets the tab be looked at.
 5. **Wave 5, the carry-forward.** The after-race window (§6.9), the watch's compare-and-set
    stamps and withdrawals (§10.2), the activity-type foreign key (§10.6), and the switch's live
    region. Plan: `docs/superpowers/plans/2026-11-22-running-plan-wave-5.md`.
+6. **Wave 6, the second carry-forward.** The watch's last two races and its stale marks (§10.2:
+   U2, U3), the sweep and the calendar's insert stamp (§10.2: U4, U5), the watch after a manual
+   plan change (§10.4: U6), the unchecked lead-in (§6.9: U7) and the generator's split, and
+   always-mounted live regions for the remaining status lines. Plan:
+   `docs/superpowers/plans/2026-11-22-running-plan-wave-6.md`.
 
 **Process:** this spec and the implementation plan are committed, and roborev reviews both
 before any agent is dispatched. The owner fixes findings with `/roborev-fix`. At most two
