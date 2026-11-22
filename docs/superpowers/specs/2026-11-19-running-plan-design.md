@@ -242,7 +242,7 @@ so the manual inputs survive.
 | `hr` | jsonb not null default `'{}'` | `{ max, rest, lthr }`, each `{ value, source: 'garmin' \| 'manual' }` |
 | `send_to_watch` | boolean not null default false | Wave 4 |
 | `start_week` | date not null | The Monday the plan's phases, cutback rhythm and maintenance blocks count from (§6.5, §6.7, §6.9). Added by the Wave 2a plan (its decision D2). |
-| `adjustments` | jsonb not null default `'{}'` | `{ hold?: { from_week, until_week, km, long_km }, rhythm_from? }`: the review's `hold_progression` and `cutback_next_week` (§7.6), which every later regeneration keeps. Cleared by a change of kind. Added by the Wave 3 plan (its decision R2). |
+| `adjustments` | jsonb not null default `'{}'` | `{ hold?: { from_week, until_week, km, long_km }, restarts?: string[], after_race?: { peak_long_km, week } }`. `hold` and `restarts` are the review's `hold_progression` and `cutback_next_week` (§7.6), and every later regeneration keeps them. `restarts` holds every restart (Wave 4 W15); Wave 3's single `rhythm_from` is still read, never written. `after_race` is written by the transition to maintenance, so the first maintenance week keeps its 0.7 × peak long-run cap through any regeneration (Wave 4 W14). Cleared by a change of kind. Added by the Wave 3 plan (its decision R2). |
 | `generated_at`, `created_at`, `updated_at` | timestamptz | |
 
 A CHECK constraint ties the columns to the kind: `race` requires `distance`, `goal_seconds` and
@@ -472,7 +472,7 @@ by one step each time that kind of run recurs within its phase.
 |---|---|
 | Base | ramps into the two sessions: tempo `3×6` → `3×8` → `3×10 min`; intervals `3×4` → `4×4 min` |
 | Build | `3×10` and `4×4` |
-| Peak, half | race pace `2×3 km at goal pace, 3 min jog` → `3×3 km`, alternating with `3×10`. The four-week peak holds two race-pace weeks, so the progression stops at `3×3 km`: there is no `2×5 km` step (owner decision, 2026-11-20). Long runs alternate `long` and `long_finish`, whose last 3 km (then 5 km) run at goal pace. |
+| Peak, half | race pace `2×3 km at goal pace, 3 min jog` → `3×3 km`, alternating with `3×10`. The four-week peak holds two race-pace weeks, so the progression stops at `3×3 km`: there is no `2×5 km` step (owner decision, 2026-11-20). Long runs alternate `long` and `long_finish`, whose last 3 km (then 5 km) run at goal pace. A finish takes at most half its long run: the largest of 3 and 5 km that fits, else the run is a plain `long` (Wave 4 W12). |
 | Peak, 10K | race pace `5×1.5 km at goal pace, 2 min jog` → `4×2 km`, alternating with `4×4` |
 | Peak, 5K | race pace `6×800 m at goal pace, 2 min jog` → `5×1 km`, alternating with `4×4` |
 | Taper, half only | week −1: `3×1 km at goal pace, 2 min jog`. The 10K and 5K have a single taper week, which is race week. |
@@ -996,17 +996,33 @@ safe:
    schedule it on `planned_date`, and store the id and `garmin_synced_at`.
 2. A session with an id and `updated_at > garmin_synced_at`: delete the old workout, then
    create and schedule a new one. Recreating keeps a single code path, and a moved date is a
-   reschedule anyway.
+   reschedule anyway. A changed session that has moved beyond the window is removed instead,
+   and pass 1 sends it again once it is inside. A past session is never recreated.
 3. A `cancelled` row with an id, or **any** row with an id while `send_to_watch` is false:
-   delete the workout (a 404 counts as already gone) and clear the id.
+   delete the workout (a 404 counts as already gone) and clear the id. So does a session that is
+   no longer one of the plan's runs (its `running_workout_id` was cleared), and a workout whose
+   day is 14 or more days past. The 14-day prune is the owner's decision (2026-11-22); it keeps
+   the Garmin workout library from growing by about 150 workouts a year.
 
 The reconcile only ever deletes ids it stored itself. Workout names start with "ST · ", so they
 are recognisable on the watch and in Garmin Connect.
 
+Added by the Wave 4 plan (`docs/superpowers/plans/2026-11-22-running-plan-wave-4.md`):
+- **The schedule entry (W2).** Deleting a workout leaves its schedule entry behind, and the
+  entry then errors on Garmin Connect's home screen (seen after the spike, 2026-11-20). The
+  reconcile stores the entry's id too, and deletes the entry before the workout.
+- **Cancelled rows (W3).** A cancelled row survives until both the calendar and the watch have
+  removed their copies; whichever finishes last deletes the row. `retirePlanRows` cancels a
+  row holding an event **or** a workout, and deletes only a row holding neither.
+- **Failures (W8).** A Garmin error stops the reconcile, as a calendar error does. A session
+  whose payload cannot be built is skipped, and the others still go.
+
 ### 10.3 Payload
 
-`toGarminWorkout(workout, session, zones)` is pure and has golden-file tests. It builds the
-workout from `structure`:
+`toGarminWorkout(workout, session)` is pure and has golden-file tests. It builds the
+workout from `structure`. The Wave 4 plan dropped the `zones` argument (W5): the easy cap is
+read from the structure's own easy steps, so the watch agrees with the notes rendered from the
+same structure.
 
 - Warm-up and cool-down steps.
 - A repeat group for repeated reps.
@@ -1019,18 +1035,26 @@ workout from `structure`:
     approximate;
   - easy and long steps, and 4×4 recoveries: an HR range of `[cap − 20, cap]` bpm;
   - strides: 20 s steps with no target.
+- **Details the Wave 4 plan settles (W5, W7):**
+  - **Single paces:** a single pace (a goal pace, or a belt speed) becomes a pace range 5 s/km
+    either side, since a zero-width target would alert for the whole step.
+  - **No HR known:** an easy step falls back to the E range outdoors and to no target on the
+    treadmill.
+  - **Step types:** steady running is an interval step ("Run").
+  - **No length:** a step with no length is left out.
 
-A softened session sends its softened variant. The spike pins the exact payload, using
-python-garminconnect's workout upload as the reference.
+A softened session sends its softened variant. The spike pins the exact payload (spike §6 and
+`src/utils/garmin/__fixtures__/workout-accepted.json`).
 
 ### 10.4 Where it runs
 
 - **In the morning job:** step 5, after the calendar reconcile, and on every Re-plan.
-- **Its outcome:** `planner_runs.watch_synced`, which is NULL when sending is off and false on
-  failure.
+- **Its outcome:** `planner_runs.watch_synced`, which is NULL when there was nothing to send
+  (sending off and nothing stored) or Garmin is not connected, and false on failure. The Coach
+  card adds "watch not updated" when it is false.
 - **Retries:** the existing `calendar_retry` gate widens to "`calendar_synced = false` and
   Google is connected, **or** `watch_synced = false`". Later slots that morning then re-run
-  only the reconciles.
+  only the reconciles that failed, and finalise as `calendar_retry` (W9).
 - **The switch:** the status card's **Send runs to my watch** switch calls `setSendToWatch`,
   which updates the column and runs the reconcile at once.
 
@@ -1041,8 +1065,9 @@ calendar are unaffected. Tokens are persisted after the writes, as everywhere el
 
 ### 10.6 Schema
 
-- `planned_sessions` gains `garmin_workout_id` (bigint) and `garmin_synced_at` (timestamptz).
-- The `updated_at` trigger's ignore list gains both columns. Without that, each bookkeeping
+- `planned_sessions` gains `garmin_workout_id` (bigint), `garmin_schedule_id` (bigint; added
+  by the Wave 4 plan, W2) and `garmin_synced_at` (timestamptz).
+- The `updated_at` trigger's ignore list gains all three columns. Without that, each bookkeeping
   write would mark its row as changed, and every reconcile would recreate every workout. This
   is the same reason the trigger already ignores `google_event_id` and `google_synced_at`.
 - `planner_runs` gains `watch_synced` (boolean).
