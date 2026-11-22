@@ -1,13 +1,17 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 
+/** A row on its way out of the plan, with whatever still points at it from outside. */
+export type RetiringRow = { id: string; google_event_id: string | null; garmin_workout_id?: number | null }
+
 /**
- * Takes rows out of the plan (spec §5.2, deviation D12).
+ * Takes rows out of the plan (spec §5.2, deviation D12; running plan Wave 4 W3).
  *
- * A row with a calendar event is marked 'cancelled': it has to survive
- * until syncPlanToCalendar deletes the event, then the row. A row without
- * an event has nothing left to clean up and is deleted now - otherwise,
- * for a user with no Google connection, cancelled rows would accumulate
- * forever, since the reconcile never runs for them.
+ * A row with a calendar event or a watch workout is marked 'cancelled': it has
+ * to survive until each reconcile has removed its own copy, and the last one to
+ * finish deletes the row (syncPlanToCalendar for the event, syncWorkoutsToGarmin
+ * for the workout). A row with neither has nothing left to clean up and is
+ * deleted now. Otherwise, for a user with no Google connection, cancelled rows
+ * would accumulate forever, since no reconcile runs for them.
  *
  * Both statements filter on user_id as well as id (AGENTS.md multi-user
  * rule 3). Errors carry a step and a code, never a row.
@@ -15,25 +19,26 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 export async function retirePlanRows(
     supabase: SupabaseClient,
     userId: string,
-    rows: { id: string; google_event_id: string | null }[],
+    rows: RetiringRow[],
 ): Promise<{ error?: string }> {
-    const withEvent = rows.filter(row => row.google_event_id !== null).map(row => row.id)
-    const withoutEvent = rows.filter(row => row.google_event_id === null).map(row => row.id)
+    const held = (row: RetiringRow) => row.google_event_id !== null || (row.garmin_workout_id ?? null) !== null
+    const withCopy = rows.filter(held).map(row => row.id)
+    const withoutCopy = rows.filter(row => !held(row)).map(row => row.id)
 
-    if (withEvent.length > 0) {
+    if (withCopy.length > 0) {
         const { error } = await supabase
             .from('planned_sessions')
             .update({ status: 'cancelled' })
-            .in('id', withEvent)
+            .in('id', withCopy)
             .eq('user_id', userId)
         if (error) return { error: `planned_sessions cancel: ${error.code}` }
     }
 
-    if (withoutEvent.length > 0) {
+    if (withoutCopy.length > 0) {
         const { error } = await supabase
             .from('planned_sessions')
             .delete()
-            .in('id', withoutEvent)
+            .in('id', withoutCopy)
             .eq('user_id', userId)
         if (error) return { error: `planned_sessions delete: ${error.code}` }
     }
@@ -54,7 +59,7 @@ export async function retirePlanFrom(
 ): Promise<{ error?: string }> {
     const { data, error } = await supabase
         .from('planned_sessions')
-        .select('id, google_event_id')
+        .select('id, google_event_id, garmin_workout_id')
         .eq('user_id', userId)
         .eq('status', 'planned')
         .neq('source', 'commitment')

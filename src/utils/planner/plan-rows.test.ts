@@ -106,4 +106,25 @@ describe.skipIf(!stackIsUp)('plan rows: cancel instead of delete', () => {
         ], '2026-10-06')
         expect(result).toEqual({ error: 'Invalid activity selection.' })
     })
+
+    it('only cancels a row that holds a watch workout, even with no calendar event (W3)', async () => {
+        const withWorkout = await addRow({ planned_date: '2026-10-07', garmin_workout_id: 501 })
+        const plain = await addRow({ planned_date: '2026-10-08' })
+
+        expect(await retirePlanRows(user, userId, [
+            { id: withWorkout, google_event_id: null, garmin_workout_id: 501 },
+            { id: plain, google_event_id: null, garmin_workout_id: null },
+        ])).toEqual({})
+
+        expect(await rows()).toEqual([{ id: withWorkout, planned_date: '2026-10-07', source: 'manual', status: 'cancelled' }])
+    })
+
+    it('retirePlanFrom sees the watch workout too (W3)', async () => {
+        const withWorkout = await addRow({ planned_date: '2026-10-07', garmin_workout_id: 502 })
+        await addRow({ planned_date: '2026-10-08' })
+
+        expect(await retirePlanFrom(user, userId, '2026-10-06')).toEqual({})
+
+        expect(await rows()).toEqual([{ id: withWorkout, planned_date: '2026-10-07', source: 'manual', status: 'cancelled' }])
+    })
 })
