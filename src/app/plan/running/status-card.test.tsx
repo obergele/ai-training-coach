@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest'
-import { render, screen, within } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { FormView, StatusView } from '@/utils/running/tab/view'
 import { RUNNING_SAVE_FAILED } from './action-types'
@@ -95,7 +95,7 @@ describe('FitnessDialog', () => {
         const user = userEvent.setup()
         await user.click(screen.getByRole('button', { name: 'Edit fitness inputs' }))
         await user.click(screen.getByRole('button', { name: 'Save' }))
-        expect(await within(screen.getByRole('dialog')).findByRole('alert')).toHaveTextContent('Could not update your running plan. Try again.')
+        await waitFor(() => expect(within(screen.getByRole('dialog')).getByRole('alert')).toHaveTextContent('Could not update your running plan. Try again.'))
         expect(screen.getByRole('dialog')).toBeInTheDocument()
     })
 
@@ -105,7 +105,7 @@ describe('FitnessDialog', () => {
         const user = userEvent.setup()
         await user.click(screen.getByRole('button', { name: 'Edit fitness inputs' }))
         await user.click(screen.getByRole('button', { name: 'Save' }))
-        expect(await within(screen.getByRole('dialog')).findByRole('alert')).toHaveTextContent(RUNNING_SAVE_FAILED)
+        await waitFor(() => expect(within(screen.getByRole('dialog')).getByRole('alert')).toHaveTextContent(RUNNING_SAVE_FAILED))
         expect(screen.getByRole('dialog')).toBeInTheDocument()
         // The failure commits a moment before the button leaves "Saving…": wait for it.
         expect(await screen.findByRole('button', { name: 'Save' })).toBeEnabled()
@@ -125,5 +125,15 @@ describe('FitnessDialog', () => {
         await user.click(screen.getByRole('button', { name: 'Edit fitness inputs' }))
         expect(screen.getByLabelText('Max HR')).toHaveValue('188')
         expect(screen.getByLabelText('Max HR')).not.toHaveAttribute('aria-invalid')
+    })
+
+    it("keeps the fitness dialog's regions mounted: the saved line on the card, the error inside the dialog (U10)", async () => {
+        renderCard()
+        // Two status regions on the card, both empty: the fitness line and the switch's (Wave 5 V7).
+        const regions = screen.getAllByRole('status')
+        expect(regions).toHaveLength(2)
+        for (const region of regions) expect(region).toBeEmptyDOMElement()
+        await userEvent.setup().click(screen.getByRole('button', { name: 'Edit fitness inputs' }))
+        expect(within(screen.getByRole('dialog')).getByRole('alert')).toBeEmptyDOMElement()
     })
 })

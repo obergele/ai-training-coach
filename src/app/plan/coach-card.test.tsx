@@ -59,4 +59,13 @@ describe('CoachCard', () => {
         await userEvent.click(screen.getByRole('button', { name: /re-plan now/i }))
         await waitFor(() => expect(screen.getByText(REPLAN_THREW)).toBeInTheDocument())
     })
+
+    it('keeps its status region mounted, empty until Re-plan answers, so the outcome is announced (U10)', async () => {
+        render(<CoachCard summary={summary} onReplanAction={vi.fn().mockResolvedValue({ error: 'Not authenticated' })} />)
+        const status = screen.getByRole('status')
+        expect(status).toBeEmptyDOMElement()
+        await userEvent.click(screen.getByRole('button', { name: /re-plan now/i }))
+        await waitFor(() => expect(status).toHaveTextContent('Not authenticated'))
+        expect(screen.getByRole('status')).toBe(status)
+    })
 })

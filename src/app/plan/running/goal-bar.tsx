@@ -5,10 +5,10 @@ import type { z } from 'zod'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { SegmentedControl } from '@/components/segmented-control'
-import { cn } from '@/lib/utils'
 import { addDays } from '@/utils/running/plan/season'
 import type { ManualResult, RaceDistance } from '@/utils/running/plan/types'
 import type { RunningView } from '@/utils/running/tab/view'
+import { OutcomeStatus } from '../outcome-status'
 import { RUNNING_SAVE_FAILED, type RunningActionResult } from './action-types'
 import { DateField } from './date-field'
 import { EMPTY_RESULT, EMPTY_TIME, fromSeconds, toResult, toSeconds, type ResultFields, type TimeFields } from './form-values'
@@ -109,21 +109,19 @@ export function GoalBar({ today, plan, needsResult, onSaveGoalAction, onStartMai
                     error={errors.race_date}
                 />
                 {(needsResult[distance] || needsResult.half) && <ResultFieldset value={result} onChange={setResult} today={today} errors={errors} required />}
-                <div className="grid gap-2 sm:grid-cols-2">
-                    <Button type="button" className="h-11" onClick={saveGoal} disabled={isPending}>
-                        {isPending ? 'Saving…' : 'Save goal'}
-                    </Button>
-                    {plan?.kind !== 'maintenance' && (
-                        <Button type="button" variant="outline" className="h-11" onClick={startMaintenance} disabled={isPending}>
-                            {plan ? 'No race' : 'Start maintenance plan'}
+                <div>
+                    <div className="grid gap-2 sm:grid-cols-2">
+                        <Button type="button" className="h-11" onClick={saveGoal} disabled={isPending}>
+                            {isPending ? 'Saving…' : 'Save goal'}
                         </Button>
-                    )}
+                        {plan?.kind !== 'maintenance' && (
+                            <Button type="button" variant="outline" className="h-11" onClick={startMaintenance} disabled={isPending}>
+                                {plan ? 'No race' : 'Start maintenance plan'}
+                            </Button>
+                        )}
+                    </div>
+                    <OutcomeStatus outcome={outcome} className="mt-4" />
                 </div>
-                {outcome && (
-                    <p role="status" className={cn('text-sm', outcome.ok ? 'text-muted-foreground' : 'font-medium text-destructive')}>
-                        {outcome.text}
-                    </p>
-                )}
             </CardContent>
         </Card>
     )
