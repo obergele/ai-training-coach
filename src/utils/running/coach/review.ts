@@ -31,6 +31,8 @@ import { runSignals, type RunSignals } from './signals'
 /** §3.2: the review's slice, and what it must leave the Morning Coach (one full attempt plus one minimum retry). */
 export const REVIEW_SLICE_MS = 60_000
 export const COACH_RESERVE_MS = 140_000
+/** Wave 4 W16: the part of the review's slice kept for the writes after the call (the operations and the stamps). */
+export const REVIEW_WRITE_RESERVE_MS = 10_000
 /** §7.7. */
 export const REVIEW_FAILED_SUMMARY = "The review couldn't adjust the plan; it stands as it was."
 /** M7: appended to the assessment when the R16 guard dropped the operations, so the card never claims changes that were not made. */
@@ -159,7 +161,8 @@ export async function runReview(
     const started = args.now().getTime()
     if (args.deadline - started < REVIEW_SLICE_MS + COACH_RESERVE_MS) return { ...base, status: 'skipped_budget' }
 
-    const result = await deps.call(brief, output => validateReviewOps(output, ctx), started + REVIEW_SLICE_MS)
+    // W16: the call ends early enough for the writes after it to fit inside the slice, so the Morning Coach's reserve holds.
+    const result = await deps.call(brief, output => validateReviewOps(output, ctx), started + REVIEW_SLICE_MS - REVIEW_WRITE_RESERVE_MS)
     const usage = { model: result.model, input_tokens: result.inputTokens, output_tokens: result.outputTokens }
     const covered = { activities: args.runs.map(r => r.garmin_activity_id), missed: missedIds }
     if (result.kind === 'transient' || result.kind === 'error') return { ...base, ...usage, status: 'failed_retryable', error: result.error }

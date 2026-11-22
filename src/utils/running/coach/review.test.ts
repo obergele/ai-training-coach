@@ -6,7 +6,8 @@ import { PLANNER_MODEL, type CallResult } from '@/utils/planner/agent/call'
 import type { ReviewRun } from './apply-reconcile'
 import type { ReviewOutput } from './ops-schema'
 import { PLAN_CHANGED_WARNING } from './apply-ops'
-import { COACH_RESERVE_MS, PLAN_CHANGED_SUMMARY, REVIEW_FAILED_SUMMARY, REVIEW_SLICE_MS, runReview, type ReviewDeps } from './review'
+import { REVIEW_ATTEMPT_MS } from './call'
+import { COACH_RESERVE_MS, PLAN_CHANGED_SUMMARY, REVIEW_FAILED_SUMMARY, REVIEW_SLICE_MS, REVIEW_WRITE_RESERVE_MS, runReview, type ReviewDeps } from './review'
 import type { ReviewData } from './review-load'
 import { PLAN, VOLUME, op, withQuality } from './__fixtures__/review-context'
 
@@ -56,7 +57,8 @@ describe('runReview (§7.1, §7.7, §11)', () => {
         expect(updates).toEqual([{ workout_id: '2026-03-16:1', actual: expect.objectContaining({ work_source: 'structure', pace_at_hr: 358, softened: false }) }])
         expect(vi.mocked(d.writeSignals).mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(d.call).mock.invocationCallOrder[0])
         const [brief, , deadline] = vi.mocked(d.call).mock.calls[0]
-        expect(deadline).toBe(NOW.getTime() + REVIEW_SLICE_MS)
+        // W16: the writes after the call are kept inside the slice.
+        expect(deadline).toBe(NOW.getTime() + REVIEW_SLICE_MS - REVIEW_WRITE_RESERVE_MS)
         expect(brief.reviewed.map(r => r.workout?.id)).toEqual(['2026-03-16:1'])
         expect(out.signals).toEqual([{ garmin_activity_id: 1, signals: expect.objectContaining({ reps: 3 }) }])
         expect(d.stamp).toHaveBeenCalledWith(DB, 'u', { activities: [1], missed: [] }, NOW.toISOString())
@@ -78,6 +80,10 @@ describe('runReview (§7.1, §7.7, §11)', () => {
         expect(d.call).not.toHaveBeenCalled()
         expect(d.stamp).not.toHaveBeenCalled()
         expect(d.writeSignals).toHaveBeenCalledTimes(1)
+    })
+
+    it('still leaves one full attempt inside the slice after the write reserve (W16)', () => {
+        expect(REVIEW_SLICE_MS - REVIEW_WRITE_RESERVE_MS).toBeGreaterThanOrEqual(REVIEW_ATTEMPT_MS)
     })
 
     it('fails final after two invalid answers: nothing applied, everything stamped (§7.7)', async () => {
