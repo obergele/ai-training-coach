@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { PASSWORD, addActivityType, checkStackIsUp, makeAdminClient, signIn } from '@/test/competition-fixtures'
 import { persistPlanRows } from '@/app/plan/persist-plan'
-import { retirePlanFrom, retirePlanRows } from './plan-rows'
+import { retirePlanFrom, retirePlanRows, sweepRetiredRows } from './plan-rows'
 
 const stackIsUp = await checkStackIsUp()
 
@@ -143,5 +143,26 @@ describe.skipIf(!stackIsUp)('plan rows: cancel instead of delete', () => {
         expect(await retirePlanFrom(user, userId, '2026-10-06')).toEqual({})
 
         expect(await rows()).toEqual([{ id: withWorkout, planned_date: '2026-10-07', source: 'manual', status: 'cancelled' }])
+    })
+
+    it('sweeps a cancelled row an earlier failure left without a copy when it next retires (U4)', async () => {
+        // An earlier retire whose cancel landed and whose delete failed: cancelled, no event, no workout.
+        await addRow({ planned_date: '2026-10-07', status: 'cancelled' })
+        const retiring = await addRow({ planned_date: '2026-10-08' })
+
+        expect(await retirePlanRows(user, userId, [retiring])).toEqual({})
+
+        expect(await rows()).toEqual([])
+    })
+
+    it('sweepRetiredRows deletes only the cancelled rows that hold neither a calendar event nor a workout (U4)', async () => {
+        await addRow({ planned_date: '2026-10-07', status: 'cancelled' })
+        const withEvent = await addRow({ planned_date: '2026-10-08', status: 'cancelled', google_event_id: 'evt-5' })
+        const withWorkout = await addRow({ planned_date: '2026-10-09', status: 'cancelled', garmin_workout_id: 503 })
+        const planned = await addRow({ planned_date: '2026-10-10' })
+
+        expect(await sweepRetiredRows(user, userId)).toEqual({})
+
+        expect((await rows()).map(r => r.id)).toEqual([withEvent, withWorkout, planned])
     })
 })

@@ -597,6 +597,22 @@ describe.skipIf(!stackIsUp)('syncWorkoutsToGarmin', () => {
         expect([...garmin.schedules.entries()]).toEqual([[sent.garmin_schedule_id, { workoutId: sent.garmin_workout_id, date: '2026-11-24' }]])
     })
 
+    it('deletes a row retired while its workout was being removed, once it holds no copy (U4)', async () => {
+        const id = await addRun('2026-11-24')
+        await sync()
+        await setSending(false)
+        garmin.onDelete(async () => {
+            // The manual planner retires the session meanwhile: it holds a workout, so it is only cancelled.
+            await user.from('planned_sessions').update({ status: 'cancelled' }).eq('id', id)
+        })
+
+        expect(await sync()).toMatchObject({ status: 'synced', removed: 1 })
+
+        expect(await row(id)).toBeNull()
+        expect(garmin.workouts.size).toBe(0)
+        expect(garmin.schedules.size).toBe(0)
+    })
+
     describe('with nothing to do', () => {
         const zero = { created: 0, recreated: 0, removed: 0, skipped: 0 }
 

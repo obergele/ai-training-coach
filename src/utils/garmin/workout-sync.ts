@@ -4,6 +4,7 @@ import { errorStatus } from './client'
 import { SupabaseTokenStore } from './token-store'
 import { planWatchSync, watchWindowEnd, WATCH_ROW_COLUMNS, type WatchRow } from './watch-plan'
 import { LOST, watchStamps } from './watch-stamps'
+import { sweepRetiredRows } from '@/utils/planner/plan-rows'
 import { toGarminWorkout, type GarminWorkout, type PayloadWorkout } from './workout-payload'
 
 /**
@@ -226,25 +227,22 @@ export async function syncWorkoutsToGarmin(supabase: SupabaseClient, userId: str
             if (outOfTime()) return fail('watch: out of time')
             const problem = await removeFromGarmin(row)
             if (problem) return fail(problem)
-            // W3: a cancelled row goes once the calendar is done with it too. V3: either write only while
-            // the row still holds the workout just removed and (Wave 5, final review) the schedule entry
-            // read with it; one another run has stamped since stays tracked, and a later run removes it.
-            if (row.status === 'cancelled' && row.google_event_id === null) {
-                const base = supabase.from('planned_sessions').delete()
-                    .eq('id', row.id).eq('user_id', userId).eq('garmin_workout_id', row.garmin_workout_id!)
-                const query = row.garmin_schedule_id === null ? base.is('garmin_schedule_id', null) : base.eq('garmin_schedule_id', row.garmin_schedule_id)
-                const { error } = await query
-                if (error) return fail(`planned_sessions delete: ${error.code}`)
-            } else {
-                const cleared = await clearStamp(row)
-                if (cleared !== null) {
-                    // U3: the workout is gone from Garmin, and the row, changed by another run since it was read, may still name it.
-                    const stale = await markStale(row.id, row.garmin_workout_id!)
-                    if (cleared !== LOST) return fail(stale ? `${cleared}; ${stale}` : cleared)
-                    if (stale) return fail(stale)
-                }
+            // V3: the ids are cleared only while the row still holds the workout just removed and the entry read
+            // with it (Wave 5, final review). A row another run has stamped since stays tracked, and a later run
+            // removes it; U3 marks it stale meanwhile.
+            const cleared = await clearStamp(row)
+            if (cleared !== null) {
+                const stale = await markStale(row.id, row.garmin_workout_id!)
+                if (cleared !== LOST) return fail(stale ? `${cleared}; ${stale}` : cleared)
+                if (stale) return fail(stale)
             }
             counts.removed += 1
+        }
+        // W3, U4: a cancelled row goes once neither reconcile holds a copy. The sweep decides on the rows as they
+        // are now, so a row cancelled while its workout was being removed goes too.
+        if (work.remove.length > 0) {
+            const swept = await sweepRetiredRows(supabase, userId)
+            if (swept.error) return fail(swept.error)
         }
         for (const row of work.recreate) {
             if (outOfTime()) return fail('watch: out of time')
