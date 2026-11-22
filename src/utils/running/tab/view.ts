@@ -225,6 +225,6 @@ export function buildRunningView(input: ViewInput): RunningView {
         weeks: weekViews(own, plan, thisMonday),
         chart: weeklyDistanceSeries(input.runs, own, plan, today),
         form,
-        review: reviewView(input.reviews, input.workouts, input.timezone),
+        review: reviewView(input.reviews, input.workouts, input.timezone, today),
     }
 }

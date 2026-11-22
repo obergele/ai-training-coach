@@ -2,6 +2,7 @@ import { format, parseISO } from 'date-fns'
 import { formatInTimeZone } from 'date-fns-tz'
 import type { AppliedOp } from '@/utils/running/coach/ops'
 import type { AppliedStep } from '@/utils/running/coach/reconcile'
+import { addDays } from '@/utils/running/plan/season'
 import { dayLabel, formatKm } from './format'
 
 /**
@@ -15,10 +16,18 @@ export type ReviewRow = { status: string; summary: string | null; applied: (Appl
 export type ReviewView = { when: string | null; summary: string | null; changes: string[]; status: string | null } | null
 type WorkoutRef = { id: string; title: string; week_start: string }
 
+/** W17: the status line names the day the review ran: "Today's", "Yesterday's" or the weekday's. */
 export const REVIEW_STATUS_LINE = {
-    skipped_budget: "This morning's review ran out of time. It runs again when the coach next plans, or when you tap Review my run.",
-    failed_retryable: "This morning's review couldn't finish. It runs again when the coach next plans, or when you tap Review my run.",
+    skipped_budget: (day: string) => `${day} review ran out of time. It runs again when the coach next plans, or when you tap Review my run.`,
+    failed_retryable: (day: string) => `${day} review couldn't finish. It runs again when the coach next plans, or when you tap Review my run.`,
 } as const
+
+export function reviewDay(startedAt: string, today: string, timezone: string): string {
+    const date = formatInTimeZone(startedAt, timezone, 'yyyy-MM-dd')
+    if (date === today) return "Today's"
+    if (date === addDays(today, -1)) return "Yesterday's"
+    return `${formatInTimeZone(startedAt, timezone, 'EEEE')}'s`
+}
 
 const REANCHOR_SKIPPED: Record<Extract<AppliedStep, { step: 'reanchor_skipped' }>['reason'], string | null> = {
     'no 5 km of laps': "Your time trial didn't change your fitness: its laps hold no 5 km stretch",
@@ -74,11 +83,11 @@ export function stepWords(step: AppliedStep | AppliedOp, workoutOf: (id: string)
 }
 
 /** `rows` newest first: the stage's rows that reviewed, failed or were skipped (the loader leaves out no_plan and nothing_to_review). */
-export function reviewView(rows: readonly ReviewRow[], workouts: readonly WorkoutRef[], timezone: string): ReviewView {
+export function reviewView(rows: readonly ReviewRow[], workouts: readonly WorkoutRef[], timezone: string, today: string): ReviewView {
     const latest = rows.find(r => r.status === 'done' || r.status === 'failed_final') ?? null
     const newest = rows[0]
     const pending = newest && (newest.status === 'skipped_budget' || newest.status === 'failed_retryable') && (!latest || newest.started_at > latest.started_at)
-        ? newest.status
+        ? newest
         : null
     if (!latest && !pending) return null
     const byId = new Map(workouts.map(w => [w.id, w]))
@@ -87,6 +96,6 @@ export function reviewView(rows: readonly ReviewRow[], workouts: readonly Workou
         when: latest ? formatInTimeZone(latest.started_at, timezone, 'EEE d MMM, HH:mm') : null,
         summary: latest?.summary ?? null,
         changes,
-        status: pending ? REVIEW_STATUS_LINE[pending] : null,
+        status: pending ? REVIEW_STATUS_LINE[pending.status as 'skipped_budget' | 'failed_retryable'](reviewDay(pending.started_at, today, timezone)) : null,
     }
 }

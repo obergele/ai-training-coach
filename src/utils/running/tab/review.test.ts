@@ -1,7 +1,8 @@
 import { describe, it, expect } from 'vitest'
-import { REVIEW_STATUS_LINE, reviewView, stepWords, type ReviewRow } from './review'
+import { REVIEW_STATUS_LINE, reviewDay, reviewView, stepWords, type ReviewRow } from './review'
 
 const TZ = 'Europe/Helsinki'
+const TODAY = '2026-11-22'
 const WORKOUTS = [{ id: 'w1', title: '4×4 min', week_start: '2026-11-09' }]
 const workoutOf = (id: string) => WORKOUTS.find(w => w.id === id) ?? null
 const row = (over: Partial<ReviewRow>): ReviewRow => ({ status: 'done', summary: 'A good week.', applied: [], started_at: '2026-11-21T06:14:00Z', ...over })
@@ -43,12 +44,12 @@ describe('stepWords (R22)', () => {
 
 describe('reviewView (§9.2 item 3, R21)', () => {
     it('is null before any review ran', () => {
-        expect(reviewView([], WORKOUTS, TZ)).toBeNull()
+        expect(reviewView([], WORKOUTS, TZ, TODAY)).toBeNull()
     })
 
     it('shows the latest review that ran: when, its summary, and what changed, each once', () => {
         const held = { step: 'held' as const, garmin_activity_id: 1, reason: 'race_day' as const }
-        const view = reviewView([row({ applied: [{ step: 'match', garmin_activity_id: 1, workout_id: 'w1', via: 'week' }, held, held, { step: 'missed', workout_id: 'w1' }] })], WORKOUTS, TZ)
+        const view = reviewView([row({ applied: [{ step: 'match', garmin_activity_id: 1, workout_id: 'w1', via: 'week' }, held, held, { step: 'missed', workout_id: 'w1' }] })], WORKOUTS, TZ, TODAY)
         expect(view).toEqual({
             when: 'Sat 21 Nov, 08:14',
             summary: 'A good week.',
@@ -57,16 +58,27 @@ describe('reviewView (§9.2 item 3, R21)', () => {
         })
     })
 
-    it('adds a status line when a later run was skipped or failed, and shows only that before any review ran', () => {
+    it('adds a status line naming the day when a later run was skipped or failed, and shows only that before any review ran (W17)', () => {
         const rows = [row({ status: 'failed_retryable', summary: null, started_at: '2026-11-22T06:10:00Z' }), row({})]
-        expect(reviewView(rows, WORKOUTS, TZ)).toMatchObject({ summary: 'A good week.', status: REVIEW_STATUS_LINE.failed_retryable })
-        expect(reviewView([row({ status: 'skipped_budget', summary: null })], WORKOUTS, TZ)).toEqual({
-            when: null, summary: null, changes: [], status: REVIEW_STATUS_LINE.skipped_budget,
+        expect(reviewView(rows, WORKOUTS, TZ, TODAY)).toMatchObject({
+            summary: 'A good week.',
+            status: "Today's review couldn't finish. It runs again when the coach next plans, or when you tap Review my run.",
         })
+        expect(reviewView([row({ status: 'skipped_budget', summary: null })], WORKOUTS, TZ, TODAY)).toEqual({
+            when: null, summary: null, changes: [], status: REVIEW_STATUS_LINE.skipped_budget("Yesterday's"),
+        })
+    })
+
+    it('names the day a review ran in the planner timezone (W17)', () => {
+        expect(reviewDay('2026-11-22T06:10:00Z', TODAY, TZ)).toBe("Today's")
+        // 22:30 UTC on the 21st is 00:30 on the 22nd in Helsinki.
+        expect(reviewDay('2026-11-21T22:30:00Z', TODAY, TZ)).toBe("Today's")
+        expect(reviewDay('2026-11-21T06:10:00Z', TODAY, TZ)).toBe("Yesterday's")
+        expect(reviewDay('2026-11-19T06:10:00Z', TODAY, TZ)).toBe("Thursday's")
     })
 
     it('shows a review that could not adjust the plan by its own summary', () => {
         const summary = "The review couldn't adjust the plan; it stands as it was."
-        expect(reviewView([row({ status: 'failed_final', summary })], WORKOUTS, TZ)).toMatchObject({ summary, changes: [], status: null })
+        expect(reviewView([row({ status: 'failed_final', summary })], WORKOUTS, TZ, TODAY)).toMatchObject({ summary, changes: [], status: null })
     })
 })

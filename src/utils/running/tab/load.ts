@@ -42,17 +42,29 @@ async function loadRuns(supabase: SupabaseClient, userId: string, from: string, 
     return (data ?? []).map(r => ({ date: formatInTimeZone(r.started_at as string, timezone, 'yyyy-MM-dd'), km: Number(r.distance_km ?? 0) }))
 }
 
-/** The stage's rows that reviewed, failed or were skipped, newest first: the card needs the latest of each (R21). */
+/**
+ * The two rows the card needs (R21, Wave 4 W18): the newest of the four statuses, for the status line,
+ * and the latest review that ran, for the summary. Read separately, so newer skipped or failed rows
+ * never push the latest review out of a shared limit. Newest first.
+ */
 async function loadReviews(supabase: SupabaseClient, userId: string): Promise<ReviewRow[]> {
-    const { data, error } = await supabase
+    const read = (statuses: string[]) => supabase
         .from('running_reviews')
         .select('status, summary, applied, started_at')
         .eq('user_id', userId)
-        .in('status', ['done', 'failed_final', 'skipped_budget', 'failed_retryable'])
+        .in('status', statuses)
         .order('started_at', { ascending: false })
-        .limit(5)
-    if (error) throw new Error(`running_reviews read: ${error.code}`)
-    return (data ?? []) as ReviewRow[]
+        .limit(1)
+    const [newest, latest] = await Promise.all([
+        read(['done', 'failed_final', 'skipped_budget', 'failed_retryable']),
+        read(['done', 'failed_final']),
+    ])
+    if (newest.error) throw new Error(`running_reviews read: ${newest.error.code}`)
+    if (latest.error) throw new Error(`running_reviews read: ${latest.error.code}`)
+    const first = (newest.data ?? []) as ReviewRow[]
+    const ran = (latest.data ?? []) as ReviewRow[]
+    // When the newest row is itself the latest review, one row says it all.
+    return first.length > 0 && (first[0].status === 'done' || first[0].status === 'failed_final') ? first : [...first, ...ran]
 }
 
 export async function loadRunningView(supabase: SupabaseClient, userId: string, today: string, timezone: string): Promise<RunningView> {

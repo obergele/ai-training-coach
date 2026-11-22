@@ -84,4 +84,21 @@ describe.skipIf(!stackIsUp)('loadRunningView', () => {
             logged.mockRestore()
         }
     })
+
+    it('keeps the latest review on the card behind any number of newer skipped or failed rows (W18)', async () => {
+        // The plan from the earlier test is still there; the review rows below are this test's.
+        const done = await admin.from('running_reviews').insert({
+            user_id: userId, run_date: '2026-11-20', status: 'done', summary: 'The one that counts.', applied: [], started_at: '2026-11-20T06:00:00Z',
+        })
+        expect(done.error).toBeNull()
+        const failed = await admin.from('running_reviews').insert(Array.from({ length: 6 }, (_, i) => ({
+            user_id: userId, run_date: TODAY, status: 'failed_retryable', applied: [], started_at: `${TODAY}T0${i + 1}:00:00Z`,
+        })))
+        expect(failed.error).toBeNull()
+        // The earlier test's done review ("Fine.", today 06:00) is newer than 20 Nov, so delete it first.
+        await admin.from('running_reviews').delete().eq('user_id', userId).eq('summary', 'Fine.')
+
+        const view = await loadRunningView(user, userId, TODAY, TZ)
+        expect(view.review).toMatchObject({ summary: 'The one that counts.', status: expect.stringContaining("couldn't finish") })
+    })
 })
