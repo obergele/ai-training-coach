@@ -1,12 +1,15 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { retirePlanRows } from '@/utils/planner/plan-rows'
-import type { AppliedChanges, PlanDiff, PlanRow } from './types'
+import type { AppliedChanges, PlanDiff } from './types'
 
 /**
  * Performs diffPlan's verdict (spec §7.1). Cancels first, so a moved session
  * never briefly coexists with the row it replaces; then updates, each of
  * which bumps updated_at through the Wave 1 trigger (that bump is how the
  * calendar reconcile finds it); then inserts.
+ *
+ * The cancels pass ids only: retirePlanRows decides on each row as it is now,
+ * not as the run read it before its Claude call (Wave 5, final review).
  *
  * Not atomic: a failure part-way leaves a partly applied plan, and the run
  * records failed_retryable. The next run diffs against whatever is there,
@@ -16,19 +19,8 @@ export async function applyPlanDiff(
     supabase: SupabaseClient,
     userId: string,
     diff: PlanDiff,
-    saved: PlanRow[],
 ): Promise<{ ok: true; changes: AppliedChanges } | { ok: false; error: string }> {
-    const byId = new Map(saved.map(row => [row.id, row]))
-
-    const retired = await retirePlanRows(
-        supabase,
-        userId,
-        diff.cancel.map(id => ({
-            id,
-            google_event_id: byId.get(id)?.google_event_id ?? null,
-            garmin_workout_id: byId.get(id)?.garmin_workout_id ?? null,
-        })),
-    )
+    const retired = await retirePlanRows(supabase, userId, diff.cancel)
     if (retired.error) return { ok: false, error: retired.error }
 
     for (const { id, patch } of diff.update) {

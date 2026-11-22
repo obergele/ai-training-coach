@@ -31,6 +31,7 @@ function fakeGarmin() {
     let next = 1000
     let afterCreate: (() => Promise<void>) | null = null
     let afterSchedule: (() => Promise<void>) | null = null
+    let afterDelete: (() => Promise<void>) | null = null
     let refreshStatus = 200
 
     async function handle(url: URL, init?: RequestInit): Promise<Response> {
@@ -60,7 +61,9 @@ function fakeGarmin() {
         }
         const workout = /^\/workout-service\/workout\/(\d+)$/.exec(path)
         if (workout && method === 'DELETE') {
-            return workouts.delete(Number(workout[1])) ? new Response(null, { status: 204 }) : json({ message: 'gone' }, 404)
+            const deleted = workouts.delete(Number(workout[1]))
+            if (deleted && afterDelete) await afterDelete()
+            return deleted ? new Response(null, { status: 204 }) : json({ message: 'gone' }, 404)
         }
         return json({ message: 'unrouted' }, 500)
     }
@@ -76,6 +79,8 @@ function fakeGarmin() {
         onCreate(fn: () => Promise<void>) { afterCreate = fn },
         /** Runs once after each schedule POST is stored, before its answer goes back. */
         onSchedule(fn: () => Promise<void>) { afterSchedule = fn },
+        /** Runs after each workout DELETE that found its workout, before its answer goes back. */
+        onDelete(fn: () => Promise<void>) { afterDelete = fn },
         /** What diauth.garmin.com answers a token refresh with. */
         refreshAnswers(status: number) { refreshStatus = status },
         /** A workout and its schedule entry already on Garmin, as an earlier run left them. */
@@ -92,6 +97,39 @@ function fakeGarmin() {
             })
         },
     }
+}
+
+/**
+ * The user's client, except that its `nth` update of planned_sessions (1-based) answers with a database
+ * error instead of reaching Postgres. Every other call goes through untouched.
+ */
+function failingNthUpdate(client: SupabaseClient, nth: number): SupabaseClient {
+    let updates = 0
+    const failed = { data: null, error: { code: 'XX000', message: 'injected' } }
+    // A query chain that takes any filter and resolves to the failure.
+    const chain: object = new Proxy({}, {
+        get: (_target, prop) => (prop === 'then' ? (resolve: (value: typeof failed) => unknown) => resolve(failed) : () => chain),
+    })
+    /** A property of `obj`, with a method bound to `obj` itself: the client and its builders keep their own state. */
+    const own = (obj: object, prop: string | symbol): unknown => {
+        const value: unknown = Reflect.get(obj, prop)
+        return typeof value === 'function' ? value.bind(obj) : value
+    }
+    return new Proxy(client, {
+        get(target, prop) {
+            if (prop !== 'from') return own(target, prop)
+            return (table: string) => {
+                const builder = target.from(table)
+                if (table !== 'planned_sessions') return builder
+                return new Proxy(builder, {
+                    get(b, p) {
+                        if (p !== 'update') return own(b, p)
+                        return (...args: unknown[]) => (++updates === nth ? chain : Reflect.apply(b.update, b, args))
+                    },
+                })
+            }
+        },
+    })
 }
 
 describe.skipIf(!stackIsUp)('syncWorkoutsToGarmin', () => {
@@ -364,6 +402,131 @@ describe.skipIf(!stackIsUp)('syncWorkoutsToGarmin', () => {
 
         expect(await sync({ client: null })).toMatchObject({ status: 'synced', created: 1 })
         expect(Date.parse(await stampOf())).toBeGreaterThan(Date.parse(before))
+    })
+
+    it('takes a fresh workout back off Garmin when its first stamp fails, leaving nothing untracked (V4)', async () => {
+        const id = await addRun('2026-11-24')
+
+        expect(await syncWorkoutsToGarmin(failingNthUpdate(user, 1), userId, { today: TODAY, client: newClient() }))
+            .toEqual({ status: 'error', message: 'planned_sessions stamp: XX000', created: 0, recreated: 0, removed: 0, skipped: 0 })
+        expect(garmin.workouts.size).toBe(0)
+        expect(garmin.calls.some(c => c.method === 'POST' && c.path.startsWith('/workout-service/schedule/'))).toBe(false)
+        expect(await row(id)).toMatchObject({ garmin_workout_id: null })
+    })
+
+    it('takes the entry and then the workout back off when the second stamp fails; the next run sends the session again (V4)', async () => {
+        const id = await addRun('2026-11-24')
+
+        expect(await syncWorkoutsToGarmin(failingNthUpdate(user, 2), userId, { today: TODAY, client: newClient() }))
+            .toMatchObject({ status: 'error', message: 'planned_sessions stamp: XX000' })
+        expect(garmin.workouts.size).toBe(0)
+        expect(garmin.schedules.size).toBe(0)
+        expect(garmin.calls.filter(c => c.method === 'DELETE').map(c => c.path.split('/')[2])).toEqual(['schedule', 'workout'])
+
+        // The row holds an id Garmin no longer has: its delete answers 404, which counts as gone (W2).
+        expect(await sync()).toMatchObject({ status: 'synced', recreated: 1 })
+        const sent = (await row(id))!
+        expect(garmin.workouts.has(sent.garmin_workout_id)).toBe(true)
+        expect(garmin.schedules.get(sent.garmin_schedule_id)).toEqual({ workoutId: sent.garmin_workout_id, date: '2026-11-24' })
+    })
+
+    it('withdraws its own workout when another run stamped the session first, and keeps the winner (V3)', async () => {
+        const id = await addRun('2026-11-24')
+        garmin.seed(777, 778, '2026-11-24')
+        garmin.onCreate(async () => {
+            // Another run (the switch, a morning run) sends the same session while this one waits on Garmin.
+            const { data } = await admin.from('planned_sessions').select('updated_at').eq('id', id).single()
+            await admin.from('planned_sessions').update({ garmin_workout_id: 777, garmin_schedule_id: 778, garmin_synced_at: data!.updated_at }).eq('id', id)
+        })
+
+        expect(await sync()).toEqual({ status: 'synced', created: 0, recreated: 0, removed: 0, skipped: 1 })
+        expect([...garmin.workouts.keys()]).toEqual([777])
+        expect([...garmin.schedules.keys()]).toEqual([778])
+        expect(await row(id)).toMatchObject({ garmin_workout_id: 777, garmin_schedule_id: 778 })
+    })
+
+    it('withdraws its entry and workout when another run replaced them while it scheduled (V3)', async () => {
+        const id = await addRun('2026-11-24')
+        garmin.seed(777, 778, '2026-11-24')
+        garmin.onSchedule(async () => {
+            const { data } = await admin.from('planned_sessions').select('updated_at').eq('id', id).single()
+            await admin.from('planned_sessions').update({ garmin_workout_id: 777, garmin_schedule_id: 778, garmin_synced_at: data!.updated_at }).eq('id', id)
+        })
+
+        expect(await sync()).toEqual({ status: 'synced', created: 0, recreated: 0, removed: 0, skipped: 1 })
+        expect([...garmin.workouts.keys()]).toEqual([777])
+        expect([...garmin.schedules.keys()]).toEqual([778])
+        expect(await row(id)).toMatchObject({ garmin_workout_id: 777, garmin_schedule_id: 778 })
+    })
+
+    it('never clears a workout another run stamped while it removed the old one; the next run removes that too (V3)', async () => {
+        const id = await addRun('2026-11-24')
+        await sync()
+        const old = (await row(id))!
+        await setSending(false)
+        garmin.seed(777, 778, '2026-11-24')
+        let raced = false
+        garmin.onDelete(async () => {
+            if (raced) return
+            raced = true
+            // A run that still saw sending on recreated the session meanwhile.
+            await admin.from('planned_sessions').update({ garmin_workout_id: 777, garmin_schedule_id: 778, garmin_synced_at: old.updated_at }).eq('id', id)
+        })
+
+        expect(await sync()).toMatchObject({ status: 'synced', removed: 1 })
+        expect(garmin.workouts.has(old.garmin_workout_id)).toBe(false)
+        expect(await row(id)).toMatchObject({ garmin_workout_id: 777, garmin_schedule_id: 778 })
+
+        expect(await sync()).toMatchObject({ status: 'synced', removed: 1 })
+        expect(garmin.workouts.size).toBe(0)
+        expect(garmin.schedules.size).toBe(0)
+        expect(await row(id)).toMatchObject({ garmin_workout_id: null, garmin_schedule_id: null })
+    })
+
+    /**
+     * Run A has stamped {W, null} and is scheduling W as S; this run reads {W, null} and removes W only.
+     * A's second stamp, {W, S}, lands meanwhile. The removal's write compares on the entry it read too, so
+     * it matches no row and S stays tracked (Wave 5, final review).
+     */
+    async function raceSecondStamp(session: Record<string, unknown>): Promise<string> {
+        garmin.seed(777, 778, '2026-11-24')
+        const id = await addRun('2026-11-24', { garmin_workout_id: 777, garmin_schedule_id: null, ...session })
+        let raced = false
+        garmin.onDelete(async () => {
+            if (raced) return
+            raced = true
+            const { data } = await admin.from('planned_sessions').select('updated_at').eq('id', id).single()
+            await admin.from('planned_sessions').update({ garmin_workout_id: 777, garmin_schedule_id: 778, garmin_synced_at: data!.updated_at }).eq('id', id)
+        })
+        return id
+    }
+
+    it("never clears a row whose schedule entry another run stamped while it removed the workout; the next run takes both off (final review)", async () => {
+        await setSending(false)
+        const id = await raceSecondStamp({})
+
+        expect(await sync()).toMatchObject({ status: 'synced', removed: 1 })
+        expect(garmin.workouts.has(777)).toBe(false)
+        expect(await row(id)).toMatchObject({ garmin_workout_id: 777, garmin_schedule_id: 778 })
+
+        // The entry goes; the workout answers 404, which counts as gone (W2).
+        expect(await sync()).toMatchObject({ status: 'synced', removed: 1 })
+        expect(garmin.workouts.size).toBe(0)
+        expect(garmin.schedules.size).toBe(0)
+        expect(await row(id)).toMatchObject({ garmin_workout_id: null, garmin_schedule_id: null, garmin_synced_at: null })
+    })
+
+    it("never deletes a cancelled row whose schedule entry another run stamped while it removed the workout; the next run deletes it (final review)", async () => {
+        const id = await raceSecondStamp({ status: 'cancelled', google_event_id: null })
+
+        expect(await sync()).toMatchObject({ status: 'synced', removed: 1 })
+        expect(garmin.workouts.has(777)).toBe(false)
+        expect(await row(id)).toMatchObject({ status: 'cancelled', garmin_workout_id: 777, garmin_schedule_id: 778 })
+
+        expect(await sync()).toMatchObject({ status: 'synced', removed: 1 })
+        expect(garmin.workouts.size).toBe(0)
+        expect(garmin.schedules.size).toBe(0)
+        expect(await row(id)).toBeNull()
     })
 
     describe('with nothing to do', () => {

@@ -226,6 +226,65 @@ describe('generatePlan: maintenance', () => {
     })
 })
 
+describe('generatePlan: the after-race window (Wave 5 V2)', () => {
+    // A half on 2027-04-11; maintenance starts on the after-race week, 2027-04-19, capped from a 17 km peak.
+    const AFTER: GeneratePlan = {
+        kind: 'maintenance', distance: null, goal_seconds: null, race_date: null, start_week: '2027-04-19', fitness: fitness(45, '2027-04-11'),
+        adjustments: { after_race: { peak_long_km: 17, week: '2027-04-19' } },
+    }
+    // The race plan's 16 km long run is still inside the 30-day window; the race itself is left out (§6.7).
+    const volume = { recent_weekly_km: 30, longest_30d_km: 16 }
+    const transition = generatePlan({ plan: AFTER, hr: HR, fromWeek: '2027-04-19', volume, existing: [] })
+    const longs = (drafts: readonly WorkoutDraft[]) => drafts.filter(d => d.slot === 2).map(d => d.distance_km)
+    /** The transition's rows: every week before `fromWeek` run, the rest still planned. */
+    const ranUntil = (fromWeek: string) => asRows(transition.drafts, d => (d.week_start < fromWeek ? 'completed' : 'planned'))
+
+    it('is what the transition generates: 11.5, 12.5 and 13.5 km, then a 10 km cutback', () => {
+        expect(longs(transition.drafts)).toEqual([11.5, 12.5, 13.5, 10])
+    })
+
+    it.each([
+        ['2027-04-26', [12.5, 13.5, 10]],
+        ['2027-05-03', [13.5, 10]],
+        ['2027-05-10', [10]],
+    ] as const)('regenerated from %s, keeps the long runs the transition gave', (fromWeek, want) => {
+        const again = generatePlan({ plan: AFTER, hr: HR, fromWeek, volume, existing: ranUntil(fromWeek) })
+        expect(longs(again.drafts)).toEqual(want)
+    })
+
+    it("seeds the second block from the plan's own progression when the horizon adds it during the first", () => {
+        // The stage extends during the first block's last week (§6.9's horizon): a pace block holding 13.5 km.
+        const extended = generatePlan({ plan: AFTER, hr: HR, fromWeek: '2027-05-17', volume, existing: ranUntil('2027-05-10') })
+        expect(extended.weeks[0].phase).toBe('maintenance_pace')
+        expect(longs(extended.drafts)).toEqual([13.5, 13.5, 13.5, 10])
+    })
+
+    it('still lets actual runs pull the reference down: it takes the lesser of the two', () => {
+        // Guard, green before the change too: min(12.5, 10) = 10, and a distance block adds 1 km.
+        const again = generatePlan({ plan: AFTER, hr: HR, fromWeek: '2027-05-03', volume: { ...volume, longest_30d_km: 10 }, existing: ranUntil('2027-05-03') })
+        expect(slot(again.drafts, '2027-05-03', 2)!.distance_km).toBe(11)
+    })
+
+    it('re-anchors on the 30-day longest run again once the window has passed', () => {
+        const extended = generatePlan({ plan: AFTER, hr: HR, fromWeek: '2027-05-17', volume, existing: ranUntil('2027-05-10') })
+        const rows = [...ranUntil('2027-05-17'), ...asRows(extended.drafts, d => (d.week_start < '2027-05-24' ? 'completed' : 'planned'))]
+        // Five weeks after the after-race week, every pre-race run is out of the window, so 16 km is a post-race run.
+        const later = generatePlan({ plan: AFTER, hr: HR, fromWeek: '2027-05-24', volume, existing: rows })
+        expect(slot(later.drafts, '2027-05-24', 2)!.distance_km).toBe(16)
+    })
+
+    it('takes no lead-in for a plan that starts after its after-race week, rather than recursing (final review)', () => {
+        // No code path stores this today. A lead-in from 2027-04-19 would be clamped to 2027-04-26, inside the window again.
+        const later: GeneratePlan = { ...AFTER, start_week: '2027-04-26' }
+        let plan: ReturnType<typeof generatePlan> | undefined
+        expect(() => {
+            plan = generatePlan({ plan: later, hr: HR, fromWeek: '2027-04-26', volume: { recent_weekly_km: 25, longest_30d_km: 12 }, existing: [] })
+        }).not.toThrow()
+        // The references come from the 30-day longest run, 12 km: a distance block adds 1 km a week, then cuts back.
+        expect(longs(plan!.drafts)).toEqual([13, 14, 15, 11])
+    })
+})
+
 describe('generatePlan: a winter taper or cutback after a summer long run', () => {
     // VDOT 38: E slow is 436 s/km, so the treadmill cap is 5400 / 436 = 12.385 km, floored to 12.
     const volume = { recent_weekly_km: 35, longest_30d_km: 15 }

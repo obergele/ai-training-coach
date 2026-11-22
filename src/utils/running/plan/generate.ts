@@ -1,6 +1,7 @@
 import { MAIN_SETS, maintenanceChoice, raceWeekChoices, type QualityChoice, type WeekChoice } from './catalogue'
 import {
-    EASY_MIN_KM, INTENSITY_BY_KIND, MAINTENANCE_BLOCK_WEEKS, PEAK_LONG_KM, RACE_WEEK_STRIDE_COUNT, RECOVERY_MINUTES, STRIDE_COUNT,
+    AFTER_RACE_WINDOW_WEEKS, EASY_MIN_KM, INTENSITY_BY_KIND, MAINTENANCE_BLOCK_WEEKS, PEAK_LONG_KM, RACE_WEEK_STRIDE_COUNT, RECOVERY_MINUTES,
+    STRIDE_COUNT,
 } from './constants'
 import { checkPlanInvariants, PROGRESSING } from './invariants'
 import {
@@ -27,7 +28,8 @@ import { buildZones, type LastTimePaces, type Zones } from './zones'
 /**
  * The plan generator (running plan spec §3.1, §6). Pure. It builds the
  * workouts of every week from `fromWeek` on, re-anchoring on actual runs for
- * the first of them (§6.7), and never alters a completed or missed workout:
+ * the first of them (§6.7), within the plan's own progression in the
+ * after-race window (§6.9), and never alters a completed or missed workout:
  * such a slot is kept as it is and counts toward its week's volume. Every
  * result is checked with `checkPlanInvariants`; a violation is a bug and
  * throws `PlanInvariantError`.
@@ -107,6 +109,43 @@ function qualityDraft(week: PlanWeek, choice: QualityChoice, ctx: StructureConte
 
 const weekKm = (rows: readonly { distance_km: number }[]) => Math.round(rows.reduce((s, r) => s + r.distance_km, 0) * 100) / 100
 
+/**
+ * The after-race window (spec §6.9; Wave 5 V2). For a few weeks after a race, longest_30d_km still holds
+ * the race plan's long runs (only the race itself is left out). So a maintenance generation that starts
+ * after the after-race week, and no later than AFTER_RACE_WINDOW_WEEKS after it, takes its long-run
+ * references from a lead-in instead: the same generation run from the after-race week, as if every
+ * planned long run had been run, with completed and missed long runs as they are. `refLong` is the last
+ * progressing, non-cutback long run before `fromWeek`; `prevLong` is the long run of the week before it.
+ * Null outside the window. The caller takes the lesser of each and longest_30d_km.
+ *
+ * The lead-in uses today's volume inputs, so a longest_30d_km that has fallen since the after-race week
+ * restarts its progression lower; the caller's `min` bounds the result by it anyway.
+ *
+ * Null, too, for a plan that starts after its after-race week (Wave 5, final review). generatePlan clamps
+ * `fromWeek` up to the plan's start_week, so the lead-in would start inside the window again and recurse
+ * until the stack overflowed. No code path stores such a plan today; if one ever did, it would generate
+ * without a lead-in.
+ */
+function afterRaceReferences(input: GenerateInput, fromWeek: string): { refLong: number; prevLong: number } | null {
+    const afterRace = input.plan.kind === 'maintenance' ? input.plan.adjustments?.after_race : undefined
+    if (!afterRace || afterRace.week < input.plan.start_week) return null
+    if (fromWeek <= afterRace.week || fromWeek > addWeeks(afterRace.week, AFTER_RACE_WINDOW_WEEKS)) return null
+    // This call starts at the after-race week itself, which is outside the window: it takes no lead-in of its own.
+    const lead = generatePlan({ ...input, fromWeek: afterRace.week })
+    const kept = new Map(input.existing.filter(r => r.slot === 2 && r.status !== 'planned').map(r => [r.week_start, r.distance_km]))
+    const drafted = new Map(lead.drafts.filter(d => d.slot === 2).map(d => [d.week_start, d.distance_km]))
+    let refLong = input.volume.longest_30d_km
+    let prevLong = input.volume.longest_30d_km
+    for (const week of lead.weeks) {
+        if (week.week_start >= fromWeek) break
+        const km = kept.get(week.week_start) ?? drafted.get(week.week_start)
+        if (km === undefined) continue
+        prevLong = km
+        if (PROGRESSING.includes(week.phase) && !week.cutback) refLong = km
+    }
+    return { refLong, prevLong }
+}
+
 export function generatePlan(input: GenerateInput): GenerateResult {
     const { plan } = input
     const fromWeek = input.fromWeek < plan.start_week ? plan.start_week : input.fromWeek
@@ -115,13 +154,17 @@ export function generatePlan(input: GenerateInput): GenerateResult {
     const goalPace = plan.kind === 'race' ? goalPaceOf(plan.distance!, plan.goal_seconds!) : null
     const locked = new Map(input.existing.filter(r => r.status !== 'planned').map(r => [`${r.week_start}:${r.slot}`, r]))
 
+    // V2 (Wave 5): inside the after-race window the long-run references stay within the plan's own progression.
+    const lead = afterRaceReferences(input, fromWeek)
+    const longest = input.volume.longest_30d_km
+    const refLong = lead ? Math.min(lead.refLong, longest) : longest
     const state: State = {
         first: true,
-        refLong: input.volume.longest_30d_km,
+        refLong,
         refEasy: null,
         lastFullKm: input.volume.recent_weekly_km,
         prevKm: input.volume.recent_weekly_km,
-        prevLong: input.volume.longest_30d_km,
+        prevLong: lead ? Math.min(lead.prevLong, longest) : longest,
         peak: null,
     }
 
@@ -211,7 +254,8 @@ export function generatePlan(input: GenerateInput): GenerateResult {
     const violations = checkPlanInvariants(whole, {
         plan: { kind: plan.kind, distance: plan.distance, race_date: plan.race_date, start_week: plan.start_week, restarts: rhythmRestarts(plan.adjustments) },
         fromWeek,
-        volume: input.volume,
+        // V2: invariant 2 checks the reference this generation actually started from.
+        volume: { ...input.volume, longest_30d_km: refLong },
         treadmillCapKm: tmCap,
         previous: input.existing,
         previousRace: null,

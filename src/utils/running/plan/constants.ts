@@ -155,6 +155,11 @@ export const MAINTENANCE_LONG_STEP_KM = 1
 export const MAINTENANCE_EASY_STEP_KM = 0.5
 export const MAINTENANCE_EASY_MAX_KM = 10
 export const AFTER_RACE_LONG_FACTOR = 0.7
+/**
+ * Wave 5 V2: a maintenance generation that starts after the after-race week, and no later than this many weeks
+ * after it, takes its long-run references from the plan's own progression (spec §6.9, the after-race window).
+ */
+export const AFTER_RACE_WINDOW_WEEKS = 4
 export const MAINTENANCE_HORIZON_WEEKS = 4
 export const MAINTENANCE_EXTEND_BELOW_WEEKS = 2
 

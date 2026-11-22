@@ -13,7 +13,22 @@ describe('WatchSwitch (W11)', () => {
         await userEvent.click(toggle())
         expect(onSetAction).toHaveBeenCalledWith({ on: true })
         expect(toggle()).toHaveAttribute('aria-checked', 'true')
-        expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+        expect(screen.getByRole('alert')).toBeEmptyDOMElement()
+    })
+
+    it('keeps both live regions mounted and empty until there is something to say, so a screen reader announces it (Wave 5 V7)', async () => {
+        const warning = "Saved, but Garmin isn't connected, so no runs were sent to your watch."
+        render(<WatchSwitch on={false} onSetAction={vi.fn().mockResolvedValue({ ok: true, warning })} />)
+        const status = screen.getByRole('status')
+        const alert = screen.getByRole('alert')
+        expect(status).toBeEmptyDOMElement()
+        expect(alert).toBeEmptyDOMElement()
+
+        await userEvent.click(toggle())
+        await waitFor(() => expect(status).toHaveTextContent(warning))
+        // The same nodes, not new ones: a region mounted together with its text is often not announced.
+        expect(screen.getByRole('status')).toBe(status)
+        expect(screen.getByRole('alert')).toBe(alert)
     })
 
     it('toggles from a tap anywhere on its row, which is at least 44 px tall', async () => {
@@ -30,7 +45,7 @@ describe('WatchSwitch (W11)', () => {
         const warning = "Saved, but Garmin isn't connected, so no runs were sent to your watch."
         render(<WatchSwitch on={false} onSetAction={vi.fn().mockResolvedValue({ ok: true, warning })} />)
         await userEvent.click(toggle())
-        expect(await screen.findByRole('status')).toHaveTextContent(warning)
+        await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(warning))
         expect(toggle()).toHaveAttribute('aria-checked', 'true')
     })
 
@@ -41,13 +56,13 @@ describe('WatchSwitch (W11)', () => {
         render(<WatchSwitch on={false} onSetAction={onSetAction} />)
 
         await userEvent.click(toggle())
-        expect(await screen.findByRole('alert')).toHaveTextContent('Save a goal or start a maintenance plan first.')
+        await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Save a goal or start a maintenance plan first.'))
         expect(toggle()).toHaveAttribute('aria-checked', 'false')
         // The switch is disabled while the save runs; the transition can end a tick after the alert renders.
         await waitFor(() => expect(toggle()).toBeEnabled())
 
         await userEvent.click(toggle())
-        expect(await screen.findByRole('alert')).toHaveTextContent(RUNNING_SAVE_FAILED)
+        await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(RUNNING_SAVE_FAILED))
         expect(toggle()).toHaveAttribute('aria-checked', 'false')
     })
 })

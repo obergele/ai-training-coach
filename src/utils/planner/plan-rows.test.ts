@@ -48,10 +48,7 @@ describe.skipIf(!stackIsUp)('plan rows: cancel instead of delete', () => {
         const withEvent = await addRow({ planned_date: '2026-10-07', google_event_id: 'evt-1' })
         const without = await addRow({ planned_date: '2026-10-08' })
 
-        expect(await retirePlanRows(user, userId, [
-            { id: withEvent, google_event_id: 'evt-1', garmin_workout_id: null },
-            { id: without, google_event_id: null, garmin_workout_id: null },
-        ])).toEqual({})
+        expect(await retirePlanRows(user, userId, [withEvent, without])).toEqual({})
 
         expect(await rows()).toEqual([{ id: withEvent, planned_date: '2026-10-07', source: 'manual', status: 'cancelled' }])
     })
@@ -111,12 +108,32 @@ describe.skipIf(!stackIsUp)('plan rows: cancel instead of delete', () => {
         const withWorkout = await addRow({ planned_date: '2026-10-07', garmin_workout_id: 501 })
         const plain = await addRow({ planned_date: '2026-10-08' })
 
-        expect(await retirePlanRows(user, userId, [
-            { id: withWorkout, google_event_id: null, garmin_workout_id: 501 },
-            { id: plain, google_event_id: null, garmin_workout_id: null },
-        ])).toEqual({})
+        expect(await retirePlanRows(user, userId, [withWorkout, plain])).toEqual({})
 
         expect(await rows()).toEqual([{ id: withWorkout, planned_date: '2026-10-07', source: 'manual', status: 'cancelled' }])
+    })
+
+    it('keeps a row that gained a workout after the caller read it: cancelled, not deleted (Wave 5, final review)', async () => {
+        const id = await addRow({ planned_date: '2026-10-07' })
+        // The caller's read, before its Claude call: no event, no workout.
+        const { data: read } = await user.from('planned_sessions').select('id, google_event_id, garmin_workout_id').eq('id', id).single()
+        expect(read).toEqual({ id, google_event_id: null, garmin_workout_id: null })
+        // The watch switch's reconcile stamps the row meanwhile.
+        const stamped = await admin.from('planned_sessions').update({ garmin_workout_id: 601 }).eq('id', id)
+        expect(stamped.error).toBeNull()
+
+        expect(await retirePlanRows(user, userId, [read!.id as string])).toEqual({})
+
+        const { data } = await user.from('planned_sessions').select('id, status, garmin_workout_id').eq('user_id', userId)
+        expect(data).toEqual([{ id, status: 'cancelled', garmin_workout_id: 601 }])
+    })
+
+    it('deletes a row that holds neither a calendar event nor a workout when it is retired', async () => {
+        const id = await addRow({ planned_date: '2026-10-07' })
+
+        expect(await retirePlanRows(user, userId, [id])).toEqual({})
+
+        expect(await rows()).toEqual([])
     })
 
     it('retirePlanFrom sees the watch workout too (W3)', async () => {
