@@ -1,8 +1,10 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { PASSWORD, addActivityType, checkStackIsUp, makeAdminClient, signIn } from '@/test/competition-fixtures'
+import { PLAN_EVENT_TAG } from '@/utils/google/calendar'
 import { encryptToken } from '@/utils/google/token-crypto'
 import { syncPlanToCalendar } from './calendar-sync'
+import { ORPHAN_GRACE_MINUTES } from './calendar-orphans'
 
 process.env.TOKEN_ENCRYPTION_KEY = Buffer.alloc(32, 5).toString('base64')
 
@@ -11,7 +13,15 @@ const realFetch = globalThis.fetch
 const TODAY = '2026-10-06'
 const ZONE = 'Europe/Helsinki'
 
-type FakeEvent = { id: string; summary?: string; description?: string; start: { dateTime: string }; end: { dateTime: string } }
+type FakeEvent = {
+    id: string
+    summary?: string
+    description?: string
+    start: { dateTime: string }
+    end: { dateTime: string }
+    created?: string
+    extendedProperties?: { private?: Record<string, string> }
+}
 
 const json = (body: unknown, status = 200) =>
     new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
@@ -24,6 +34,8 @@ function fakeGoogle() {
     let postsAllowed = Infinity
     let afterDelete: (() => Promise<void>) | null = null
     let afterInsert: (() => Promise<void>) | null = null
+    let afterPatch: (() => Promise<void>) | null = null
+    let deleteFailure: number | null = null
 
     async function handle(url: URL, init?: RequestInit): Promise<Response> {
         const method = init?.method ?? 'GET'
@@ -31,21 +43,31 @@ function fakeGoogle() {
         const match = /\/events\/([^/]+)$/.exec(url.pathname)
         const id = match ? decodeURIComponent(match[1]) : null
         calls.push({ method, id, body })
-        if (method === 'GET') return json({ items: [...events.values()] })
+        if (method === 'GET') {
+            const tag = url.searchParams.get('privateExtendedProperty')
+            if (tag === null) return json({ items: [...events.values()] })
+            const [key, value] = tag.split('=')
+            return json({ items: [...events.values()].filter(e => e.extendedProperties?.private?.[key] === value) })
+        }
         if (method === 'POST') {
             if (postsAllowed-- <= 0) return json({ error: { message: 'Backend Error' } }, 500)
-            const created = { id: `evt-${nextId++}`, ...(body as Omit<FakeEvent, 'id'>) }
+            const created = { id: `evt-${nextId++}`, ...(body as Omit<FakeEvent, 'id'>), created: new Date().toISOString() }
             events.set(created.id, created)
             if (afterInsert) await afterInsert()
             return json(created)
         }
         if (method === 'PATCH' && id) {
             const existing = events.get(id)
-            if (!existing) return json({ error: { message: 'Not Found' } }, 404)
-            events.set(id, { ...existing, ...(body as Partial<FakeEvent>) })
-            return json(events.get(id))
+            if (existing) events.set(id, { ...existing, ...(body as Partial<FakeEvent>) })
+            if (afterPatch) await afterPatch()
+            return existing ? json(events.get(id)) : json({ error: { message: 'Not Found' } }, 404)
         }
         if (method === 'DELETE' && id) {
+            if (deleteFailure !== null) {
+                const status = deleteFailure
+                deleteFailure = null
+                return json({ error: { message: 'Backend Error' } }, status)
+            }
             const deleted = events.delete(id)
             if (afterDelete) await afterDelete()
             return deleted ? new Response(null, { status: 204 }) : json({ error: { message: 'Gone' } }, 410)
@@ -62,6 +84,10 @@ function fakeGoogle() {
         onDelete(fn: () => Promise<void>) { afterDelete = fn },
         /** Runs after each insert is stored, before its answer goes back. */
         onInsert(fn: () => Promise<void>) { afterInsert = fn },
+        /** Runs after each PATCH, found or not, before its answer goes back. */
+        onPatch(fn: () => Promise<void>) { afterPatch = fn },
+        /** The next DELETE answers `status` and deletes nothing. */
+        failNextDelete(status: number) { deleteFailure = status },
         install() {
             vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
                 const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url)
@@ -106,6 +132,7 @@ describe.skipIf(!stackIsUp)('syncPlanToCalendar', () => {
     }
 
     const sync = () => syncPlanToCalendar(user, userId, { today: TODAY, timeZone: ZONE })
+    const syncAt = (now: Date) => syncPlanToCalendar(user, userId, { today: TODAY, timeZone: ZONE, now: () => now })
 
     beforeAll(async () => {
         const created = await admin.auth.admin.createUser({ email, password: PASSWORD, email_confirm: true })
@@ -289,5 +316,88 @@ describe.skipIf(!stackIsUp)('syncPlanToCalendar', () => {
 
         expect(google.events.size).toBe(0)
         expect(await row(id)).toMatchObject({ google_event_id: 'evt-other' })
+    })
+
+    it("never clears an event another run stamped on a cancelled row while the old one was deleted (pass A's compare)", async () => {
+        const id = await addRow({ planned_date: '2026-10-07', planned_time: '07:00', source: 'agent' })
+        await sync()
+        await user.from('planned_sessions').update({ status: 'cancelled' }).eq('id', id)
+        google.events.set('evt-other', { id: 'evt-other', start: { dateTime: '2026-10-07T04:00:00.000Z' }, end: { dateTime: '2026-10-07T05:00:00.000Z' } })
+        let raced = false
+        google.onDelete(async () => {
+            if (raced) return
+            raced = true
+            await admin.from('planned_sessions').update({ google_event_id: 'evt-other' }).eq('id', id)
+        })
+
+        expect(await sync()).toMatchObject({ status: 'synced', deleted: 1 })
+        expect(await row(id)).toMatchObject({ status: 'cancelled', google_event_id: 'evt-other' })
+
+        // The next run takes that one off too, and the row goes.
+        expect(await sync()).toMatchObject({ status: 'synced', deleted: 1 })
+        expect(await row(id)).toBeNull()
+        expect(google.events.size).toBe(0)
+    })
+
+    it('skips a row another run re-inserted while this one found its event deleted by hand (T2)', async () => {
+        const id = await addRow({ planned_date: '2026-10-07', planned_time: '07:00', source: 'agent' })
+        await sync()
+        google.events.clear()
+        await user.from('planned_sessions').update({ planned_time: '08:00' }).eq('id', id)
+        google.onPatch(async () => {
+            // Another run met the same 404 first, inserted its own event and stamped it.
+            await admin.from('planned_sessions').update({ google_event_id: 'evt-other' }).eq('id', id)
+        })
+
+        expect(await sync()).toEqual({ status: 'synced', inserted: 0, updated: 0, deleted: 0, skipped: 1 })
+
+        expect(await row(id)).toMatchObject({ google_event_id: 'evt-other' })
+        expect(google.calls.filter(c => c.method === 'POST')).toHaveLength(1)
+    })
+
+    it('takes an event back off when its session was retired, and kept for its watch workout, while it was inserted (T3)', async () => {
+        const id = await addRow({ planned_date: '2026-10-07', planned_time: '07:00', source: 'agent' })
+        google.onInsert(async () => {
+            // The manual planner retires the session meanwhile; it holds a workout, so it is only cancelled (U4).
+            await admin.from('planned_sessions').update({ status: 'cancelled', garmin_workout_id: 901 }).eq('id', id)
+        })
+
+        expect(await sync()).toEqual({ status: 'synced', inserted: 0, updated: 0, deleted: 0, skipped: 1 })
+
+        expect(google.events.size).toBe(0)
+        expect(await row(id)).toMatchObject({ status: 'cancelled', google_event_id: null, garmin_workout_id: 901 })
+    })
+
+    it('reports a withdrawal that fails, then sweeps its event once past the grace period (U5, T4)', async () => {
+        const id = await addRow({ planned_date: '2026-10-07', planned_time: '07:00', source: 'agent' })
+        google.onInsert(async () => {
+            await admin.from('planned_sessions').delete().eq('id', id)
+        })
+        google.failNextDelete(500)
+
+        expect(await sync()).toEqual({ status: 'error', message: 'calendar delete: 500', inserted: 0, updated: 0, deleted: 0, skipped: 0 })
+        expect(google.events.size).toBe(1)
+
+        // Inside the grace period it stays: it could be another run's insert whose stamp has not landed yet.
+        expect(await sync()).toEqual({ status: 'synced', inserted: 0, updated: 0, deleted: 0, skipped: 0 })
+        expect(google.events.size).toBe(1)
+
+        const later = new Date(Date.now() + (ORPHAN_GRACE_MINUTES + 1) * 60_000)
+        expect(await syncAt(later)).toEqual({ status: 'synced', inserted: 0, updated: 0, deleted: 1, skipped: 0 })
+        expect(google.events.size).toBe(0)
+    })
+
+    it('never sweeps an event a row holds, nor one it did not insert, however old (T4)', async () => {
+        const id = await addRow({ planned_date: '2026-10-07', planned_time: '07:00', source: 'agent' })
+        await sync()
+        const held = (await row(id))!.google_event_id as string
+        expect(google.events.get(held)!.extendedProperties).toEqual({ private: { [PLAN_EVENT_TAG.key]: PLAN_EVENT_TAG.value } })
+        google.events.set('evt-dentist', {
+            id: 'evt-dentist', start: { dateTime: '2026-10-08T06:00:00.000Z' }, end: { dateTime: '2026-10-08T07:00:00.000Z' },
+            created: '2026-01-01T00:00:00.000Z',
+        })
+
+        expect(await syncAt(new Date(Date.now() + 24 * 60 * 60_000))).toEqual({ status: 'synced', inserted: 0, updated: 0, deleted: 0, skipped: 0 })
+        expect([...google.events.keys()].sort()).toEqual([held, 'evt-dentist'].sort())
     })
 })

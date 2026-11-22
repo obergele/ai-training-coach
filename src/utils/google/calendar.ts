@@ -8,6 +8,12 @@ import type { BusyInterval } from '@/utils/planner/schedule'
 const CALENDAR_ID = 'primary'
 const EVENTS_URL = `https://www.googleapis.com/calendar/v3/calendars/${CALENDAR_ID}/events`
 
+/**
+ * The private property every event the planner inserts carries (running plan Wave 7 T4), so an event that
+ * has lost its row can be found again. Private: only this app's calendar reads see it.
+ */
+export const PLAN_EVENT_TAG = { key: 'sportTracker', value: 'planned-session' } as const
+
 export type GoogleCalendarEventTime = {
     /** Present (date-only) for all-day events. */
     date?: string
@@ -80,6 +86,7 @@ function eventBody(event: CalendarEventInput, mode: 'insert' | 'update'): Record
         ...(event.description ? { description: event.description } : mode === 'update' ? { description: '' } : {}),
         start: { dateTime: event.startISO, timeZone: event.timeZone },
         end: { dateTime: event.endISO, timeZone: event.timeZone },
+        ...(mode === 'insert' ? { extendedProperties: { private: { [PLAN_EVENT_TAG.key]: PLAN_EVENT_TAG.value } } } : {}),
     }
 }
 
@@ -140,4 +147,37 @@ export async function deleteCalendarEvent(accessToken: string, eventId: string):
     })
     if (response.ok || response.status === 404 || response.status === 410) return { ok: true }
     return failure(response)
+}
+
+export type PlanEvent = { id: string; created: string }
+
+/**
+ * Every live event from `timeMinISO` on that carries PLAN_EVENT_TAG (Wave 7 T4), every page of them.
+ * A failure answers its status.
+ */
+export async function listPlanEvents(
+    accessToken: string,
+    timeMinISO: string,
+): Promise<{ ok: true; events: PlanEvent[] } | { ok: false; status: number }> {
+    const events: PlanEvent[] = []
+    let pageToken: string | undefined
+    do {
+        const params = new URLSearchParams({
+            timeMin: timeMinISO,
+            privateExtendedProperty: `${PLAN_EVENT_TAG.key}=${PLAN_EVENT_TAG.value}`,
+            singleEvents: 'true',
+            maxResults: '250',
+        })
+        if (pageToken) params.set('pageToken', pageToken)
+        const response = await fetch(`${EVENTS_URL}?${params.toString()}`, {
+            headers: { Authorization: `Bearer ${accessToken}` },
+        })
+        if (!response.ok) return { ok: false, status: response.status }
+        const data = (await response.json()) as { items?: { id: string; created?: string; status?: string }[]; nextPageToken?: string }
+        for (const item of data.items ?? []) {
+            if (item.status !== 'cancelled' && item.created) events.push({ id: item.id, created: item.created })
+        }
+        pageToken = data.nextPageToken
+    } while (pageToken)
+    return { ok: true, events }
 }
