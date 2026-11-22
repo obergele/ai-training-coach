@@ -1057,7 +1057,8 @@ Added by the Wave 5 plan (`docs/superpowers/plans/2026-11-22-running-plan-wave-5
   - A schedule call that fails, or answers without an id, may leave an entry that Garmin knows
     and the row does not. The spike saw the call answer with its id every time. Finding a lost
     entry would need Garmin's calendar endpoint, which nothing has verified. The run reports
-    the error. **Still accepted after Wave 6.**
+    the error. **Wave 7 (T7) looks the entry up on Garmin's calendar, if its spike verifies that
+    endpoint; see the Wave 7 list below.**
   - A recreate that reads a row between another run's two stamps deletes the workout but not
     the entry it never saw, and its own stamp then wins, so that entry is orphaned (window: one
     Garmin round trip). **Fixed by Wave 6 (U2, U3).**
@@ -1092,19 +1093,58 @@ Added by the Wave 6 plan (`docs/superpowers/plans/2026-11-22-running-plan-wave-6
   round trip):
   - **The calendar's pass B 404 clear is not compare-and-set.** Two calendar runs overlapping on
     an event deleted by hand: one re-inserts and stamps through pass C, then the other's pass-B
-    clear erases that stamp, so the new event is orphaned. Carried to Wave 7.
+    clear erases that stamp, so the new event is orphaned. **Fixed by Wave 7 (T2).**
   - **A U5 withdrawal that fails** leaves its event on the calendar with no row; the run reports
-    `calendar delete: <status>`.
+    `calendar delete: <status>`. **Healed by Wave 7 (T4): the orphan sweep deletes the event later.**
   - **A recreate's first stamp that fails** (not lost) inside the U2 race: its stale mark can land
-    before the other run's second stamp, leaving the row "synced" on a deleted workout.
+    before the other run's second stamp, leaving the row "synced" on a deleted workout. **Fixed by
+    Wave 7 (T6).**
   - **Token rotation.** A manual save or clear now also loads the stored Garmin tokens and saves
     them after its writes; overlapping a morning run that rotated them, it can write stale tokens
-    back. The switch and Re-plan already had this.
+    back. The switch and Re-plan already had this. **Fixed by Wave 7 (T5), for every process that
+    saves tokens.**
 - **The calendar's insert stamp (U5; the owner's decision, 2026-11-22).** `syncPlanToCalendar`'s
   pass C writes a new event's id only while the row holds none. A write that matches no row has
   lost it: the session was retired and deleted meanwhile, or another calendar run stamped its own
   event first. No row will ever find that event, so it is deleted again and the session counts
   as skipped. A database error keeps the event, as before, because its write may have landed.
+
+Added by the Wave 7 plan (`docs/superpowers/plans/2026-11-22-running-plan-wave-7.md`):
+- **The calendar's pass B compares on the event it read (T2).** Both its writes, the stamp after a
+  PATCH and the clear after a 404, land only while the row still holds the event this run read. A
+  clear that matches no row means another run has taken the row over: the session is skipped,
+  and nothing is re-inserted.
+- **The calendar's insert stamp needs a planned row (T3).** A session retired while its event was
+  being inserted loses the stamp even when it survives as cancelled for its watch workout, and
+  the event is taken back off at once.
+- **Tagged events and the orphan sweep (T4).** Every event the planner inserts carries a private
+  extended property. After pass A's sweep, the calendar reconcile lists the tagged events from
+  today on and deletes each one no row of the user holds, once it is 10 minutes old: older than
+  any run, so it cannot be another run's insert whose stamp is still on its way. This heals a U5
+  withdrawal that failed, and an insert whose process died before its stamp.
+- **Tokens are written back only when refreshed (T5).** Every process that holds a Garmin client
+  (the morning sync, the lap sync, the Running Coach stage, the watch reconcile) writes its tokens
+  back only when a refresh has changed them since it last read or wrote them. A process that never
+  refreshed can no longer overwrite tokens another has just rotated.
+- **A recreate's failed first stamp forgets (T6).** The run has already deleted the row's workout
+  and entry, so it clears the row's ids, compared on what it read, and marks the row stale only if
+  that matches no row. Another run's second stamp on that workout then matches no row and
+  withdraws its entry. A removal's write is the same step.
+- **A lost schedule answer is looked up (T7, only if the Wave 7 spike verified Garmin's calendar
+  endpoint).** A schedule call that fails, or answers without an id, is followed by one read of
+  Garmin's calendar month. Exactly one entry for the fresh workout on its date is stamped as if
+  the call had answered; otherwise the run reports the call's failure, as before.
+- **Accepted residuals after Wave 7:**
+  - Events inserted before Wave 7 carry no tag; an orphan among them is never found.
+  - One Google calendar is connected to one account. Two accounts sharing a calendar would each
+    sweep the other's planner events.
+  - With T7: a schedule call and its calendar read that both fail while the call made an entry;
+    and a process that dies between the schedule call and its stamp (W8). Without T7: V5 as above.
+  - Two processes that both need a refresh in one window: if Garmin retires a refresh token once
+    it is used, the later refresh is refused, and the morning sync then marks the connection
+    invalid although valid tokens are stored. The spike saw no rotation at all.
+  - A forget whose clear and stale mark both fail leaves the row as it was: the Wave 6 residual,
+    one failure deeper.
 
 ### 10.3 Payload
 
@@ -1155,7 +1195,8 @@ A softened session sends its softened variant. The spike pins the exact payload 
 ### 10.5 Failures
 
 A Garmin write error never fails a run. It is recorded as a warning, and the plan and the
-calendar are unaffected. Tokens are persisted after the writes, as everywhere else.
+calendar are unaffected. Tokens are persisted after the writes, as everywhere else, when a
+refresh has changed them (added by the Wave 7 plan, T5).
 
 ### 10.6 Schema
 
@@ -1312,6 +1353,11 @@ That lets the tab be looked at.
    plan change (§10.4: U6), the unchecked lead-in (§6.9: U7) and the generator's split, and
    always-mounted live regions for the remaining status lines. Plan:
    `docs/superpowers/plans/2026-11-22-running-plan-wave-6.md`.
+7. **Wave 7, the third carry-forward.** The calendar's pass B and insert stamp (§10.2: T2, T3),
+   tagged events and the orphan sweep (T4), tokens written back only when refreshed (§10.2,
+   §10.5: T5), a recreate's failed first stamp (T6), and, after a spike of Garmin's calendar
+   endpoint, a lost schedule answer (T7). Plan:
+   `docs/superpowers/plans/2026-11-22-running-plan-wave-7.md`.
 
 **Process:** this spec and the implementation plan are committed, and roborev reviews both
 before any agent is dispatched. The owner fixes findings with `/roborev-fix`. At most two
