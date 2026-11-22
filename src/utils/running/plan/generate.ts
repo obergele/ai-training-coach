@@ -117,10 +117,19 @@ const weekKm = (rows: readonly { distance_km: number }[]) => Math.round(rows.red
  * planned long run had been run, with completed and missed long runs as they are. `refLong` is the last
  * progressing, non-cutback long run before `fromWeek`; `prevLong` is the long run of the week before it.
  * Null outside the window. The caller takes the lesser of each and longest_30d_km.
+ *
+ * The lead-in uses today's volume inputs, so a longest_30d_km that has fallen since the after-race week
+ * restarts its progression lower; the caller's `min` bounds the result by it anyway.
+ *
+ * Null, too, for a plan that starts after its after-race week (Wave 5, final review). generatePlan clamps
+ * `fromWeek` up to the plan's start_week, so the lead-in would start inside the window again and recurse
+ * until the stack overflowed. No code path stores such a plan today; if one ever did, it would generate
+ * without a lead-in.
  */
 function afterRaceReferences(input: GenerateInput, fromWeek: string): { refLong: number; prevLong: number } | null {
     const afterRace = input.plan.kind === 'maintenance' ? input.plan.adjustments?.after_race : undefined
-    if (!afterRace || fromWeek <= afterRace.week || fromWeek > addWeeks(afterRace.week, AFTER_RACE_WINDOW_WEEKS)) return null
+    if (!afterRace || afterRace.week < input.plan.start_week) return null
+    if (fromWeek <= afterRace.week || fromWeek > addWeeks(afterRace.week, AFTER_RACE_WINDOW_WEEKS)) return null
     // This call starts at the after-race week itself, which is outside the window: it takes no lead-in of its own.
     const lead = generatePlan({ ...input, fromWeek: afterRace.week })
     const kept = new Map(input.existing.filter(r => r.slot === 2 && r.status !== 'planned').map(r => [r.week_start, r.distance_km]))

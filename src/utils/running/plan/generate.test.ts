@@ -272,6 +272,17 @@ describe('generatePlan: the after-race window (Wave 5 V2)', () => {
         const later = generatePlan({ plan: AFTER, hr: HR, fromWeek: '2027-05-24', volume, existing: rows })
         expect(slot(later.drafts, '2027-05-24', 2)!.distance_km).toBe(16)
     })
+
+    it('takes no lead-in for a plan that starts after its after-race week, rather than recursing (final review)', () => {
+        // No code path stores this today. A lead-in from 2027-04-19 would be clamped to 2027-04-26, inside the window again.
+        const later: GeneratePlan = { ...AFTER, start_week: '2027-04-26' }
+        let plan: ReturnType<typeof generatePlan> | undefined
+        expect(() => {
+            plan = generatePlan({ plan: later, hr: HR, fromWeek: '2027-04-26', volume: { recent_weekly_km: 25, longest_30d_km: 12 }, existing: [] })
+        }).not.toThrow()
+        // The references come from the 30-day longest run, 12 km: a distance block adds 1 km a week, then cuts back.
+        expect(longs(plan!.drafts)).toEqual([13, 14, 15, 11])
+    })
 })
 
 describe('generatePlan: a winter taper or cutback after a summer long run', () => {
