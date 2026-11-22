@@ -117,6 +117,19 @@ describe('buildRunningView', () => {
     })
 })
 
+describe('buildRunningView: this week\'s phase the week after a race (W13)', () => {
+    it("shows this week's phase from this week's rows the week after a race (W13)", () => {
+        const view = buildRunningView(input({
+            plan: { ...PLAN, kind: 'maintenance', distance: null, goal_seconds: null, race_date: null, start_week: '2026-11-30' },
+            workouts: [
+                workout('r1', '2026-11-23', 1, 'recovery', 5, { phase: 'recovery' }),
+                workout('r2', '2026-11-23', 2, 'recovery', 6, { phase: 'recovery' }),
+            ],
+        }))
+        expect(view.status!.timeline.startsWith('Recovery')).toBe(true)
+    })
+})
+
 describe('seasonLabel', () => {
     it("names the season and the Sunday it ends on, by the Thursday rule", () => {
         expect(seasonLabel('2026-11-23')).toBe('Outdoor season until 29 Nov')

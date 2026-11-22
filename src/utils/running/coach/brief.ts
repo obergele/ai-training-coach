@@ -119,7 +119,6 @@ export function buildReviewBrief(input: {
     const { plan } = ctx
     const zones = buildZones(plan.fitness.vdot, ctx.hr, ctx.lastTime)
     const thisWeek = weekStartOf(ctx.today)
-    const own = ctx.workouts.filter(w => w.week_start >= plan.start_week)
     const race = plan.kind === 'race' && plan.distance && plan.race_date && plan.goal_seconds
         ? { distance: plan.distance, race_date: plan.race_date, goal_seconds: plan.goal_seconds }
         : null
@@ -140,7 +139,9 @@ export function buildReviewBrief(input: {
             goal_seconds: plan.goal_seconds,
             race_date: plan.race_date,
             weeks_to_race: race ? weeksBetween(thisWeek, weekStartOf(race.race_date)) : null,
-            phase: own.find(w => w.week_start === thisWeek)?.phase ?? null,
+            // W13: from every row of the plan, not only its own weeks: the morning after a race, this
+            // week is the race plan's recovery week and the plan's start_week is next Monday.
+            phase: ctx.workouts.find(w => w.week_start === thisWeek)?.phase ?? null,
             fitness: { vdot: plan.fitness.vdot, source: plan.fitness.source, confidence: plan.fitness.confidence, date: plan.fitness.date },
             goal_status: goal?.status ?? null,
             zones: { easy_cap: zones.hr.easy_cap, tempo: zones.hr.tempo, intervals: zones.hr.intervals, source: zones.hr.source },

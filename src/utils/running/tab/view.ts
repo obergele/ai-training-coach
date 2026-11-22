@@ -165,7 +165,8 @@ function statusView(input: ViewInput, plan: RunningPlanRow, own: readonly Runnin
     if (ahead.some(w => w.environment === 'outdoor') && !input.categories.includes('RUN')) warnings.push(NO_RUN_TYPE_WARNING)
     if (ahead.some(w => w.environment === 'treadmill') && !input.categories.includes('TREADMILL')) warnings.push(NO_TREADMILL_TYPE_WARNING)
 
-    const phase = own.find(w => w.week_start === thisMonday)?.phase ?? null
+    // W13: this week's phase from every row of the plan (the week after a race, this week is not one of its own weeks).
+    const phase = input.workouts.find(w => w.week_start === thisMonday)?.phase ?? null
     const f = plan.fitness
     return {
         title: plan.kind === 'race' && plan.distance ? `${DISTANCE_LABEL[plan.distance]} plan` : 'Maintenance plan',
