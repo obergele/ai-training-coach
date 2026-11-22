@@ -19,11 +19,12 @@ import { buildZones, type LastTimePaces, type Zones } from './zones'
 /**
  * The plan generator (running plan spec §3.1, §6). Pure. It builds the
  * workouts of every week from `fromWeek` on, re-anchoring on actual runs for
- * the first of them (§6.7), within the plan's own progression in the
- * after-race window (§6.9) (a lead-in drafted, never checked: Wave 6 U7), and never alters a completed or missed workout:
- * such a slot is kept as it is and counts toward its week's volume. Every
- * result is checked with `checkPlanInvariants`; a violation is a bug and
- * throws `PlanInvariantError`.
+ * the first of them (§6.7). Inside the after-race window (§6.9) the long-run
+ * references stay within the plan's own progression; the lead-in that supplies
+ * them is drafted, never checked (Wave 6 U7). A completed or missed workout is
+ * never altered: its slot is kept as it is and counts toward its week's volume.
+ * The plan that is written is checked with `checkPlanInvariants`; a violation
+ * is a bug and throws `PlanInvariantError`.
  */
 
 export type GeneratePlan = Pick<RunningPlanRow, 'kind' | 'distance' | 'goal_seconds' | 'race_date' | 'start_week' | 'fitness' | 'adjustments'>
@@ -54,7 +55,6 @@ export class PlanInvariantError extends Error {
     }
 }
 
-
 /** What an ease renders a run with (Wave 3 R14): the plan's zones and goal pace, in the run's environment. */
 export function structureContext(plan: GeneratePlan, hr: EffectiveHr, lastTime: LastTimePaces, environment: Environment): StructureContext {
     return {
@@ -64,7 +64,6 @@ export function structureContext(plan: GeneratePlan, hr: EffectiveHr, lastTime: 
         goalPace: plan.kind === 'race' ? goalPaceOf(plan.distance!, plan.goal_seconds!) : null,
     }
 }
-
 
 function makeDraft(week: PlanWeek, slot: Slot, kind: WorkoutKind, environment: Environment, structure: Structure, zones: Zones): WorkoutDraft {
     const { distance_km, est_minutes } = estimate(structure, zones)
@@ -207,7 +206,10 @@ export function generatePlan(input: GenerateInput): GenerateResult {
         ...plannedDrafts,
     ]
     const violations = checkPlanInvariants(whole, {
-        plan: { kind: plan.kind, distance: plan.distance, race_date: plan.race_date, start_week: plan.start_week, restarts: rhythmRestarts(plan.adjustments) },
+        plan: {
+            kind: plan.kind, distance: plan.distance, race_date: plan.race_date, start_week: plan.start_week,
+            restarts: rhythmRestarts(plan.adjustments),
+        },
         fromWeek,
         // V2: invariant 2 checks the reference this generation actually started from.
         volume: { ...input.volume, longest_30d_km: refLong },

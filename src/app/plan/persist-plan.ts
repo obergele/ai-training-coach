@@ -37,7 +37,11 @@ export async function persistPlanRows(
             .eq('user_id', userId)
             .in('id', requestedIds)
 
-        if (typesError) return { error: typesError.message }
+        if (typesError) {
+            // T9: the user gets plain words; the log gets a step and a code, never the database's text.
+            console.error('Plan save failed:', `activity_types read: ${typesError.code}`)
+            return { error: 'Could not check your activities. Try again.' }
+        }
 
         const ownedIds = new Set((ownedTypes ?? []).map(t => t.id))
         if (!requestedIds.every(id => ownedIds.has(id))) {
@@ -60,7 +64,10 @@ export async function persistPlanRows(
         }))
 
         const { error: insertError } = await supabase.from('planned_sessions').insert(rows)
-        if (insertError) result = { error: insertError.message }
+        if (insertError) {
+            console.error('Plan save failed:', `planned_sessions insert: ${insertError.code}`)
+            result = { error: 'Could not save your new plan. Try again.' }
+        }
     }
     // Running plan Wave 6 U6 (final review): the watch follows the retire once the new rows are written, or the
     // insert has failed, so a slow Garmin call can never sit between the retire and the insert.

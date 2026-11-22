@@ -89,13 +89,18 @@ describe('FitnessDialog', () => {
         expect(onSaveFitnessAction).not.toHaveBeenCalled()
     })
 
-    it("stays open and shows the action's error", async () => {
+    it("stays open and shows the action's error in the alert that was there all along (U10)", async () => {
         const { onSaveFitnessAction } = renderCard()
         onSaveFitnessAction.mockResolvedValueOnce({ error: 'Could not update your running plan. Try again.' })
         const user = userEvent.setup()
         await user.click(screen.getByRole('button', { name: 'Edit fitness inputs' }))
+        const alert = within(screen.getByRole('dialog')).getByRole('alert')
+        expect(alert).toBeEmptyDOMElement()
+
         await user.click(screen.getByRole('button', { name: 'Save' }))
-        await waitFor(() => expect(within(screen.getByRole('dialog')).getByRole('alert')).toHaveTextContent('Could not update your running plan. Try again.'))
+        await waitFor(() => expect(alert).toHaveTextContent('Could not update your running plan. Try again.'))
+        // The same node, not a new one: a region mounted together with its text is often not announced.
+        expect(within(screen.getByRole('dialog')).getByRole('alert')).toBe(alert)
         expect(screen.getByRole('dialog')).toBeInTheDocument()
     })
 
