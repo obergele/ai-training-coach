@@ -328,3 +328,23 @@ describe('structureContext', () => {
         expect(structureContext({ ...HALF, kind: 'maintenance', distance: null, goal_seconds: null, race_date: null }, HR, {}, 'outdoor').goalPace).toBeNull()
     })
 })
+
+describe('generatePlan: a long finish always fits its run (Wave 4 W12)', () => {
+    // A half marathon six weeks out from a small base: the peak's long runs are short.
+    const SHORT: GeneratePlan = { kind: 'race', distance: 'half', goal_seconds: 6600, race_date: '2027-05-09', start_week: '2027-03-29', fitness: fitness(42, '2027-03-20') }
+    const plan = generatePlan({ plan: SHORT, hr: HR, fromWeek: '2027-03-29', volume: { recent_weekly_km: 14, longest_30d_km: 6 }, existing: [] })
+
+    it('keeps every long finish to at most half its long run, and every step longer than 0 m', () => {
+        const finishes = plan.drafts.filter(d => d.kind === 'long_finish')
+        expect(finishes.length).toBeGreaterThan(0)
+        for (const d of finishes) {
+            const [steady, finish] = d.structure.segments[0].steps
+            expect(finish.distance_m!).toBeLessThanOrEqual((steady.distance_m! + finish.distance_m!) / 2)
+        }
+        for (const d of plan.drafts) {
+            for (const step of d.structure.segments.flatMap(s => s.steps)) {
+                expect((step.distance_m ?? 0) > 0 || (step.seconds ?? 0) > 0).toBe(true)
+            }
+        }
+    })
+})

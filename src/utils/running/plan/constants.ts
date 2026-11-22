@@ -92,6 +92,8 @@ export const SHORT_RACE_PACE_RECOVER_S = 120
 export const RACE_PACE_REP_M = { half3k: 3000, tenK1500: 1500, tenK2k: 2000, fiveK800: 800, fiveK1k: 1000, taper1k: 1000 } as const
 /** §6.6: long-finish goal-pace kilometres in peak (half only): 3, then 5. */
 export const LONG_FINISH_STEPS_KM: readonly number[] = [3, 5]
+/** Wave 4 W12: a long finish takes at most this share of its long run. */
+export const LONG_FINISH_MAX_SHARE = 0.5
 export const STRIDE_S = 20
 /** Plan decision D7: 6 strides (the top of 4–6), 4 in race week; 40 s easy between. */
 export const STRIDE_COUNT = 6

@@ -11,7 +11,7 @@ import { maintenancePosition, raceWeeks } from './phases'
 import { renderWorkout } from './render'
 import { addWeeks, environmentOf, seasonOf, slotsOf } from './season'
 import {
-    easyStructure, estimate, goalPaceOf, longStructure, qualityStructure, raceStructure, timeTrialStructure,
+    easyStructure, estimate, goalPaceOf, longFinishKm, longStructure, qualityStructure, raceStructure, timeTrialStructure,
     type StructureContext,
 } from './structure'
 import type {
@@ -182,7 +182,8 @@ export function generatePlan(input: GenerateInput): GenerateResult {
         } else {
             put(1, () => qualityDraft(week, choice.quality!, ctx, plan, zones))
             const sized = sizeWeek({ week, qualityKm: rows[0].distance_km, environment, state, peak, input, tmCap })
-            const finishKm = choice.long.kind === 'long_finish' ? choice.long.finish_km : 0
+            // W12: the finish is sized to the long run, so the kind and the structure always agree.
+            const finishKm = choice.long.kind === 'long_finish' ? longFinishKm(sized.long_km, choice.long.finish_km) : 0
             put(2, () => makeDraft(week, 2, finishKm > 0 ? 'long_finish' : 'long', environment, longStructure(sized.long_km, finishKm, ctx), zones))
             const easyKm = sized.easy_km
             if (easyKm !== null) put(3, () => makeDraft(week, 3, 'easy_strides', environment, easyStructure({ km: easyKm }, STRIDE_COUNT, ctx), zones))
