@@ -3,7 +3,7 @@ import { isTreadmillSport } from '@/utils/garmin/sports'
 import type { CallResult } from '@/utils/planner/agent/call'
 import type { ValidationResult } from '@/utils/planner/agent/types'
 import { MAX_REVIEW_RUNS } from '@/utils/running/plan/constants'
-import { SOFTENED_PREFIX } from '@/utils/running/plan/render'
+import { isSoftenedSession } from '@/utils/running/plan/render'
 import type { RunningPlanRow, WorkoutActual } from '@/utils/running/plan/types'
 import { buildZones, effectiveHr } from '@/utils/running/plan/zones'
 import { applyReviewOps, stampReviewed, writeRunSignals } from './apply-ops'
@@ -98,7 +98,6 @@ function sessionFor(sessions: readonly ReviewSession[], workoutId: string, date:
     return linked.find(s => s.planned_date === date) ?? [...linked].sort((a, b) => (a.planned_date < b.planned_date ? 1 : -1))[0] ?? null
 }
 
-const isSoftened = (session: ReviewSession) => session.intensity === 'easy' && (session.notes ?? '').startsWith(SOFTENED_PREFIX)
 
 /** R10: a run's facts on its workout's actual. */
 export function withSignals(actual: WorkoutActual | null, signals: RunSignals): WorkoutActual {
@@ -126,7 +125,7 @@ export async function runReview(
     const reviewed: ReviewedRun[] = args.runs.map(run => {
         const workout = run.workout_id ? byId.get(run.workout_id) ?? null : null
         const session = workout ? sessionFor(data.sessions, workout.id, run.date) : null
-        const softened = session !== null && isSoftened(session)
+        const softened = session !== null && isSoftenedSession(session)
         const kind = workout?.kind
         const reference = !softened && (kind === 'tempo' || kind === 'intervals')
             ? referenceFor(references, kind, isTreadmillSport(run.sport) ? 'treadmill' : 'outdoor', run.date)
