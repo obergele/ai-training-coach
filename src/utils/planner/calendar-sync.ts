@@ -34,7 +34,10 @@ import { sweepRetiredRows } from './plan-rows'
  *
  * Failure stops the run and reports the counts so far. A crash between an
  * insert and its stamp can leave one duplicate event; that needs a
- * transaction spanning Google and Postgres, which no one offers.
+ * transaction spanning Google and Postgres, which no one offers. An insert
+ * whose stamp matches no row is taken back off the calendar: its session was
+ * retired meanwhile, or another run stamped its own event first (running plan
+ * Wave 6 U5).
  */
 
 export type CalendarSyncCounts = { inserted: number; updated: number; deleted: number; skipped: number }
@@ -175,8 +178,22 @@ export async function syncPlanToCalendar(
                 }
                 const created = await insertCalendarEvent(token, event)
                 if ('error' in created) return fail('calendar insert')
-                const stampError = await stamp(row.id, { google_event_id: created.id, google_synced_at: row.updated_at })
-                if (stampError) return fail(stampError)
+                // U5: the id is written only while the row holds no event. A write that matches no row has lost it,
+                // and no row will ever find this event, so it goes again. An error keeps it: the write may have landed.
+                const { data: stamped, error: stampError } = await supabase
+                    .from('planned_sessions')
+                    .update({ google_event_id: created.id, google_synced_at: row.updated_at })
+                    .eq('id', row.id)
+                    .eq('user_id', userId)
+                    .is('google_event_id', null)
+                    .select('id')
+                if (stampError) return fail(`planned_sessions stamp: ${stampError.code}`)
+                if (!stamped || stamped.length === 0) {
+                    const withdrawn = await deleteCalendarEvent(token, created.id)
+                    if (!withdrawn.ok) return fail(`calendar delete: ${withdrawn.status}`)
+                    counts.skipped += 1
+                    continue
+                }
                 counts.inserted += 1
             }
         }
