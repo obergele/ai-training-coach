@@ -36,7 +36,8 @@ describe('CoachCard', () => {
         render(<CoachCard summary={summary} onReplanAction={onReplanAction} />)
 
         await userEvent.click(screen.getByRole('button', { name: /re-plan now/i }))
-        expect(screen.getByRole('button', { name: /re-planning/i })).toBeDisabled()
+        // The pending state renders on a transition, a render after the click: wait for it (flaky under load before).
+        expect(await screen.findByRole('button', { name: /re-planning/i })).toBeDisabled()
 
         resolve({ status: 'waiting_sync', message: "Your watch hasn't synced last night's sleep yet." })
         await waitFor(() => expect(screen.getByText("Your watch hasn't synced last night's sleep yet.")).toBeInTheDocument())

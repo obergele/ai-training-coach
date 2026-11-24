@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { toBusyIntervals, fetchBusyIntervals, insertCalendarEvent, updateCalendarEvent, deleteCalendarEvent, listPlanEvents, PLAN_EVENT_TAG } from '@/utils/google/calendar'
+import { toBusyIntervals, fetchBusyIntervals, insertCalendarEvent, updateCalendarEvent, deleteCalendarEvent, listPlanEvents, planOwnerTag } from '@/utils/google/calendar'
 import type { GoogleCalendarEvent } from '@/utils/google/calendar'
 
 // Contract under test (not yet implemented):
@@ -116,13 +116,26 @@ describe('insertCalendarEvent', () => {
         vi.unstubAllGlobals()
     })
 
-    it("tags the event as the planner's (T4)", async () => {
-        ;(fetch as ReturnType<typeof vi.fn>).mockResolvedValue({ ok: true, json: async () => ({ id: 'evt-1' }) })
-        await insertCalendarEvent('token-123', {
+    it("chooses the event's id, tags it with the account and that id, and answers Google's id (T4, S2)", async () => {
+        ;(fetch as ReturnType<typeof vi.fn>).mockImplementation(async (_url: string, init: { body: string }) => ({
+            ok: true, json: async () => ({ id: JSON.parse(init.body).id }),
+        }))
+        const result = await insertCalendarEvent('token-123', {
             summary: 'Run', startISO: '2026-07-13T09:00:00+02:00', endISO: '2026-07-13T10:00:00+02:00', timeZone: 'Europe/Berlin',
-        })
+        }, 'owner-tag')
         const body = JSON.parse((fetch as ReturnType<typeof vi.fn>).mock.calls[0][1].body)
-        expect(body.extendedProperties).toEqual({ private: { sportTracker: 'planned-session' } })
+        expect(body.id).toMatch(/^[0-9a-f]{32}$/)
+        expect(body.extendedProperties).toEqual({ private: { sportTrackerOwner: 'owner-tag', sportTrackerEvent: body.id } })
+        expect(result).toEqual({ id: body.id })
+    })
+
+    it('chooses a fresh id for every event (S2)', async () => {
+        const mock = fetch as ReturnType<typeof vi.fn>
+        mock.mockResolvedValue({ ok: true, json: async () => ({ id: 'evt-1' }) })
+        const event = { summary: 'Run', startISO: '2026-07-13T09:00:00+02:00', endISO: '2026-07-13T10:00:00+02:00', timeZone: 'Europe/Berlin' }
+        await insertCalendarEvent('t', event, 'owner-tag')
+        await insertCalendarEvent('t', event, 'owner-tag')
+        expect(JSON.parse(mock.mock.calls[0][1].body).id).not.toBe(JSON.parse(mock.mock.calls[1][1].body).id)
     })
 
     it('returns the created event id on success', async () => {
@@ -136,7 +149,7 @@ describe('insertCalendarEvent', () => {
             startISO: '2026-07-13T09:00:00+02:00',
             endISO: '2026-07-13T10:00:00+02:00',
             timeZone: 'Europe/Berlin',
-        })
+        }, 'owner-tag')
 
         expect(result).toEqual({ id: 'evt-1' })
     })
@@ -153,7 +166,7 @@ describe('insertCalendarEvent', () => {
             startISO: '2026-07-13T09:00:00+02:00',
             endISO: '2026-07-13T10:00:00+02:00',
             timeZone: 'Europe/Berlin',
-        })
+        }, 'owner-tag')
 
         expect('error' in result).toBe(true)
     })
@@ -168,8 +181,8 @@ describe('insertCalendarEvent with a description', () => {
         mock.mockResolvedValue({ ok: true, json: async () => ({ id: 'evt-1' }) })
         const base = { summary: 'Run', startISO: '2026-10-07T04:00:00.000Z', endISO: '2026-10-07T04:45:00.000Z', timeZone: 'Europe/Helsinki' }
 
-        await insertCalendarEvent('t', { ...base, description: 'Zone 2.' })
-        await insertCalendarEvent('t', base)
+        await insertCalendarEvent('t', { ...base, description: 'Zone 2.' }, 'owner-tag')
+        await insertCalendarEvent('t', base, 'owner-tag')
 
         expect(JSON.parse(mock.mock.calls[0][1].body).description).toBe('Zone 2.')
         expect(JSON.parse(mock.mock.calls[1][1].body)).not.toHaveProperty('description')
@@ -199,6 +212,15 @@ describe('updateCalendarEvent', () => {
         mock.mockResolvedValue({ ok: true, status: 200, json: async () => ({}) })
         await updateCalendarEvent('t', 'e', { ...event, description: undefined })
         expect(JSON.parse(mock.mock.calls[0][1].body).description).toBe('')
+    })
+
+    it('sends neither an id nor the tags, so a PATCH keeps what the insert set (S12)', async () => {
+        const mock = fetch as ReturnType<typeof vi.fn>
+        mock.mockResolvedValue({ ok: true, status: 200, json: async () => ({}) })
+        await updateCalendarEvent('t', 'e', event)
+        const body = JSON.parse(mock.mock.calls[0][1].body)
+        expect(body).not.toHaveProperty('id')
+        expect(body).not.toHaveProperty('extendedProperties')
     })
 
     it('reports the status of a failure', async () => {
@@ -233,18 +255,25 @@ describe('listPlanEvents (T4)', () => {
     beforeEach(() => vi.stubGlobal('fetch', vi.fn()))
     afterEach(() => vi.unstubAllGlobals())
 
-    it("asks for the planner's tagged events only, and follows every page", async () => {
+    it("asks for this account's events only, keeps those whose tag names their own id, and follows every page (S2)", async () => {
         const mock = fetch as ReturnType<typeof vi.fn>
+        const tagged = (own: string) => ({ extendedProperties: { private: { sportTrackerOwner: 'owner-tag', sportTrackerEvent: own } } })
         mock
-            .mockResolvedValueOnce({ ok: true, json: async () => ({ items: [{ id: 'a', created: '2026-07-01T08:00:00.000Z' }], nextPageToken: 'p2' }) })
-            .mockResolvedValueOnce({ ok: true, json: async () => ({ items: [{ id: 'b', created: '2026-07-02T08:00:00.000Z' }, { id: 'c', created: '2026-07-02T09:00:00.000Z', status: 'cancelled' }] }) })
+            .mockResolvedValueOnce({ ok: true, json: async () => ({ items: [{ id: 'a', created: '2026-07-01T08:00:00.000Z', ...tagged('a') }], nextPageToken: 'p2' }) })
+            .mockResolvedValueOnce({ ok: true, json: async () => ({ items: [
+                { id: 'b', created: '2026-07-02T08:00:00.000Z', ...tagged('b') },
+                { id: 'c', created: '2026-07-02T09:00:00.000Z', status: 'cancelled', ...tagged('c') },
+                // A copy of b, made with "Duplicate": its tag still names b.
+                { id: 'copy', created: '2026-07-02T10:00:00.000Z', ...tagged('b') },
+                { id: 'bare', created: '2026-07-02T11:00:00.000Z' },
+            ] }) })
 
-        expect(await listPlanEvents('token-123', '2026-07-13T00:00:00.000Z')).toEqual({
+        expect(await listPlanEvents('token-123', 'owner-tag', '2026-07-13T00:00:00.000Z')).toEqual({
             ok: true,
             events: [{ id: 'a', created: '2026-07-01T08:00:00.000Z' }, { id: 'b', created: '2026-07-02T08:00:00.000Z' }],
         })
         const first = new URL(String(mock.mock.calls[0][0]))
-        expect(first.searchParams.get('privateExtendedProperty')).toBe(`${PLAN_EVENT_TAG.key}=${PLAN_EVENT_TAG.value}`)
+        expect(first.searchParams.get('privateExtendedProperty')).toBe('sportTrackerOwner=owner-tag')
         expect(first.searchParams.get('timeMin')).toBe('2026-07-13T00:00:00.000Z')
         expect(new URL(String(mock.mock.calls[1][0])).searchParams.get('pageToken')).toBe('p2')
         expect(mock.mock.calls[0][1].headers.Authorization).toBe('Bearer token-123')
@@ -252,6 +281,16 @@ describe('listPlanEvents (T4)', () => {
 
     it('reports the status of a failure', async () => {
         ;(fetch as ReturnType<typeof vi.fn>).mockResolvedValue({ ok: false, status: 503, json: async () => ({}) })
-        expect(await listPlanEvents('t', '2026-07-13T00:00:00.000Z')).toEqual({ ok: false, status: 503 })
+        expect(await listPlanEvents('t', 'owner-tag', '2026-07-13T00:00:00.000Z')).toEqual({ ok: false, status: 503 })
+    })
+})
+
+describe('planOwnerTag (S2)', () => {
+    it('is 32 hex characters, the same for one account, different for another, and not the id itself', () => {
+        const id = '7f1c2e9a-0b3d-4c5e-8f6a-1b2c3d4e5f60'
+        expect(planOwnerTag(id)).toMatch(/^[0-9a-f]{32}$/)
+        expect(planOwnerTag(id)).toBe(planOwnerTag(id))
+        expect(planOwnerTag('another-account')).not.toBe(planOwnerTag(id))
+        expect(planOwnerTag(id)).not.toBe(id.replace(/-/g, ''))
     })
 })

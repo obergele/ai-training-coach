@@ -455,7 +455,7 @@ describe.skipIf(!stackIsUp)('runMorningPlanner', () => {
         })
 
         expect(await runMorningPlanner(user, userId, { trigger: 'schedule' }, d)).toMatchObject({ status: 'done' })
-        expect(d.syncWatch).toHaveBeenCalledWith(user, userId, { today: '2026-10-06', client, deadline: at('09:00').getTime() + RUN_BUDGET_MS })
+        expect(d.syncWatch).toHaveBeenCalledWith(user, userId, { today: '2026-10-06', client, deadline: at('09:00').getTime() + RUN_BUDGET_MS, check: true })
         expect(vi.mocked(d.syncWatch).mock.invocationCallOrder[0]).toBeGreaterThan(vi.mocked(d.coach).mock.invocationCallOrder[0])
         expect(vi.mocked(d.syncWatch).mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(d.sendPush).mock.invocationCallOrder[0])
         expect((await runs())[0]).toMatchObject({ status: 'done', watch_synced: true, error: null })
@@ -487,7 +487,7 @@ describe.skipIf(!stackIsUp)('runMorningPlanner', () => {
         const d = deps('09:00', { syncWatch: vi.fn<PlannerDeps['syncWatch']>().mockResolvedValue({ status: 'synced', created: 1, recreated: 0, removed: 0, skipped: 0 }) })
 
         expect(await runMorningPlanner(user, userId, { trigger: 'schedule' }, d)).toMatchObject({ status: 'calendar_retry' })
-        expect(d.syncWatch).toHaveBeenCalledWith(user, userId, { today: '2026-10-06', client: null, deadline: at('09:00').getTime() + RUN_BUDGET_MS })
+        expect(d.syncWatch).toHaveBeenCalledWith(user, userId, { today: '2026-10-06', client: null, deadline: at('09:00').getTime() + RUN_BUDGET_MS, check: true })
         expect(d.syncCalendar).not.toHaveBeenCalled()
         expect(d.syncGarmin).not.toHaveBeenCalled()
         expect(d.coach).not.toHaveBeenCalled()

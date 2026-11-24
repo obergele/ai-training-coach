@@ -33,7 +33,8 @@ describe('ReviewCard (§9.2 item 3, R21)', () => {
         const onReplanAction = vi.fn(() => new Promise<{ status: 'done'; message: string }>(r => { resolve = r }))
         render(<ReviewCard review={REVIEW} onReplanAction={onReplanAction} />)
         await userEvent.click(screen.getByRole('button', { name: 'Review my run' }))
-        expect(screen.getByRole('button', { name: 'Reviewing…' })).toBeDisabled()
+        // The pending state renders on a transition, a render after the click: wait for it (flaky under load before).
+        expect(await screen.findByRole('button', { name: 'Reviewing…' })).toBeDisabled()
         resolve({ status: 'done', message: 'Your plan is updated.' })
         await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Your plan is updated.'))
         expect(screen.getByRole('button', { name: 'Review my run' })).toHaveClass('h-11')

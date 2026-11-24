@@ -2,12 +2,12 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { addDays, addMinutes, format, parseISO } from 'date-fns'
 import { fromZonedTime } from 'date-fns-tz'
 import { getGoogleAccess } from '@/utils/google/access-token'
-import { deleteCalendarEvent, insertCalendarEvent, updateCalendarEvent, type CalendarEventInput } from '@/utils/google/calendar'
+import { deleteCalendarEvent, insertCalendarEvent, planOwnerTag, updateCalendarEvent, type CalendarEventInput } from '@/utils/google/calendar'
 import { fetchNaiveBusyIntervals } from '@/utils/google/naive-time'
 import { DEFAULT_SESSION_DURATION_MINUTES } from './schedule'
 import { PLAN_ROW_COLUMNS, type PlanRow } from './agent/types'
 import { sweepRetiredRows } from './plan-rows'
-import { sweepOrphanEvents } from './calendar-orphans'
+import { ORPHAN_LOOKBACK_DAYS, sweepOrphanEvents } from './calendar-orphans'
 
 /**
  * Makes Google Calendar match planned_sessions (spec §7.2). It has no memory
@@ -20,8 +20,10 @@ import { sweepOrphanEvents } from './calendar-orphans'
  *      (sweepRetiredRows; running plan Wave 6 U4) deletes every cancelled row
  *      that holds neither an event nor a watch workout, as the rows are now: a
  *      row still holding a workout waits for the watch reconcile (Wave 4 W3).
- *      Then every event the planner inserted that no row holds is deleted, once
- *      it is old enough that no run can still be stamping it (Wave 7 T4);
+ *      Then every event the planner inserted for this account that no row
+ *      holds is deleted, once it is old enough that no run can still be
+ *      stamping it, looking back a week (Wave 7 T4; Wave 8 S2, S3). A sweep
+ *      that fails is reported at the end, and B and C still run (S4);
  *   B. every planned manual/agent row from today with an event and
  *      updated_at > google_synced_at: PATCH the event (an event deleted by
  *      hand is re-inserted instead, deviation D15). Both writes compare on the
@@ -60,9 +62,12 @@ export async function syncPlanToCalendar(
     if (access.status === 'not_connected' || access.status === 'expired') return { status: access.status }
 
     const counts: CalendarSyncCounts = { inserted: 0, updated: 0, deleted: 0, skipped: 0 }
-    const fail = (message: string): CalendarSyncResult => ({ status: 'error', message, ...counts })
+    // S4: a failed orphan sweep never stops B and C. It is reported at the end, before any later failure.
+    let sweepError: string | null = null
+    const fail = (message: string): CalendarSyncResult => ({ status: 'error', message: sweepError ? `${sweepError}; ${message}` : message, ...counts })
     if (access.status === 'error') return fail(access.message)
     const token = access.accessToken
+    const owner = planOwnerTag(userId)
 
     try {
         // A. Cancelled rows: each event goes, then its id, compared on the event deleted. The sweep then deletes
@@ -89,13 +94,15 @@ export async function syncPlanToCalendar(
         }
         const swept = await sweepRetiredRows(supabase, userId)
         if (swept.error) return fail(swept.error)
-        // T4: an event the planner inserted that no row holds any more goes too, once no run can still be stamping it.
+        // T4, S3: an event the planner inserted that no row holds any more goes too, once no run can still be stamping
+        // it, looking back a week. S4: a failure is remembered, and B and C still run.
+        const sweepFrom = format(addDays(parseISO(opts.today), -ORPHAN_LOOKBACK_DAYS), 'yyyy-MM-dd')
         const orphans = await sweepOrphanEvents(supabase, userId, token, {
-            timeMinISO: fromZonedTime(`${opts.today}T00:00:00`, opts.timeZone).toISOString(),
+            timeMinISO: fromZonedTime(`${sweepFrom}T00:00:00`, opts.timeZone).toISOString(),
             now: (opts.now ?? (() => new Date()))(),
         })
         counts.deleted += orphans.deleted
-        if (orphans.error) return fail(orphans.error)
+        sweepError = orphans.error ?? null
 
         // The live plan, and what it takes to describe it.
         const [rowsResult, typesResult, settingsResult] = await Promise.all([
@@ -206,7 +213,7 @@ export async function syncPlanToCalendar(
                     counts.skipped += 1
                     continue
                 }
-                const created = await insertCalendarEvent(token, event)
+                const created = await insertCalendarEvent(token, event, owner)
                 if ('error' in created) return fail('calendar insert')
                 // U5, T3: the id is written only while the row is planned and holds no event. A write that matches no
                 // row has lost it, and no row will ever find this event, so it goes again. An error keeps it: the write
@@ -230,7 +237,8 @@ export async function syncPlanToCalendar(
             }
         }
 
-        return { status: 'synced', ...counts }
+        // S4: a sweep that failed is reported now that B and C have run, so the morning's retry slots try again.
+        return sweepError ? { status: 'error', message: sweepError, ...counts } : { status: 'synced', ...counts }
     } catch (err) {
         return fail(`calendar: ${err instanceof Error ? err.name : 'unknown error'}`)
     }

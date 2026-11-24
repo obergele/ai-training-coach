@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { PlannedSlot } from '@/utils/planner/schedule'
 
@@ -29,6 +29,12 @@ beforeEach(() => {
     insert.mockResolvedValue({ error: null })
 })
 
+// S12: a failing assertion must not leave console.error muted for the tests after it. restoreAllMocks restores
+// every mock, the module mocks above included; beforeEach re-arms those before each test.
+afterEach(() => {
+    vi.restoreAllMocks()
+})
+
 describe('persistPlanRows', () => {
     it('refreshes the watch once, after the new rows are written (U6)', async () => {
         expect(await persistPlanRows(client, 'user-1', [slot], '2026-11-23')).toEqual({ success: true })
@@ -44,7 +50,6 @@ describe('persistPlanRows', () => {
         expect(logged).toHaveBeenCalledWith('Plan save failed:', 'planned_sessions insert: 23503')
         expect(refreshWatchQuietly).toHaveBeenCalledTimes(1)
         expect(insert.mock.invocationCallOrder[0]).toBeLessThan(refreshWatchQuietly.mock.invocationCallOrder[0])
-        logged.mockRestore()
     })
 
     it('says it could not check the activities when their read fails, and changes nothing (T9)', async () => {
@@ -56,7 +61,6 @@ describe('persistPlanRows', () => {
         expect(logged).toHaveBeenCalledWith('Plan save failed:', 'activity_types read: 57014')
         expect(retirePlanFrom).not.toHaveBeenCalled()
         expect(refreshWatchQuietly).not.toHaveBeenCalled()
-        logged.mockRestore()
     })
 
     it('refreshes the watch once for an empty plan, with nothing inserted', async () => {

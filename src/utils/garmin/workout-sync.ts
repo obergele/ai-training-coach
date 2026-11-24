@@ -3,8 +3,9 @@ import type { GarminClient } from 'garmin-auth/client'
 import { errorStatus } from './client'
 import { clientFromStored, saveIfRefreshed } from './token-persist'
 import { SupabaseTokenStore } from './token-store'
-import { planWatchSync, watchWindowEnd, WATCH_ROW_COLUMNS, type WatchRow } from './watch-plan'
+import { planWatchSync, holdsWorkout, watchWindowEnd, WATCH_ROW_COLUMNS, type WatchRow } from './watch-plan'
 import { findScheduleEntry, removeFromGarmin, withdraw } from './watch-garmin'
+import { checkCalendar, unknownEntries, type CalendarSnapshot } from './watch-calendar'
 import { LOST, watchStamps } from './watch-stamps'
 import { sweepRetiredRows } from '@/utils/planner/plan-rows'
 import { toGarminWorkout, type GarminWorkout, type PayloadWorkout } from './workout-payload'
@@ -28,6 +29,10 @@ import { toGarminWorkout, type GarminWorkout, type PayloadWorkout } from './work
  * otherwise marks the row stale, so the next run puts it right (Wave 6 U3, Wave 7 T6); a recreate's
  * first stamp compares on the schedule entry too (U2). The Garmin deletes are in watch-garmin.ts and
  * the row writes in watch-stamps.ts.
+ * On the morning run (`check`), and whenever a row about to leave Garmin holds a workout without an entry id,
+ * Garmin's calendar is read once (Wave 8 S6, watch-calendar.ts). Entries a row never learned go before its
+ * workout (S7); on the check, a session whose entry has gone is sent again (S8) and planner entries no row
+ * holds are removed (S9). A failed check never stops the passes: it is reported at the end.
  *
  * Nothing here logs a payload or a token: a step, a status, a workout's id.
  */
@@ -45,6 +50,8 @@ export type WatchSyncOptions = {
     client?: GarminClient | null
     /** Epoch ms: no row starts after it. */
     deadline?: number
+    /** S6: the morning run's check of Garmin's calendar: drift (S8) and orphan entries (S9). */
+    check?: boolean
     now?: () => Date
 }
 
@@ -54,7 +61,9 @@ const SKIPPED = Symbol('skipped')
 export async function syncWorkoutsToGarmin(supabase: SupabaseClient, userId: string, opts: WatchSyncOptions): Promise<WatchSyncResult> {
     const now = opts.now ?? (() => new Date())
     const counts: WatchSyncCounts = { created: 0, recreated: 0, removed: 0, skipped: 0 }
-    const fail = (message: string): WatchSyncResult => ({ status: 'error', message, ...counts })
+    // S6: a failed check is reported at the end, and before any later failure.
+    let checkError: string | null = null
+    const fail = (message: string): WatchSyncResult => ({ status: 'error', message: checkError ? `${checkError}; ${message}` : message, ...counts })
     const { stampSent, markStale, forget } = watchStamps(supabase, userId)
 
     // 1. Is sending on? A user with no plan is off.
@@ -92,20 +101,24 @@ export async function syncWorkoutsToGarmin(supabase: SupabaseClient, userId: str
         }
         if (!stored) return { status: 'disconnected' }
     }
-    if (nothingToDo) return { status: 'synced', ...counts }
+    if (nothingToDo && !opts.check) return { status: 'synced', ...counts }
 
-    // 3. The workouts the payloads are built from: the row's own structure, an eased one included.
-    const needed = [...work.create, ...work.recreate].map(row => row.running_workout_id!)
+    // 3. The workouts the payloads are built from: the row's own structure, an eased one included. Drifted rows (S8) load theirs later.
     const workouts = new Map<string, PayloadWorkout>()
-    if (needed.length > 0) {
+    const loadWorkouts = async (list: readonly WatchRow[]): Promise<string | null> => {
+        const needed = list.map(row => row.running_workout_id!).filter(id => !workouts.has(id))
+        if (needed.length === 0) return null
         const { data, error } = await supabase
             .from('running_workouts')
             .select('id, kind, environment, structure, title, est_minutes')
             .eq('user_id', userId)
             .in('id', needed)
-        if (error) return fail(`running_workouts read: ${error.code}`)
+        if (error) return `running_workouts read: ${error.code}`
         for (const workout of (data ?? []) as PayloadWorkout[]) workouts.set(workout.id, workout)
+        return null
     }
+    const unread = await loadWorkouts([...work.create, ...work.recreate])
+    if (unread) return fail(unread)
 
     // 4. The client: the caller's, else one from the stored tokens, which remembers them (T5).
     const garmin = opts.client ?? clientFromStored(stored!)
@@ -152,7 +165,7 @@ export async function syncWorkoutsToGarmin(supabase: SupabaseClient, userId: str
             await withdraw(garmin, workoutId, null)
             // T6: a recreate has already deleted the row's old workout and entry. Forgetting them makes a second stamp
             // another run still has on its way, compared on that workout, lose; a row changed meanwhile is marked stale (U3).
-            const forgotten = row.garmin_workout_id === null ? null : await forget(row)
+            const forgotten = holdsWorkout(row) ? await forget(row) : null
             if (first === LOST) return forgotten ?? SKIPPED
             return forgotten ? `${first}; ${forgotten}` : first
         }
@@ -192,9 +205,21 @@ export async function syncWorkoutsToGarmin(supabase: SupabaseClient, userId: str
     }
 
     const passes = async (): Promise<WatchSyncResult> => {
+        // S6-S9: Garmin's calendar, once. Drifted sessions join the recreates; the orphans are already gone.
+        let snapshot: CalendarSnapshot | null = null
+        if (!outOfTime()) {
+            const checked = await checkCalendar({ supabase, userId, garmin, today: opts.today, rows: [...rows.values()], work, sendToWatch, check: opts.check === true, now: now() })
+            snapshot = checked.snapshot
+            counts.removed += checked.removed
+            checkError = checked.error
+            // S8: a drifted session is a recreate, so its workout's structure is read now.
+            const unread = await loadWorkouts(checked.drifted)
+            if (unread) return fail(unread)
+            work.recreate.push(...checked.drifted)
+        }
         for (const row of work.remove) {
             if (outOfTime()) return fail('watch: out of time')
-            const problem = await removeFromGarmin(garmin, row)
+            const problem = await removeFromGarmin(garmin, row, unknownEntries(snapshot, row))
             if (problem) return fail(problem)
             // V3, T6: the ids are cleared only while the row still holds the workout just removed and the entry
             // read with it (Wave 5, final review). A row another run has stamped since stays tracked, marked stale
@@ -216,7 +241,7 @@ export async function syncWorkoutsToGarmin(supabase: SupabaseClient, userId: str
                 counts.skipped += 1
                 continue
             }
-            const removed = await removeFromGarmin(garmin, row)
+            const removed = await removeFromGarmin(garmin, row, unknownEntries(snapshot, row))
             if (removed) return fail(removed)
             const sent = await send(row, payload)
             if (sent === SKIPPED) {
@@ -241,7 +266,7 @@ export async function syncWorkoutsToGarmin(supabase: SupabaseClient, userId: str
             if (sent) return fail(sent)
             counts.created += 1
         }
-        return { status: 'synced', ...counts }
+        return checkError ? { status: 'error', message: checkError, ...counts } : { status: 'synced', ...counts }
     }
 
     let outcome: WatchSyncResult

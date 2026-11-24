@@ -3,6 +3,9 @@ import type { TokenStore } from 'garmin-auth/storage'
 import { decryptToken, encryptToken } from '@/utils/google/token-crypto'
 import { diTokensSchema, type DiTokens } from './types'
 
+/** The stored tokens and their version: the row's updated_at, which every write of the row moves (running plan Wave 8 S5). */
+export type StoredTokens = { tokens: string; version: string }
+
 /**
  * garmin-auth's TokenStore over the user's own garmin_credentials row.
  *
@@ -25,9 +28,17 @@ export class SupabaseTokenStore implements TokenStore {
     ) {}
 
     async load(): Promise<string | null> {
+        return (await this.loadVersioned())?.tokens ?? null
+    }
+
+    /**
+     * load(), with the version of what it read (S5). save, connect, delete and recordSync all move updated_at, so a
+     * caller comparing on it can tell whether anything has written the row since.
+     */
+    async loadVersioned(): Promise<StoredTokens | null> {
         const { data, error } = await this.supabase
             .from('garmin_credentials')
-            .select('tokens_encrypted, status')
+            .select('tokens_encrypted, status, updated_at')
             .eq('user_id', this.userId)
             .maybeSingle()
 
@@ -49,7 +60,7 @@ export class SupabaseTokenStore implements TokenStore {
 
         try {
             const parsed = diTokensSchema.safeParse(JSON.parse(json))
-            return parsed.success ? JSON.stringify(parsed.data) : null
+            return parsed.success ? { tokens: JSON.stringify(parsed.data), version: data.updated_at as string } : null
         } catch {
             return null
         }
@@ -108,5 +119,21 @@ export class SupabaseTokenStore implements TokenStore {
             .update({ tokens_encrypted: null, status: 'invalid', updated_at: new Date().toISOString() })
             .eq('user_id', this.userId)
         if (error) throw new Error(`garmin_credentials invalidate failed: ${error.code}`)
+    }
+
+    /**
+     * S5: invalidate as delete() does, but only while the row is still at `version`. Resolves to false when anything
+     * has written the row since: another process may have refreshed and saved, and Garmin may have refused this
+     * caller's refresh token only because that refresh spent it, so the stored tokens are not proven dead.
+     */
+    async invalidateIf(version: string): Promise<boolean> {
+        const { data, error } = await this.supabase
+            .from('garmin_credentials')
+            .update({ tokens_encrypted: null, status: 'invalid', updated_at: new Date().toISOString() })
+            .eq('user_id', this.userId)
+            .eq('updated_at', version)
+            .select('user_id')
+        if (error) throw new Error(`garmin_credentials invalidate failed: ${error.code}`)
+        return (data ?? []).length > 0
     }
 }

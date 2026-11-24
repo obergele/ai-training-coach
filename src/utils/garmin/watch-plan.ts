@@ -27,7 +27,14 @@ export type WatchRow = {
 export const WATCH_ROW_COLUMNS =
     'id, status, planned_date, running_workout_id, title, notes, intensity, duration_minutes, updated_at, google_event_id, garmin_workout_id, garmin_schedule_id, garmin_synced_at'
 
-export type WatchWork = { create: WatchRow[]; recreate: WatchRow[]; remove: WatchRow[] }
+/** A row holding a workout: what the reconcile removes, recreates or forgets (running plan Wave 8 S12). */
+export type HeldRow = WatchRow & { garmin_workout_id: number }
+
+export function holdsWorkout(row: WatchRow): row is HeldRow {
+    return row.garmin_workout_id !== null
+}
+
+export type WatchWork = { create: WatchRow[]; recreate: HeldRow[]; remove: HeldRow[] }
 
 /** The last day the watch holds, today being the first (§10.1). */
 export function watchWindowEnd(today: string): string {
@@ -40,7 +47,7 @@ export function planWatchSync(rows: readonly WatchRow[], ctx: { today: string; s
     const work: WatchWork = { create: [], recreate: [], remove: [] }
     for (const row of rows) {
         const inWindow = row.planned_date >= ctx.today && row.planned_date <= windowEnd
-        if (row.garmin_workout_id === null) {
+        if (!holdsWorkout(row)) {
             if (ctx.sendToWatch && row.status === 'planned' && row.running_workout_id !== null && inWindow) work.create.push(row)
             continue
         }

@@ -260,4 +260,55 @@ describe.skipIf(!stackIsUp)('syncGarmin', () => {
         const cred = await admin.from('garmin_credentials').select('status, tokens_encrypted').eq('user_id', userId).single()
         expect(cred.data).toEqual({ status: 'invalid', tokens_encrypted: null })
     })
+
+    /**
+     * Garmin where only `live` is a valid access token and every refresh is refused. `onRefresh` runs at the first
+     * refresh: another process refreshing first, so the refresh token this sync holds is spent.
+     */
+    function stubRotatedElsewhere(live: string, onRefresh: () => Promise<void>) {
+        let refreshed = false
+        vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+            const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url)
+            if (url.hostname === 'diauth.garmin.com') {
+                if (!refreshed) {
+                    refreshed = true
+                    await onRefresh()
+                }
+                return json({ error: 'invalid_grant' }, 400)
+            }
+            if (url.hostname.endsWith('garmin.com')) {
+                if (new Headers(init?.headers).get('Authorization') !== `Bearer ${live}`) return json({ message: 'expired' }, 401)
+                return happy(url, init) ?? json({ error: 'unrouted' }, 500)
+            }
+            return realFetch(input, init)
+        })
+    }
+    const theirs = { di_token: 'access-theirs', di_refresh_token: 'refresh-theirs', di_client_id: 'client' }
+
+    it('keeps the connection, and syncs with them, when another process saved tokens while Garmin refused these (S5)', async () => {
+        const store = new SupabaseTokenStore(user, userId)
+        await store.connect(tokens)
+        stubRotatedElsewhere('access-theirs', async () => {
+            await new Promise(resolve => setTimeout(resolve, 5))
+            await store.save(theirs)
+        })
+
+        expect(await syncGarmin(user, userId, { today: '2026-09-29' })).toMatchObject({ status: 'synced' })
+        const cred = await admin.from('garmin_credentials').select('status').eq('user_id', userId).single()
+        expect(cred.data!.status).toBe('connected')
+        expect(JSON.parse((await store.load())!)).toEqual(theirs)
+    })
+
+    it('marks the credential invalid when the tokens another process saved are refused too (S5)', async () => {
+        const store = new SupabaseTokenStore(user, userId)
+        await store.connect(tokens)
+        stubRotatedElsewhere('access-nobody-has', async () => {
+            await new Promise(resolve => setTimeout(resolve, 5))
+            await store.save(theirs)
+        })
+
+        expect(await syncGarmin(user, userId, { today: '2026-09-29' })).toEqual({ status: 'disconnected', reason: 'rejected' })
+        const cred = await admin.from('garmin_credentials').select('status, tokens_encrypted').eq('user_id', userId).single()
+        expect(cred.data).toEqual({ status: 'invalid', tokens_encrypted: null })
+    })
 })

@@ -5,7 +5,7 @@ import { DAILY_ENDPOINTS } from 'garmin-auth/endpoints'
 import { clientFromStored, saveIfRefreshed } from './token-persist'
 import { activitiesRangePath, errorStatus, fetchDisplayName, garminGet } from './client'
 import { mapActivities, mapDailyMetrics, withoutFailedEndpoints, type DailyPayloads } from './mapping'
-import { SupabaseTokenStore } from './token-store'
+import { SupabaseTokenStore, type StoredTokens } from './token-store'
 
 /**
  * One Garmin sync for one user (spec §4.3): validate and refresh the tokens,
@@ -66,6 +66,42 @@ function isRejection(err: unknown): boolean {
         || message.startsWith('No DI refresh token')
 }
 
+type SignIn = { client: GarminClient; display: string } | { result: SyncResult }
+
+/**
+ * The profile call that validates the tokens (fetchDisplayName), from the stored tokens. A rejection marks the
+ * connection invalid only while the row is still as this sync read it (running plan Wave 8 S5). If anything wrote it
+ * since, another process may have refreshed first and spent the refresh token Garmin just refused, so the sync
+ * starts again from the stored tokens, once.
+ */
+async function signIn(store: SupabaseTokenStore, first: StoredTokens): Promise<SignIn> {
+    let loaded = first
+    for (let attempt = 1; ; attempt++) {
+        const client = clientFromStored(loaded.tokens)
+        try {
+            return { client, display: await fetchDisplayName(client) }
+        } catch (err) {
+            if (!isRejection(err)) {
+                // A refresh can still have succeeded before this failure and rotated the refresh token; that must
+                // reach the database even though the sync itself is about to report an error.
+                await saveIfRefreshed(store, client).catch(() => false)
+                const message = err instanceof Error ? err.message : ''
+                const label = message.startsWith('DI refresh failed') ? 'refresh' : 'socialProfile'
+                return { result: { status: 'error', message: `${label}: ${errorStatus(err)}` } }
+            }
+        }
+        try {
+            if (await store.invalidateIf(loaded.version)) return { result: { status: 'disconnected', reason: 'rejected' } }
+            if (attempt === 2) return { result: { status: 'error', message: 'tokens: changed during the sync' } }
+            const reloaded = await store.loadVersioned()
+            if (!reloaded) return { result: { status: 'disconnected', reason: 'no_tokens' } }
+            loaded = reloaded
+        } catch (err) {
+            return { result: { status: 'error', message: err instanceof Error ? err.message : 'garmin_credentials invalidate failed' } }
+        }
+    }
+}
+
 /**
  * The daily endpoints for one date, one after another — deliberately not
  * in parallel. GarminClient refreshes the DI token inside each request on a
@@ -106,15 +142,18 @@ export async function syncGarmin(
     const store = new SupabaseTokenStore(supabase, userId)
     const fetchedAt = (opts.now ?? new Date()).toISOString()
 
-    let tokens: string | null
+    let loaded: StoredTokens | null
     try {
-        tokens = await store.load()
+        loaded = await store.loadVersioned()
     } catch (err) {
         return { status: 'error', message: err instanceof Error ? err.message : 'token load failed' }
     }
-    if (!tokens) return { status: 'disconnected', reason: 'no_tokens' }
+    if (!loaded) return { status: 'disconnected', reason: 'no_tokens' }
 
-    const client = clientFromStored(tokens)
+    // S5: a rejection invalidates only the tokens this sync read; tokens another process saved meanwhile get one try.
+    const signedIn = await signIn(store, loaded)
+    if ('result' in signedIn) return signedIn.result
+    const { client, display } = signedIn
 
     /**
      * Best effort, on every path out of the fetch phase: a rotated refresh token must reach the database even
@@ -127,27 +166,6 @@ export async function syncGarmin(
         } catch (err) {
             return err instanceof Error ? err.message : 'token persist failed'
         }
-    }
-
-    let display: string
-    try {
-        display = await fetchDisplayName(client)
-    } catch (err) {
-        if (isRejection(err)) {
-            try {
-                await store.delete()
-            } catch (deleteErr) {
-                return { status: 'error', message: deleteErr instanceof Error ? deleteErr.message : 'garmin_credentials invalidate failed' }
-            }
-            return { status: 'disconnected', reason: 'rejected' }
-        }
-        // A refresh can still have succeeded before this failure and rotated
-        // the refresh token; that must reach the database even though the
-        // sync itself is about to report an error.
-        await persistTokens()
-        const message = err instanceof Error ? err.message : ''
-        const label = message.startsWith('DI refresh failed') ? 'refresh' : 'socialProfile'
-        return { status: 'error', message: `${label}: ${errorStatus(err)}` }
     }
 
     const today = parseISO(opts.today)

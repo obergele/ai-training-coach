@@ -1,5 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
-import type { WatchRow } from './watch-plan'
+import type { HeldRow, WatchRow } from './watch-plan'
 
 /**
  * The watch reconcile's row writes (running plan spec §10.2). Nothing locks two reconciles apart (the
@@ -61,10 +61,10 @@ export function watchStamps(supabase: SupabaseClient, userId: string) {
          * its own entry. A row that has changed is marked stale instead (U3), so the next run puts it right.
          * Resolves to null, or to the errors met, joined; never LOST.
          */
-        forget: async (row: WatchRow): Promise<string | null> => {
+        forget: async (row: HeldRow): Promise<string | null> => {
             const cleared = await outcome(whileHolding(row.id, { workout: row.garmin_workout_id, schedule: row.garmin_schedule_id }, CLEARED))
             if (cleared === null) return null
-            const stale = await markStale(row.id, row.garmin_workout_id!)
+            const stale = await markStale(row.id, row.garmin_workout_id)
             if (cleared === LOST) return stale
             return stale ? `${cleared}; ${stale}` : cleared
         },
