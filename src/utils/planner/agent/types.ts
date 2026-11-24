@@ -2,6 +2,7 @@ import { z } from 'zod'
 import type { Commitment, TrainingProfile, WeeklyTarget } from '@/utils/planner/profile'
 import type { BusyInterval } from '@/utils/planner/schedule'
 import type { Environment, Phase, Slot, Structure, WorkoutKind, WorkoutStatus } from '@/utils/running/plan/types'
+import type { HrvCheck } from './hrv'
 
 /**
  * The Morning Coach's shared contracts (spec §5-§8). Frozen by Wave 2's seed
@@ -319,6 +320,8 @@ export type Brief = {
         timeframe: { start: string; end: string }
     }
     readiness: BriefReadiness[]
+    /** Last night's HRV against the 30 nights before it (HRV-guided run moves spec §4, §6). */
+    hrv_check: HrvCheck
     garmin_activities: {
         date: string
         sport: string | null

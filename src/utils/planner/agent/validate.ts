@@ -124,7 +124,7 @@ export function validateAgentPlan(plan: AgentPlan, brief: Brief): ValidationResu
         violations.push(`The window holds ${total} sessions; the most is ${MAX_SESSIONS_PER_WINDOW}.`)
     }
 
-    // Runs (running plan spec §8): rules 1–5 on top of the ones above.
+    // Runs (running plan spec §8): rules 1–6 on top of the ones above.
     violations.push(...runViolations(plan, brief))
 
     return violations.length === 0 ? { ok: true } : { ok: false, violations }

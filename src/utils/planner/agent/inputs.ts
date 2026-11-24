@@ -5,6 +5,7 @@ import { getGoogleAccess, type GoogleAccess } from '@/utils/google/access-token'
 import { fetchNaiveBusyIntervals } from '@/utils/google/naive-time'
 import { parseTrainingProfile } from '@/utils/planner/profile'
 import type { BusyInterval } from '@/utils/planner/schedule'
+import { HRV_BASELINE_NIGHTS } from './hrv'
 import { windowDates } from './window'
 import { loadRunningInput } from './running-inputs'
 import { PLAN_ROW_COLUMNS, type BriefInputs, type GymLogInput, type PlanRow, type PlannerClock } from './types'
@@ -36,7 +37,6 @@ export type LoadDeps = {
 
 const DEFAULT_DEPS: LoadDeps = { getGoogleAccess, fetchNaiveBusyIntervals }
 const HISTORY_DAYS = 14
-const READINESS_DAYS = 7
 
 function num(value: unknown): number | null {
     return value === null || value === undefined ? null : Number(value)
@@ -53,7 +53,9 @@ export async function loadPlannerContext(
     const last = dates[dates.length - 1]
     const today = parseISO(clock.today)
     const historyFrom = format(addDays(today, -(HISTORY_DAYS - 1)), 'yyyy-MM-dd')
-    const readinessFrom = format(addDays(today, -(READINESS_DAYS - 1)), 'yyyy-MM-dd')
+    // Today and the HRV check's baseline nights before it (HRV-guided run moves spec §5).
+    // buildBrief filters readiness back to its own 7 days.
+    const metricsFrom = format(addDays(today, -HRV_BASELINE_NIGHTS), 'yyyy-MM-dd')
     const historyFromInstant = fromZonedTime(`${historyFrom}T00:00:00`, clock.timezone).toISOString()
     const yesterday = format(addDays(today, -1), 'yyyy-MM-dd')
 
@@ -67,7 +69,7 @@ export async function loadPlannerContext(
             .from('garmin_daily_metrics')
             .select('date, resting_hr, hrv_last_night, hrv_weekly_avg, hrv_status, sleep_score, sleep_minutes, body_battery_wake, stress_avg, training_readiness, training_status, acute_load, load_ratio, vo2max, steps')
             .eq('user_id', userId)
-            .gte('date', readinessFrom)
+            .gte('date', metricsFrom)
             .lte('date', clock.today),
         supabase
             .from('garmin_activities')

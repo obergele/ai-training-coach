@@ -1,6 +1,7 @@
 import { addDays, format, getDay, parseISO } from 'date-fns'
 import { formatInTimeZone } from 'date-fns-tz'
 import { WEEKDAY_LABELS } from '@/utils/planner/profile'
+import { hrvCheck } from './hrv'
 import { buildRunningBrief, withoutRunTargets } from './running-brief'
 import { hhmm, isFrozen, windowDates } from './window'
 import type { Brief, BriefInputs, GymLogInput } from './types'
@@ -116,6 +117,7 @@ export function buildBrief(inputs: BriefInputs): Brief {
                 vo2max: m.vo2max,
                 steps: m.steps,
             })),
+        hrv_check: hrvCheck(clock.today, inputs.metrics),
         garmin_activities: [...inputs.garminActivities]
             .sort(byString(a => a.started_at))
             .map(a => ({

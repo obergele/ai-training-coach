@@ -3,6 +3,7 @@ import { SYSTEM_PROMPT, briefMessage, retryMessage } from './prompt'
 import { buildBrief } from './brief'
 import { agentPlan, baseInputs } from './__fixtures__/fixtures'
 import { FREEZE_MINUTES, MAX_HARD_PER_DAY, MAX_SESSIONS_PER_DAY, MAX_SESSIONS_PER_WINDOW, MAX_SESSION_MINUTES, MIN_SESSION_MINUTES } from './types'
+import { HRV_BASELINE_NIGHTS } from './hrv'
 
 describe('SYSTEM_PROMPT', () => {
     it('states every rule the validator enforces, with the validator’s own numbers', () => {
@@ -17,7 +18,7 @@ describe('SYSTEM_PROMPT', () => {
         expect(SYSTEM_PROMPT).toContain('Running plan (when running is not null)')
         expect(SYSTEM_PROMPT).toContain('with running_workout_id set to its workout_id')
         expect(SYSTEM_PROMPT).toContain('Never add a run.')
-        expect(SYSTEM_PROMPT).toContain('soften it rather than skip it: intensity easy, and duration_minutes at most its est_minutes')
+        expect(SYSTEM_PROMPT).toContain('To soften a run, set intensity easy and duration_minutes at most its est_minutes.')
         expect(SYSTEM_PROMPT).toContain('The race (fixed_date set) goes on fixed_date, exactly as prescribed.')
         expect(SYSTEM_PROMPT).toContain('name it and give the reason in changes')
         expect(SYSTEM_PROMPT).toContain('Space the runs out')
@@ -27,6 +28,19 @@ describe('SYSTEM_PROMPT', () => {
         expect(SYSTEM_PROMPT).toContain('may instead wait for a later morning; leaving it out then needs no reason')
         expect(SYSTEM_PROMPT).toContain('with the same intensity and duration_minutes; the title and notes you give do not matter')
         expect(SYSTEM_PROMPT).toContain('A run is matched differently: see Running plan.')
+    })
+
+    it('teaches hrv_check: swap a quality run on a low morning, soften only when no swap is left (HRV spec §8)', () => {
+        expect(SYSTEM_PROMPT).toContain('For runs, hrv_check comes first: see Running plan.')
+        expect(SYSTEM_PROMPT).toContain(`hrv_check compares last night's HRV with the athlete's own ${HRV_BASELINE_NIGHTS} nights before it.`)
+        expect(SYSTEM_PROMPT).toContain('A quality run is a run prescribed moderate or hard, other than the race.')
+        expect(SYSTEM_PROMPT).toContain('low: no quality run today. Swap it with a later easy run of its week')
+        expect(SYSTEM_PROMPT).toContain('Soften it only when its week has no easy run left, or today is its week_end.')
+        expect(SYSTEM_PROMPT).toContain('If the easy run does not fit today, still move the quality run to a later day of its week.')
+        expect(SYSTEM_PROMPT).toContain('Leave it out only when nothing fits, and say why.')
+        expect(SYSTEM_PROMPT).toContain("normal: run today's quality run as planned.")
+        expect(SYSTEM_PROMPT).toContain('unknown: readiness decides, as above: on a poor-readiness day, soften a run rather than skip it.')
+        expect(SYSTEM_PROMPT).toContain('in today.guidance give last_night against mean')
     })
 
     it('carries nothing that varies per run (it is the cacheable prefix)', () => {
