@@ -27,6 +27,7 @@ function fakeGarmin() {
     const workouts = new Map<number, { workoutName: string }>()
     const schedules = new Map<number, { workoutId: number; date: string }>()
     const titles = new Map<number, string>()
+    const created = new Map<number, string>()
     const calls: { method: string; path: string }[] = []
     let failures: { method: string; prefix: string; status: number }[] = []
     let next = 1000
@@ -52,6 +53,7 @@ function fakeGarmin() {
         if (method === 'POST' && path === '/workout-service/workout') {
             const workoutId = next++
             workouts.set(workoutId, { workoutName: String(body.workoutName) })
+            created.set(workoutId, new Date().toISOString().replace('Z', ''))
             if (afterCreate) await afterCreate()
             return json({ ...body, workoutId })
         }
@@ -78,6 +80,9 @@ function fakeGarmin() {
             const deleted = workouts.delete(Number(workout[1]))
             if (deleted && afterDelete) await afterDelete()
             return deleted ? new Response(null, { status: 204 }) : json({ message: 'gone' }, 404)
+        }
+        if (method === 'GET' && path === '/workout-service/workouts') {
+            return json([...workouts.entries()].reverse().map(([workoutId, w]) => ({ workoutId, workoutName: w.workoutName, createdDate: created.get(workoutId) ?? '2026-01-01T00:00:00.0' })))
         }
         const calendar = /^\/calendar-service\/year\/(\d+)\/month\/(\d+)$/.exec(path)
         if (calendar && method === 'GET') {
@@ -117,6 +122,11 @@ function fakeGarmin() {
             workouts.set(workoutId, { workoutName: title })
             schedules.set(scheduleId, { workoutId, date })
             titles.set(scheduleId, title)
+        },
+        /** A planner workout in the library, made `minutesAgo` minutes ago, on no calendar day. */
+        seedUnscheduled(workoutId: number, minutesAgo: number) {
+            workouts.set(workoutId, { workoutName: 'ST · lost' })
+            created.set(workoutId, new Date(Date.now() - minutesAgo * 60_000).toISOString().replace('Z', ''))
         },
         install() {
             vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
@@ -786,6 +796,15 @@ describe.skipIf(!stackIsUp)('syncWorkoutsToGarmin', () => {
     describe('the morning check (S6, S8, S9)', () => {
         const check = (over: Partial<WatchSyncOptions> = {}) => sync({ check: true, ...over })
         const calendarReads = () => garmin.calls.filter(c => c.method === 'GET' && c.path.startsWith('/calendar-service/')).length
+
+        it('deletes an unscheduled planner workout no row holds, once older than the grace period (S10)', async () => {
+            garmin.seedUnscheduled(7001, 30)
+            garmin.seedUnscheduled(7002, 1)
+
+            expect(await check()).toEqual({ status: 'synced', created: 0, recreated: 0, removed: 1, skipped: 0 })
+            expect(garmin.workouts.has(7001)).toBe(false)
+            expect(garmin.workouts.has(7002)).toBe(true)
+        })
 
         it('reads the calendar once and writes nothing when Garmin matches the rows', async () => {
             await addRun('2026-11-24')

@@ -208,7 +208,7 @@ export async function syncWorkoutsToGarmin(supabase: SupabaseClient, userId: str
         // S6-S9: Garmin's calendar, once. Drifted sessions join the recreates; the orphans are already gone.
         let snapshot: CalendarSnapshot | null = null
         if (!outOfTime()) {
-            const checked = await checkCalendar({ supabase, userId, garmin, today: opts.today, rows: [...rows.values()], work, sendToWatch, check: opts.check === true })
+            const checked = await checkCalendar({ supabase, userId, garmin, today: opts.today, rows: [...rows.values()], work, sendToWatch, check: opts.check === true, now: now() })
             snapshot = checked.snapshot
             counts.removed += checked.removed
             checkError = checked.error

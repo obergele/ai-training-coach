@@ -4,6 +4,7 @@ import { WATCH_PRUNE_DAYS } from '@/utils/running/plan/constants'
 import { addDays } from '@/utils/running/plan/season'
 import { errorStatus } from './client'
 import { readCalendarMonth, removeFromGarmin, type CalendarEntry } from './watch-garmin'
+import { sweepOrphanWorkouts } from './watch-library'
 import { holdsWorkout, watchWindowEnd, type HeldRow, type WatchRow, type WatchWork } from './watch-plan'
 import { WORKOUT_NAME_PREFIX } from './workout-payload'
 
@@ -106,7 +107,7 @@ export type CheckResult = { snapshot: CalendarSnapshot | null; drifted: HeldRow[
 /**
  * S6: the one read of Garmin's calendar, when the morning run asks for the check or a row about to leave Garmin holds a
  * workout without an entry id (S7). On the check, the sessions whose entry has gone are returned for a recreate (S8),
- * and the entries no row holds are removed (S9). A failure is returned, never thrown, so the passes still run.
+ * and the entries no row holds are removed (S9), and unscheduled planner workouts no row holds are removed (S10). A failure is returned, never thrown, so the passes still run.
  */
 export async function checkCalendar(ctx: {
     supabase: SupabaseClient
@@ -117,6 +118,7 @@ export async function checkCalendar(ctx: {
     work: WatchWork
     sendToWatch: boolean
     check: boolean
+    now: Date
 }): Promise<CheckResult> {
     const none: CheckResult = { snapshot: null, drifted: [], removed: 0, error: null }
     const unscheduled = [...ctx.work.remove, ...ctx.work.recreate].some(row => row.garmin_schedule_id === null)
@@ -126,5 +128,8 @@ export async function checkCalendar(ctx: {
     if ('error' in snapshot) return { ...none, snapshot, error: snapshot.error }
     const drifted = driftedRows(ctx.rows, ctx.work, snapshot, { today: ctx.today, sendToWatch: ctx.sendToWatch })
     const orphans = await sweepOrphanEntries(ctx.supabase, ctx.userId, ctx.garmin, snapshot.entries)
-    return { snapshot, drifted, removed: orphans.removed, error: orphans.error ?? null }
+    if (orphans.error) return { snapshot, drifted, removed: orphans.removed, error: orphans.error }
+    // S10: after S9, so an orphan workout's entries have gone before it does.
+    const library = await sweepOrphanWorkouts(ctx.supabase, ctx.userId, ctx.garmin, ctx.now)
+    return { snapshot, drifted, removed: orphans.removed + library.removed, error: library.error ?? null }
 }
