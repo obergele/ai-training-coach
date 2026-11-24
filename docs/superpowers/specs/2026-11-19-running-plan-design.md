@@ -888,6 +888,10 @@ running: {
 4. The intensity is no higher than prescribed, ordering easy < moderate < hard.
 5. `duration_minutes` equals `est_minutes`, or is at most `est_minutes` when the intensity was
    lowered.
+6. On a low-HRV morning (`hrv_check.state` is `low`; added 2026-11-24, HRV-guided run moves
+   spec §7), a quality run (prescribed `moderate` or `hard`, not the race) placed today must
+   not keep its prescribed intensity. It may be softened only when today is its `week_end` or
+   its week has no easy run left; otherwise it is swapped with one.
 
 The existing overlap rule, and the limit of one hard session a day, apply to runs as to every
 other session.
@@ -896,7 +900,10 @@ other session.
 - Place every prescribed run in its own week.
 - Space the runs out.
 - Put the long run on a day with room for it.
-- On a poor-readiness day, soften a run (lower intensity, shorter) rather than skipping it.
+- `hrv_check` decides quality runs (added 2026-11-24, HRV-guided run moves spec §8): on a low
+  morning, swap a quality run with a later easy run of its week, softening it only when none
+  is left; on a normal morning, run it as planned; on an unknown morning, soften a run rather
+  than skipping it when readiness is poor.
 - Leaving a run out requires naming it and giving the reason in `changes`.
 - Never add a run.
 - The app fills in each run's title and notes.

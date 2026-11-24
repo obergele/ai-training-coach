@@ -1,7 +1,7 @@
 # HRV-guided run moves — design
 
-Date: 2026-11-24. Status: design approved by the owner in conversation; implementation plan
-not yet written.
+Date: 2026-11-24. Status: approved by the owner; implemented per
+`docs/superpowers/plans/2026-11-24-hrv-run-moves.md`.
 
 Builds on the Morning Coach (`2026-09-28-planner-2-morning-coach-design.md`) and the running
 plan's Morning Coach integration (`2026-11-19-running-plan-design.md` §8).
@@ -208,9 +208,12 @@ poor-readiness day, soften it rather than skip it …") becomes:
 >     neither fits, and say why.
 >   - normal: run today's quality run as planned. Soften it only for clearly poor sleep or body
 >     battery, and name the reason in changes.
->   - unknown: readiness decides, as above.
+>   - unknown: readiness decides, as above: on a poor-readiness day, soften a run rather than
+>     skip it.
 >   - When hrv_check moved or softened a run, say so in changes, and in today.guidance give
 >     last_night against mean (for example "HRV 41 against your usual 55").
+
+The `unknown` bullet keeps today's "soften rather than skip" (plan decision P1).
 
 The prompt's "30 nights" interpolates `HRV_BASELINE_NIGHTS`, as the existing rules
 interpolate their constants, so the two cannot drift apart.

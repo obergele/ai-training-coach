@@ -395,6 +395,7 @@ caller already fetched. Everything in it is the owner's own data.
                  sleep_score, sleep_minutes, body_battery_wake, stress_avg,
                  training_readiness, training_status, acute_load, load_ratio,
                  vo2max, steps } ]                       // last 7 days, oldest first
+  hrv_check: { state, last_night, mean, sd, threshold, nights }  // HRV-guided run moves spec §4
   garmin_activities: [ { date, sport, duration_minutes, distance_km, avg_hr,
                          aerobic_te, anaerobic_te, training_load } ]   // 14 days
   app_sessions:      [ { date, activity, duration_minutes, distance_km,
@@ -410,6 +411,10 @@ caller already fetched. Everything in it is the owner's own data.
 
 `locked` is true for commitments; `started` for today's sessions whose start time has
 passed. Both are re-injected by code and must not appear in the output.
+
+`hrv_check` (added 2026-11-24) judges last night's HRV against the 30 nights before it. The
+loader reads `garmin_daily_metrics` for today and those 30 days; `readiness` still keeps the
+last 7.
 
 ### 6.3 The output
 
