@@ -1193,14 +1193,16 @@ carry-forward (the owner, 2026-11-24: no further waves):
     entry id, whose entry the calendar does not list for its workout. It is recreated in the same
     run.
   - **Why:** the watch mirrors the plan, so a workout deleted by hand on Garmin comes back.
-  - **What it heals:** a forget whose two writes both failed.
+  - **What it heals:** a forget whose two writes both failed, and the T6 race one failure
+    deeper, since Garmin's calendar does not list an entry whose workout is gone (Wave 8 spike,
+    §5).
   - **What it leaves out:** today, because a workout done today may leave the calendar's workout
     items.
 - **Entries no row holds are removed (S9).** On the check, every "ST · " entry whose workout no
   row holds goes, entry then workout. A workout is scheduled only after its first stamp has landed,
   and a row never returns to a workout it has left, so this needs no grace period. The athlete's
   own entries are never touched.
-- **Unscheduled workouts no row holds are removed (S10, if the Wave 8 spike verified Garmin's
+- **Unscheduled workouts no row holds are removed (S10; the Wave 8 spike verified Garmin's
   workout library).**
   - **What it catches:** a process that died between a workout's create and its first stamp
     leaves an "ST · " workout on no calendar day.
@@ -1210,10 +1212,6 @@ carry-forward (the owner, 2026-11-24: no further waves):
   - **Old tags.** Events inserted before Wave 7, untagged, and those Wave 7 tagged
     (`sportTracker=planned-session`) are never swept. All of them are for sessions planned before
     Wave 8's merge, so they age out within about two weeks.
-  - **One race corner.** The T6 race, one failure deeper: an entry Garmin still lists on a workout
-    this run deleted, while this run's database answered neither of its two writes. S8 heals it
-    unless Garmin's calendar lists an entry whose workout is gone. The Wave 8 spike (V5) settles
-    which.
 
 ### 10.3 Payload
 
@@ -1477,15 +1475,16 @@ implementation agents run at once.
   - **Confirmed:** with the switch on, the workouts were created and appeared in Garmin
     Connect's calendar. Switching off removed the calendar entries, so
     `DELETE /workout-service/schedule/{id}` works.
-  - **Still open, until the Wave 8 spike (Task 0, S11) answers them:**
-    - the step notes (`description`);
-    - the pace bounds' order;
-    - the half's 21097.5 m race step, which needs a race week inside the window;
-    - the home screen, which needs a workout on the day.
-
-    The spike asks Garmin itself: it reads back a workout the reconcile sent, and creates, reads back
-    and deletes two test workouts. One holds the half's race step; the other holds a step note and a
-    pace target. The owner looks at both in Garmin Connect.
+  - **Answered by the Wave 8 spike (2026-11-24;
+    `docs/superpowers/spikes/2026-11-24-garmin-library-and-live-checks.md`):**
+    - **Step notes (V1):** Garmin keeps them.
+    - **Pace bounds (V2):** Garmin wants the faster speed first, which the payload sends. The
+      owner's own workouts confirm it (11 of 11 pace steps), and the owner's look at a test
+      workout read 4:18-4:28 /km.
+    - **The half's race step (V3):** Garmin accepted the 21,097.5 m step and read it back
+      exactly. It shows as one 21.1 km step.
+    - **The home screen:** still owed. No "ST · " workout was on the spike's day, so it stays the
+      owner's glance on the next day with a planned run.
 
 ## 17. References
 
