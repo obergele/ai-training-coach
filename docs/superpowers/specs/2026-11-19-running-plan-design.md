@@ -1155,6 +1155,66 @@ Added by the Wave 7 plan (`docs/superpowers/plans/2026-11-22-running-plan-wave-7
   - A forget whose clear and stale mark both fail leaves the row as it was: the Wave 6 residual,
     one failure deeper.
 
+  **Wave 8 closes or heals every one of these; see its list below.**
+
+Added by the Wave 8 plan (`docs/superpowers/plans/2026-11-24-running-plan-wave-8.md`), the last
+carry-forward (the owner, 2026-11-24: no further waves):
+- **Google events carry their account and their own id (S2).**
+  - The planner chooses each event's id: 32 lowercase hex characters, which Google accepts as
+    base32hex.
+  - Each event carries two private properties:
+    - `sportTrackerOwner`, a SHA-256 digest of the account id;
+    - `sportTrackerEvent`, the event's own id.
+  - The orphan sweep lists the account's events only, and skips an event whose `sportTrackerEvent`
+    is not its own id. Two accounts sharing a calendar therefore never sweep each other's events, and
+    a copy made with "Duplicate" is never swept.
+  - An update sends neither the id nor the properties, so they stay.
+- **The orphan sweep looks back a week (S3).** Only `sweepRetiredRows` deletes a row, and only a
+  row holding no event, so an event no row holds is an orphan whatever its date. An orphan for
+  today's session that no run swept that day goes the next morning.
+- **A sweep failure no longer stops passes B and C (S4).** It is reported at the end, so the
+  morning's retry slots run the calendar again. A later failure follows it in the message.
+- **Token invalidation compares on what was read (S5).** The morning sync marks the Garmin
+  connection invalid only while the credential row is still at the `updated_at` it loaded. If
+  another process wrote it meanwhile, the sync retries once with the stored tokens. A refresh token
+  spent by another process's refresh can no longer cost the owner a fresh login.
+- **The watch reads Garmin's calendar once per run (S6).**
+  - **What it reads:** every workout entry from 14 days back to the window's end, at most two
+    months.
+  - **When:** when the morning run asks for the check (`check: true`, from both of `run.ts`'s
+    calls), or when a row about to leave Garmin holds a workout without an entry id. An on-demand
+    run with nothing to do still makes no Garmin call.
+  - **Failure:** a failed read never stops the passes. On the check it is reported at the end.
+- **An entry the row never learned goes before its workout (S7).** This covers a schedule call
+  whose answer and lookup were both lost, and a process that died before its second stamp (W8). No
+  entry is left behind on a deleted workout.
+- **A session whose entry has gone is sent again (S8; the owner's decision, 2026-11-24).**
+  - **Which:** on the check, a planned run after today inside the window, synced and holding an
+    entry id, whose entry the calendar does not list for its workout. It is recreated in the same
+    run.
+  - **Why:** the watch mirrors the plan, so a workout deleted by hand on Garmin comes back.
+  - **What it heals:** a forget whose two writes both failed.
+  - **What it leaves out:** today, because a workout done today may leave the calendar's workout
+    items.
+- **Entries no row holds are removed (S9).** On the check, every "ST · " entry whose workout no
+  row holds goes, entry then workout. A workout is scheduled only after its first stamp has landed,
+  and a row never returns to a workout it has left, so this needs no grace period. The athlete's
+  own entries are never touched.
+- **Unscheduled workouts no row holds are removed (S10, if the Wave 8 spike verified Garmin's
+  workout library).**
+  - **What it catches:** a process that died between a workout's create and its first stamp
+    leaves an "ST · " workout on no calendar day.
+  - **The rule:** the check deletes such a workout once no row holds it and it is 10 minutes to
+    7 days old.
+- **Accepted after Wave 8:**
+  - **Old tags.** Events inserted before Wave 7, untagged, and those Wave 7 tagged
+    (`sportTracker=planned-session`) are never swept. All of them are for sessions planned before
+    Wave 8's merge, so they age out within about two weeks.
+  - **One race corner.** The T6 race, one failure deeper: an entry Garmin still lists on a workout
+    this run deleted, while this run's database answered neither of its two writes. S8 heals it
+    unless Garmin's calendar lists an entry whose workout is gone. The Wave 8 spike (V5) settles
+    which.
+
 ### 10.3 Payload
 
 `toGarminWorkout(workout, session)` is pure and has golden-file tests. It builds the
@@ -1186,7 +1246,8 @@ A softened session sends its softened variant. The spike pins the exact payload 
 
 ### 10.4 Where it runs
 
-- **In the morning job:** step 5, after the calendar reconcile, and on every Re-plan.
+- **In the morning job:** step 5, after the calendar reconcile, and on every Re-plan. The morning
+  job's two calls (the plan and the retry) also check Garmin's calendar (Wave 8 S6–S10, §10.2).
 - **Its outcome:** `planner_runs.watch_synced`, which is NULL when there was nothing to send
   (sending off and nothing stored) or Garmin is not connected, and false on failure. The Coach
   card adds "watch not updated" when it is false.
@@ -1367,6 +1428,14 @@ That lets the tab be looked at.
    §10.5: T5), a recreate's failed first stamp (T6), and, after a spike of Garmin's calendar
    endpoint, a lost schedule answer (T7). Plan:
    `docs/superpowers/plans/2026-11-22-running-plan-wave-7.md`.
+8. **Wave 8, the last carry-forward.** It is the last wave (the owner, 2026-11-24):
+   - Google events carry their account and their own id; the sweep looks back a week and never blocks
+     passes B and C (§10.2: S2–S4);
+   - token invalidation compares on what was read (S5);
+   - the watch's morning check against Garmin's calendar (S6–S9);
+   - after a spike with the owner: the workout-library sweep (S10) and the four live checks (S11, §16).
+
+   Plan: `docs/superpowers/plans/2026-11-24-running-plan-wave-8.md`.
 
 **Process:** this spec and the implementation plan are committed, and roborev reviews both
 before any agent is dispatched. The owner fixes findings with `/roborev-fix`. At most two
@@ -1408,11 +1477,15 @@ implementation agents run at once.
   - **Confirmed:** with the switch on, the workouts were created and appeared in Garmin
     Connect's calendar. Switching off removed the calendar entries, so
     `DELETE /workout-service/schedule/{id}` works.
-  - **Still open:**
+  - **Still open, until the Wave 8 spike (Task 0, S11) answers them:**
     - the step notes (`description`);
     - the pace bounds' order;
     - the half's 21097.5 m race step, which needs a race week inside the window;
     - the home screen, which needs a workout on the day.
+
+    The spike asks Garmin itself: it reads back a workout the reconcile sent, and creates, reads back
+    and deletes two test workouts. One holds the half's race step; the other holds a step note and a
+    pace target. The owner looks at both in Garmin Connect.
 
 ## 17. References
 
