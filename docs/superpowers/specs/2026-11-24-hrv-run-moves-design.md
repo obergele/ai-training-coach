@@ -44,6 +44,7 @@ All made by the owner on 2026-11-24.
 | D4 | Approach: code judges the morning, the coach places the runs, and a validator rule enforces the low side. Rejected: code swapping runs itself before the coach sees the plan (it would duplicate the coach's calendar, timeframe and spacing logic, which is the hard part), and a prompt-only change (unenforced and untestable). |
 | D5 | A swap partner is an easy run of the **same week**. A run never leaves its week (existing rule 3), so a quality run is never pushed into the next week. |
 | D6 | An HRV well above the mean is treated as normal. |
+| D7 | The SD the threshold subtracts is never less than 10% of the baseline mean (added 2026-11-24, after the final review). A low morning therefore always needs a drop of more than 10%, however steady the baseline. Garmin stores HRV in whole milliseconds, and a very steady baseline (SD under 1 ms) would otherwise turn a 2 ms dip into a low morning. The owner chose 10% over 5% and over a fixed 3 ms, knowing it also raises the bar on ordinary mornings where the SD is under 10% of the mean. |
 
 ## 3. Why this rule
 
@@ -57,7 +58,9 @@ A single night's value is noisy. In the same lab's data, morning RMSSD varied by
 day to day, against 6.7% for a 7-day rolling average. "Below average" alone would therefore
 fire on about half of all mornings. D1's one-standard-deviation margin is the owner's choice to
 keep false alarms near one morning in six. It is not a figure taken from the studies, whose
-bands were set differently and partly on 7-day averages.
+bands were set differently and partly on 7-day averages. D7's floor of 10% of the mean is also
+the owner's choice. Garmin's overnight average varies less from night to night than the
+morning spot readings in those studies, so the floor will often be the binding margin.
 
 ## 4. The HRV check
 
@@ -67,6 +70,7 @@ A new pure module, `src/utils/planner/agent/hrv.ts`.
 export const HRV_BASELINE_NIGHTS = 30
 export const HRV_MIN_NIGHTS = 14
 export const HRV_LOW_SDS = 1
+export const HRV_MIN_SD_FRACTION = 0.1   // D7
 
 export type HrvState = 'low' | 'normal' | 'unknown'
 
@@ -74,7 +78,7 @@ export type HrvCheck = {
     state: HrvState
     /** Today's hrv_last_night: the night that ended this morning. */
     last_night: number | null
-    /** The baseline's mean and sample standard deviation, and mean − HRV_LOW_SDS·sd; 1 decimal. Null when unknown for lack of nights. */
+    /** The baseline's mean and sample standard deviation, and mean − HRV_LOW_SDS·max(sd, HRV_MIN_SD_FRACTION·mean); 1 decimal. Null when unknown for lack of nights. */
     mean: number | null
     sd: number | null
     threshold: number | null
@@ -96,16 +100,21 @@ nulls skipped. Today's value is never part of its own baseline.
 - **unknown** when last night is null, or when the baseline holds fewer than
   `HRV_MIN_NIGHTS` values. `mean`, `sd` and `threshold` are null when the baseline is too
   short.
-- **low** when `last_night < mean − HRV_LOW_SDS × sd`, compared on unrounded values. The
-  comparison is strict, so a night exactly on the threshold is normal.
+- **low** when `last_night < mean − HRV_LOW_SDS × max(sd, HRV_MIN_SD_FRACTION × mean)`,
+  compared on unrounded values. The comparison is strict, so a night exactly on the threshold
+  is normal.
 - **normal** otherwise.
 
-`sd` is the sample standard deviation (divisor n − 1). When it is 0, the threshold is the mean
-itself, and any night below the mean is low. That needs 14 identical nights, which does not
-happen in practice, so it has no special case.
+`sd` is the sample standard deviation (divisor n − 1), and the brief reports it unfloored. The
+floor (D7) applies only inside the threshold, so `threshold` can sit further below `mean` than
+`sd` does. A flat baseline with an SD of 0 needs no special case: the floor sets its threshold
+at 90% of the mean.
 
-**Worked example.** 30 baseline nights with mean 55.0 and sd 6.0 give a threshold of 49.0.
-Last night 48 is low. Last night 49 is normal.
+**Worked examples.**
+- 30 baseline nights with mean 55.0 and sd 6.0: 6.0 is above the floor of 5.5, so the
+  threshold is 49.0. Last night 48 is low. Last night 49 is normal.
+- A steady baseline with mean 55.0 and sd 1.0: the floor of 5.5 applies, so the threshold is
+  49.5. A 2 ms dip to 53 is normal. Last night 49 is low.
 
 ## 5. Loading
 
@@ -249,6 +258,8 @@ interpolate their constants, so the two cannot drift apart.
 
 - **`hrv.test.ts`** (new):
   - low, normal and exactly-on-threshold (normal);
+  - the SD floor (D7): a steady baseline, where a 2 ms dip stays normal, and a flat one
+    (SD 0);
   - nulls skipped in the baseline;
   - 13 baseline nights give unknown and 14 decide;
   - last night null gives unknown;

@@ -21,11 +21,11 @@ describe('buildBrief', () => {
     })
 
     it('judges last night against the 30 nights before it, while readiness keeps seven days (HRV spec §4–§6)', () => {
-        // 8 × 60, 8 × 50 and one 55 before today: mean 55, SD 5, threshold 50.
+        // 8 × 60, 8 × 50 and one 55 before today: mean 55, SD 5, under the 10%-of-mean floor (5.5), so threshold 49.5.
         const nights = Array.from({ length: 17 }, (_, i) =>
             metric(format(addDays(parseISO(CLOCK.today), -(i + 1)), 'yyyy-MM-dd'), { hrv_last_night: i < 8 ? 60 : i < 16 ? 50 : 55 }))
         const brief = buildBrief(baseInputs({ metrics: [metric(CLOCK.today, { hrv_last_night: 49 }), ...nights] }))
-        expect(brief.hrv_check).toEqual({ state: 'low', last_night: 49, mean: 55, sd: 5, threshold: 50, nights: 17 })
+        expect(brief.hrv_check).toEqual({ state: 'low', last_night: 49, mean: 55, sd: 5, threshold: 49.5, nights: 17 })
         expect(brief.readiness.map(r => r.date)).toEqual(['2026-09-30', '2026-10-01', '2026-10-02', '2026-10-03', '2026-10-04', '2026-10-05', '2026-10-06'])
     })
 
