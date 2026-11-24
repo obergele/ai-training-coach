@@ -88,6 +88,24 @@ describe.skipIf(!stackIsUp)('SupabaseTokenStore', () => {
         expect(await store.load()).toBeNull()
     })
 
+    it('invalidateIf() invalidates only while the row still holds the tokens it names (S5)', async () => {
+        const store = new SupabaseTokenStore(user, userId)
+        await store.connect(tokens)
+        const first = (await store.loadVersioned())!
+        expect(JSON.parse(first.tokens)).toEqual(tokens)
+        await new Promise(resolve => setTimeout(resolve, 5))
+        await store.save({ ...tokens, di_token: 'access-2' })
+
+        expect(await store.invalidateIf(first.version)).toBe(false)
+        expect(JSON.parse((await store.load())!)).toEqual({ ...tokens, di_token: 'access-2' })
+
+        const second = (await store.loadVersioned())!
+        expect(await store.invalidateIf(second.version)).toBe(true)
+        const { data } = await admin.from('garmin_credentials').select('status, tokens_encrypted').eq('user_id', userId).single()
+        expect(data).toEqual({ status: 'invalid', tokens_encrypted: null })
+        expect(await store.loadVersioned()).toBeNull()
+    })
+
     it('save() rejects a payload missing a DI field', async () => {
         const store = new SupabaseTokenStore(user, userId)
         await expect(store.save({ di_token: 'x' })).rejects.toThrow()
