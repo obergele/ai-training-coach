@@ -3,6 +3,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { PASSWORD, checkStackIsUp, makeAdminClient, signIn } from '@/test/competition-fixtures'
 import type { Fitness } from '@/utils/running/plan/types'
 import { loadRunningView } from './load'
+import { NO_RUN_TYPE_WARNING } from './view'
 
 const stackIsUp = await checkStackIsUp()
 
@@ -66,7 +67,7 @@ describe.skipIf(!stackIsUp)('loadRunningView', () => {
         expect(view.thisWeek.map(w => [w.slot, w.scheduled])).toEqual([[1, 'Thu 26 Nov'], [2, null], [3, null]])
         expect(view.chart.find(w => w.week_start === '2026-11-23')).toMatchObject({ actual_km: 7, planned_km: 26, remaining_km: 19 })
         expect(view.review).toMatchObject({ summary: 'Fine.', changes: [] })
-        expect(view.status!.warnings).not.toContain('No activity type in the Run category: add one in Settings so the coach can schedule outdoor runs.')
+        expect(view.status!.warnings).not.toContain(NO_RUN_TYPE_WARNING)
     })
 
     it('shows the tab with no review when the running_reviews read fails (M6)', async () => {
