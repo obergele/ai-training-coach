@@ -29,8 +29,8 @@ beforeEach(() => {
     insert.mockResolvedValue({ error: null })
 })
 
-// S12: a failing assertion must not leave console.error muted for the tests after it. In vitest 3 this restores the
-// spyOn spies only; the module mocks above keep their vi.fn()s.
+// S12: a failing assertion must not leave console.error muted for the tests after it. restoreAllMocks restores
+// every mock, the module mocks above included; beforeEach re-arms those before each test.
 afterEach(() => {
     vi.restoreAllMocks()
 })

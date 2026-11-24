@@ -9,10 +9,11 @@ const created = (ms: number) => new Date(NOW.getTime() - ms).toISOString().repla
 const MIN = 60_000
 const DAY = 86_400_000
 
-function garminWith(library: unknown, failDelete = false) {
+function garminWith(library: unknown, failDelete: boolean | ((path: string) => Error) = false) {
     return {
         connectapi: vi.fn(async () => library),
         delete: vi.fn(async (path: string) => {
+            if (typeof failDelete === 'function') throw failDelete(path)
             if (failDelete) throw new Error(`connectapi DELETE ${path} → 500`)
         }),
     } as unknown as GarminClient & { connectapi: ReturnType<typeof vi.fn>; delete: ReturnType<typeof vi.fn> }
@@ -51,5 +52,19 @@ describe('sweepOrphanWorkouts (S10)', () => {
         const orphan = [{ workoutId: 1, workoutName: 'ST · orphan', createdDate: created(DAY) }]
         expect(await sweepOrphanWorkouts(rowsHolding([], { code: '57014' }).client, 'user-1', garminWith(orphan), NOW)).toEqual({ removed: 0, error: 'planned_sessions read: 57014' })
         expect(await sweepOrphanWorkouts(rowsHolding([]).client, 'user-1', garminWith(orphan, true), NOW)).toEqual({ removed: 0, error: 'watch delete: 500' })
+    })
+
+    it('counts a connectapi 404 as gone and goes on; a 404 from the token refresh is an error and stops', async () => {
+        const two = [
+            { workoutId: 1, workoutName: 'ST · a', createdDate: created(DAY) },
+            { workoutId: 2, workoutName: 'ST · b', createdDate: created(DAY) },
+        ]
+        const gone = garminWith(two, path => new Error(`connectapi DELETE ${path} → 404`))
+        expect(await sweepOrphanWorkouts(rowsHolding([]).client, 'user-1', gone, NOW)).toEqual({ removed: 2 })
+        expect(gone.delete).toHaveBeenCalledTimes(2)
+
+        const refresh = garminWith(two, () => new Error('DI refresh failed: 404'))
+        expect(await sweepOrphanWorkouts(rowsHolding([]).client, 'user-1', refresh, NOW)).toEqual({ removed: 0, error: 'watch delete: 404' })
+        expect(refresh.delete).toHaveBeenCalledTimes(1)
     })
 })

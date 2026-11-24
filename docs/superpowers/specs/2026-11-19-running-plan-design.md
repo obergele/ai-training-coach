@@ -1181,9 +1181,9 @@ carry-forward (the owner, 2026-11-24: no further waves):
 - **The watch reads Garmin's calendar once per run (S6).**
   - **What it reads:** every workout entry from 14 days back to the window's end, at most two
     months.
-  - **When:** when the morning run asks for the check (`check: true`, from both of `run.ts`'s
-    calls), or when a row about to leave Garmin holds a workout without an entry id. An on-demand
-    run with nothing to do still makes no Garmin call.
+  - **When:** the morning job's calls and Re-plan (which runs the same job) pass `check: true`.
+    The switch and a manual plan change read the calendar only when a row about to leave Garmin
+    holds a workout without an entry id, so they make no Garmin call with nothing to do.
   - **Failure:** a failed read never stops the passes. On the check it is reported at the end.
 - **An entry the row never learned goes before its workout (S7).** This covers a schedule call
   whose answer and lookup were both lost, and a process that died before its second stamp (W8). No
@@ -1200,8 +1200,8 @@ carry-forward (the owner, 2026-11-24: no further waves):
     items.
 - **Entries no row holds are removed (S9).** On the check, every "ST · " entry whose workout no
   row holds goes, entry then workout. A workout is scheduled only after its first stamp has landed,
-  and a row never returns to a workout it has left, so this needs no grace period. The athlete's
-  own entries are never touched.
+  and a row never returns to a workout it has left, so this needs no grace period. Entries whose
+  name does not start with "ST · " are never touched.
 - **Unscheduled workouts no row holds are removed (S10; the Wave 8 spike verified Garmin's
   workout library).**
   - **What it catches:** a process that died between a workout's create and its first stamp
@@ -1212,6 +1212,22 @@ carry-forward (the owner, 2026-11-24: no further waves):
   - **Old tags.** Events inserted before Wave 7, untagged, and those Wave 7 tagged
     (`sportTracker=planned-session`) are never swept. All of them are for sessions planned before
     Wave 8's merge, so they age out within about two weeks.
+  - **The "ST · " prefix is the planner's mark on Garmin.** Any workout or entry on the Garmin
+    account whose name starts with it is treated as the planner's. A copy the owner makes in
+    Garmin Connect and keeps under that name is removed by S9 once scheduled, or by S10 while it
+    is 10 minutes to 7 days old, so a kept copy is renamed. One Garmin account is connected to one
+    app account and one database; only the owner can connect one (`scripts/garmin-login.py`, the
+    `full` tier's token route). A Garmin workout carries no field the app can tag the way S2 tags
+    a Google event.
+  - **An unscheduled orphan workout older than 7 days stays.** S10 looks back 7 days; every
+    morning's check looks, so one is missed only if no check ran for a week.
+  - **A refresh not yet saved.** The watch reconcile, the lap sync and the coach stage save
+    rotated tokens after their writes (T5). If the morning sync's refresh is refused while another
+    process holds rotated tokens it has not saved yet, the row is unchanged, so the sync
+    invalidates the connection, and that morning ends `garmin_disconnected`. The other process's
+    save then restores the connection (it writes `status: 'connected'`), so no fresh login is
+    needed, but that morning's plan is lost. It needs an expired access token and two refreshes
+    within the same seconds.
 
 ### 10.3 Payload
 

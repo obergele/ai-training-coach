@@ -107,7 +107,8 @@ export type CheckResult = { snapshot: CalendarSnapshot | null; drifted: HeldRow[
 /**
  * S6: the one read of Garmin's calendar, when the morning run asks for the check or a row about to leave Garmin holds a
  * workout without an entry id (S7). On the check, the sessions whose entry has gone are returned for a recreate (S8),
- * and the entries no row holds are removed (S9), and unscheduled planner workouts no row holds are removed (S10). A failure is returned, never thrown, so the passes still run.
+ * and the entries no row holds are removed (S9), and unscheduled planner workouts no row holds are removed (S10). A
+ * failure is returned, never thrown, so the passes still run.
  */
 export async function checkCalendar(ctx: {
     supabase: SupabaseClient

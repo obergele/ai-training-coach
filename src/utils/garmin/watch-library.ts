@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { GarminClient } from 'garmin-auth/client'
 import { errorStatus } from './client'
+import { isGone } from './watch-garmin'
 import { WORKOUT_NAME_PREFIX } from './workout-payload'
 
 /**
@@ -22,7 +23,11 @@ const createdAt = (value: string) => {
     return Date.parse(/(Z|[+-]\d{2}:?\d{2})$/.test(iso) ? iso : `${iso}Z`)
 }
 
-/** Younger than this, a workout may be a send whose first stamp is still on its way. */
+/**
+ * Younger than this, a workout may be a send whose first stamp is still on its way. It must stay longer than any watch
+ * entry point's run: `/api/planner/run` has maxDuration 300 s, and Re-plan, the switch and a manual save run inside
+ * server actions. Raise one past about 600 s and this must grow with it.
+ */
 export const LIBRARY_GRACE_MINUTES = 10
 /**
  * Older than this, it is left alone. Any entry of a workout this young is dated within its first six days, inside the
@@ -72,7 +77,7 @@ export async function sweepOrphanWorkouts(
         try {
             await garmin.delete(`/workout-service/workout/${item.workoutId}`)
         } catch (err) {
-            if (errorStatus(err) !== '404') return { removed, error: `watch delete: ${errorStatus(err)}` }
+            if (!isGone(err)) return { removed, error: `watch delete: ${errorStatus(err)}` }
         }
         removed += 1
     }
