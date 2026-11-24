@@ -148,7 +148,8 @@ on `brief.today.date` without softening it is a violation:
 
 > `plan[i] (date time): HRV is low this morning (hrv_check), so quality run <quality id> must
 > not run today as prescribed. Swap it with a later easy run of its week (<easy ids>), or
-> soften it only when none is left.`
+> soften it only when none is left. You may also move it to a later day of its week, or leave
+> it out and say why in changes.`
 
 When the week has no easy runs left, the parenthesised ids are left out.
 
@@ -160,7 +161,8 @@ hold:
 
 > `plan[i] (date time): HRV is low this morning (hrv_check) and easy run <easy id> is still to
 > run this week, so swap instead of softening: place <easy id> today and quality run
-> <quality id> on a later day of its week.`
+> <quality id> on a later day of its week. If <easy id> does not fit today, still move
+> <quality id> to a later day of its week, or leave it out and say why in changes.`
 
 When several easy runs are left, the sentence names the first by `slot`.
 
@@ -204,8 +206,9 @@ poor-readiness day, soften it rather than skip it …") becomes:
 >   run is a run prescribed moderate or hard, other than the race.
 >   - low: no quality run today. Swap it with a later easy run of its week: the easy run today,
 >     the quality run on that run's day or another later day of its week with room. Soften it
->     only when its week has no easy run left, or today is its week_end. Leave it out only when
->     neither fits, and say why.
+>     only when its week has no easy run left, or today is its week_end. If the easy run does
+>     not fit today, still move the quality run to a later day of its week. Leave it out only
+>     when nothing fits, and say why.
 >   - normal: run today's quality run as planned. Soften it only for clearly poor sleep or body
 >     battery, and name the reason in changes.
 >   - unknown: readiness decides, as above: on a poor-readiness day, soften a run rather than
@@ -240,6 +243,7 @@ interpolate their constants, so the two cannot drift apart.
 | Fewer than 14 baseline nights (a new watch, a long gap) | `unknown`, as above. |
 | The coach breaks rule 6 twice | The existing path: the run ends `failed_final` with the violations stored, and the saved plan stays as it was. |
 | The quality run cannot move and the week has easy runs left | The coach leaves it out with a reason. Rule 6 allows that. |
+| A quality run saved to start within the freeze window (Morning Coach spec: started sessions) | It is held by the started session and not in `prescribed`, so rule 6 cannot reach it: it stays as planned. Known limitation. |
 
 ## 11. Testing
 
@@ -262,8 +266,8 @@ interpolate their constants, so the two cannot drift apart.
   - normal and unknown mornings add no violation;
   - `running === null` adds none;
   - leaving the quality run out passes.
-- **`brief.test.ts`:** the golden briefs gain `hrv_check`. One fixture covers 31 days of
-  metrics while `readiness` stays at 7.
+- **`brief.test.ts`:** the golden briefs gain `hrv_check`. One fixture holds 17 baseline nights before today while
+  `readiness` stays at 7.
 - **`inputs.test.ts`:** the metrics read starts at `today − 30`.
 - **`prompt.test.ts`:** the new running paragraph is present, and the prompt is still a
   constant.

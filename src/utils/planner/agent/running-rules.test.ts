@@ -128,20 +128,45 @@ describe('rule 6: a low-HRV morning (HRV-guided run moves spec §7)', () => {
 
     it('6a: refuses a quality run today at its prescribed intensity, naming the easy runs left', () => {
         expect(violationsOf([tempo(today)], lowBrief)).toEqual([
-            'plan[0] (2026-10-06 10:00): HRV is low this morning (hrv_check), so quality run w-tempo must not run today as prescribed. Swap it with a later easy run of its week (w-long), or soften it only when none is left.',
+            'plan[0] (2026-10-06 10:00): HRV is low this morning (hrv_check), so quality run w-tempo must not run today as prescribed. Swap it with a later easy run of its week (w-long), or soften it only when none is left. You may also move it to a later day of its week, or leave it out and say why in changes.',
         ])
     })
 
     it('6a: names no easy run when the week has none left', () => {
         expect(violationsOf([tempo(today)], noEasyLeft)).toEqual([
-            'plan[0] (2026-10-06 10:00): HRV is low this morning (hrv_check), so quality run w-tempo must not run today as prescribed. Swap it with a later easy run of its week, or soften it only when none is left.',
+            'plan[0] (2026-10-06 10:00): HRV is low this morning (hrv_check), so quality run w-tempo must not run today as prescribed. Swap it with a later easy run of its week, or soften it only when none is left. You may also move it to a later day of its week, or leave it out and say why in changes.',
         ])
     })
 
     it('6b: refuses softening while an easy run of the week is still to run', () => {
         expect(violationsOf([tempo({ ...today, intensity: 'easy', duration_minutes: 40 })], lowBrief)).toEqual([
-            'plan[0] (2026-10-06 10:00): HRV is low this morning (hrv_check) and easy run w-long is still to run this week, so swap instead of softening: place w-long today and quality run w-tempo on a later day of its week.',
+            'plan[0] (2026-10-06 10:00): HRV is low this morning (hrv_check) and easy run w-long is still to run this week, so swap instead of softening: place w-long today and quality run w-tempo on a later day of its week. If w-long does not fit today, still move w-tempo to a later day of its week, or leave it out and say why in changes.',
         ])
+    })
+
+    it('6a: a hard quality run today gets the same refusal', () => {
+        const hard = runWorkout({ id: 'w-hard', slot: 1, kind: 'intervals', intensity: 'hard', est_minutes: 50, title: '4×4 min' })
+        const brief = withHrv(buildBrief(baseInputs({ running: runningInput({ workouts: [hard, runWorkout()] }) })))
+        expect(violationsOf([proposed({ ...today, duration_minutes: 50, intensity: 'hard', title: '4×4 min', notes: '', running_workout_id: 'w-hard' })], brief)).toEqual([
+            'plan[0] (2026-10-06 10:00): HRV is low this morning (hrv_check), so quality run w-hard must not run today as prescribed. Swap it with a later easy run of its week (w-long), or soften it only when none is left. You may also move it to a later day of its week, or leave it out and say why in changes.',
+        ])
+    })
+
+    it("does not count an easy run of NEXT week as a swap partner", () => {
+        const next = runWorkout({ id: 'w-next-easy', week_start: '2026-10-12', slot: 2 })
+        const base = runningInput()
+        const workouts = [...base.workouts.map(w => (w.id === 'w-long' ? { ...w, status: 'completed' as const } : w)), next]
+        const brief = withHrv(buildBrief(baseInputs({ running: runningInput({ workouts }) })))
+        expect(violationsOf([tempo({ ...today, intensity: 'easy', duration_minutes: 40 })], brief)).toEqual([])
+    })
+
+    it('does not count an easy run a started session holds as a swap partner', () => {
+        const brief = withHrv(buildBrief(baseInputs({
+            running: runningInput(),
+            planRows: [planRow({ id: 'held', planned_date: '2026-10-06', planned_time: '09:30:00', running_workout_id: 'w-long' })],
+        })))
+        expect(brief.running!.prescribed.map(p => p.workout_id)).not.toContain('w-long')
+        expect(violationsOf([tempo({ ...today, intensity: 'easy', duration_minutes: 40 })], brief)).toEqual([])
     })
 
     it('allows softening when the week has no easy run left', () => {

@@ -891,7 +891,8 @@ running: {
 6. On a low-HRV morning (`hrv_check.state` is `low`; added 2026-11-24, HRV-guided run moves
    spec §7), a quality run (prescribed `moderate` or `hard`, not the race) placed today must
    not keep its prescribed intensity. It may be softened only when today is its `week_end` or
-   its week has no easy run left; otherwise it is swapped with one.
+   its week has no easy run left; otherwise it is swapped with one, moved to a later
+   day of its week, or left out.
 
 The existing overlap rule, and the limit of one hard session a day, apply to runs as to every
 other session.

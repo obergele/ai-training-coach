@@ -36,6 +36,8 @@ describe('SYSTEM_PROMPT', () => {
         expect(SYSTEM_PROMPT).toContain('A quality run is a run prescribed moderate or hard, other than the race.')
         expect(SYSTEM_PROMPT).toContain('low: no quality run today. Swap it with a later easy run of its week')
         expect(SYSTEM_PROMPT).toContain('Soften it only when its week has no easy run left, or today is its week_end.')
+        expect(SYSTEM_PROMPT).toContain('If the easy run does not fit today, still move the quality run to a later day of its week.')
+        expect(SYSTEM_PROMPT).toContain('Leave it out only when nothing fits, and say why.')
         expect(SYSTEM_PROMPT).toContain("normal: run today's quality run as planned.")
         expect(SYSTEM_PROMPT).toContain('unknown: readiness decides, as above: on a poor-readiness day, soften a run rather than skip it.')
         expect(SYSTEM_PROMPT).toContain('in today.guidance give last_night against mean')

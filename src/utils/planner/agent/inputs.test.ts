@@ -48,7 +48,7 @@ describe.skipIf(!stackIsUp)('loadPlannerContext', () => {
         const metric = (date: string, sleepEnd: string) => ({ date, sleep_end: sleepEnd, resting_hr: 45, load_ratio: 0.95, vo2max: 51.2, raw: {}, fetched_at: new Date().toISOString() })
         await insert('garmin_daily_metrics', [
             metric('2026-10-06', '2026-10-06T03:15:00Z'),
-            metric('2026-09-20', '2026-09-20T03:15:00Z'), // inside the HRV baseline's 30 days
+            metric('2026-09-06', '2026-09-06T03:15:00Z'), // exactly today - 30: the baseline's first night, inside it
             metric('2026-09-05', '2026-09-05T03:15:00Z'), // 31 days before today: outside it
         ])
         await insert('garmin_activities', [
@@ -92,7 +92,7 @@ describe.skipIf(!stackIsUp)('loadPlannerContext', () => {
         expect(inputs.timeframe).toEqual({ start: '06:00', end: '21:00' })
         expect(inputs.profile.commitments).toHaveLength(1)
         // Today and the 30 days before it, for hrv_check (HRV spec §5); the brief keeps its own 7 readiness days.
-        expect(inputs.metrics.map(m => m.date).sort()).toEqual(['2026-09-20', '2026-10-06'])
+        expect(inputs.metrics.map(m => m.date).sort()).toEqual(['2026-09-06', '2026-10-06'])
         expect(inputs.metrics[0]).toMatchObject({ load_ratio: 0.95, vo2max: 51.2 })
         expect(inputs.garminActivities.map(a => a.started_at.slice(0, 10))).toEqual(['2026-10-04'])
         expect(inputs.sessions.map(s => s.date)).toEqual(['2026-10-03'])

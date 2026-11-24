@@ -88,9 +88,9 @@ export function runViolations(plan: AgentPlan, brief: Brief): string[] {
         if (low && session.date === brief.today.date && QUALITY.includes(run.intensity)) {
             const partners = easyLeft(run)
             if (!softened) {
-                violations.push(`${label(index)}: HRV is low this morning (hrv_check), so quality run ${id} must not run today as prescribed. Swap it with a later easy run of its week${partners.length > 0 ? ` (${partners.join(', ')})` : ''}, or soften it only when none is left.`)
+                violations.push(`${label(index)}: HRV is low this morning (hrv_check), so quality run ${id} must not run today as prescribed. Swap it with a later easy run of its week${partners.length > 0 ? ` (${partners.join(', ')})` : ''}, or soften it only when none is left. You may also move it to a later day of its week, or leave it out and say why in changes.`)
             } else if (brief.today.date < run.week_end && partners.length > 0) {
-                violations.push(`${label(index)}: HRV is low this morning (hrv_check) and easy run ${partners[0]} is still to run this week, so swap instead of softening: place ${partners[0]} today and quality run ${id} on a later day of its week.`)
+                violations.push(`${label(index)}: HRV is low this morning (hrv_check) and easy run ${partners[0]} is still to run this week, so swap instead of softening: place ${partners[0]} today and quality run ${id} on a later day of its week. If ${partners[0]} does not fit today, still move ${id} to a later day of its week, or leave it out and say why in changes.`)
             }
         }
     })
