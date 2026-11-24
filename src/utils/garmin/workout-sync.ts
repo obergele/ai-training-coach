@@ -3,7 +3,7 @@ import type { GarminClient } from 'garmin-auth/client'
 import { errorStatus } from './client'
 import { clientFromStored, saveIfRefreshed } from './token-persist'
 import { SupabaseTokenStore } from './token-store'
-import { planWatchSync, watchWindowEnd, WATCH_ROW_COLUMNS, type WatchRow } from './watch-plan'
+import { planWatchSync, holdsWorkout, watchWindowEnd, WATCH_ROW_COLUMNS, type WatchRow } from './watch-plan'
 import { findScheduleEntry, removeFromGarmin, withdraw } from './watch-garmin'
 import { LOST, watchStamps } from './watch-stamps'
 import { sweepRetiredRows } from '@/utils/planner/plan-rows'
@@ -152,7 +152,7 @@ export async function syncWorkoutsToGarmin(supabase: SupabaseClient, userId: str
             await withdraw(garmin, workoutId, null)
             // T6: a recreate has already deleted the row's old workout and entry. Forgetting them makes a second stamp
             // another run still has on its way, compared on that workout, lose; a row changed meanwhile is marked stale (U3).
-            const forgotten = row.garmin_workout_id === null ? null : await forget(row)
+            const forgotten = holdsWorkout(row) ? await forget(row) : null
             if (first === LOST) return forgotten ?? SKIPPED
             return forgotten ? `${first}; ${forgotten}` : first
         }
