@@ -1,4 +1,4 @@
-import { countCategory, countPoints, isSafetyNetSecured } from '@/utils/competition/score'
+import { countCategory, countPoints, countRuns, isSafetyNetSecured } from '@/utils/competition/score'
 import type {
     CompetitionContext,
     DayEntry,
@@ -137,7 +137,7 @@ export function makePlayerWeek(overrides: Partial<PlayerWeek> = {}): PlayerWeek 
         accent: 'cyan',
         days,
         points: countPoints(days),
-        runCount: countCategory(days, 'RUN'),
+        runCount: countRuns(days),
         gymCount: countCategory(days, 'GYM'),
         safetyNetSecured: isSafetyNetSecured(days),
         ...overrides,

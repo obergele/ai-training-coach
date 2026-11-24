@@ -48,6 +48,13 @@ describe('buildNotificationCopy', () => {
         expect(copy.body).not.toMatch(/juoksi/)
     })
 
+    // A treadmill run counts toward the three runs, so a treadmill run can be
+    // the one that secures the tie. It was a run, and the copy says so.
+    it('says a run when a treadmill run secured the tie', () => {
+        const copy = buildNotificationCopy({ ...base, eventType: 'tie_secured', category: 'TREADMILL' }, names)
+        expect(copy.body).toBe('Ada juoksi kolmannen kerran tällä viikolla.')
+    })
+
     it('tie_secured falls back to a plain workout when the category is null', () => {
         const copy = buildNotificationCopy({ ...base, eventType: 'tie_secured', category: null }, names)
         expect(copy.body).toBe('Ada kävi treenaamassa ja saavutti viikkotavoitteen.')

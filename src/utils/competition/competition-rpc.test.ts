@@ -516,6 +516,26 @@ describe.skipIf(!stackIsUp)('competition RPCs', () => {
             expect(p2).toMatchObject({ points: 1, run_count: 1, gym_count: 0 })
         })
 
+        // A treadmill run counts toward the safety net's three runs. Added and
+        // removed here, so the shared fixture's counts stay what every other
+        // test in this file expects.
+        it('counts a treadmill session in run_count', async () => {
+            const treadmill = await addActivityType(admin, fixture.memberAId, `Treadmill ${fixture.stamp}`, 'TREADMILL')
+            try {
+                await addSession(admin, fixture.memberAId, treadmill, MONDAY)
+
+                const { data } = await year(fixture.memberA)
+                const p1 = data!.find(
+                    (r: { iso_week: number; slot: string }) => r.iso_week === ISO_WEEK && r.slot === 'p1',
+                )
+
+                expect(p1).toMatchObject({ points: 4, run_count: 3, gym_count: 1 })
+            } finally {
+                await admin.from('sessions').delete().eq('activity_type_id', treadmill)
+                await admin.from('activity_types').delete().eq('id', treadmill)
+            }
+        })
+
         it('omits weeks with no activity rather than returning zeros', async () => {
             const { data } = await year(fixture.memberA)
 
