@@ -80,8 +80,8 @@ export type ViewInput = {
 }
 
 export const NO_HR_WARNING = 'No heart-rate values yet, so runs are steered by pace. Add your max HR or LTHR under Edit fitness inputs.'
-export const NO_RUN_TYPE_WARNING = 'No activity type in the Run category: add one in Settings so the coach can schedule outdoor runs.'
-export const NO_TREADMILL_TYPE_WARNING = 'No activity type in the Treadmill category: add one in Settings so the coach can schedule treadmill runs.'
+export const NO_RUN_TYPE_WARNING = 'No activity type has the Run category, so the coach skips outdoor runs. Set the category of one to RUN in the activity_types table in Supabase (the app has no editor for it yet).'
+export const NO_TREADMILL_TYPE_WARNING = 'No activity type has the Treadmill category, so the coach skips treadmill runs. Set the category of one to TREADMILL in the activity_types table in Supabase (the app has no editor for it yet).'
 
 const GOAL_LABEL: Record<GoalStatus, string> = { on_track: 'On track', stretch: 'Stretch', unrealistic: 'Unrealistic' }
 const SOURCE_LABEL: Record<Fitness['source'], string> = {

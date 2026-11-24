@@ -3,6 +3,7 @@ import { displayNameOrFallback } from '@/utils/profile/profile'
 import {
     countCategory,
     countPoints,
+    countRuns,
     isSafetyNetSecured,
     isSafetyNetSecuredFromCounts,
     resolveOutcome,
@@ -175,7 +176,7 @@ export function buildWeekScore(
             accent: context[slot].accent,
             days,
             points: countPoints(days),
-            runCount: countCategory(days, 'RUN'),
+            runCount: countRuns(days),
             gymCount: countCategory(days, 'GYM'),
             safetyNetSecured: isSafetyNetSecured(days),
         }

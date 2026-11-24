@@ -230,6 +230,17 @@ describe('buildWeekScore', () => {
         expect(score.p2).toMatchObject({ points: 1, runCount: 1, gymCount: 0, safetyNetSecured: false })
     })
 
+    it('counts a treadmill session toward the runs', () => {
+        const treadmill: WeekSessionRow = {
+            slot: 'p2', day_index: 3, category: 'TREADMILL', activity_name: 'Treadmill',
+            session_date: '2026-06-11', session_time: '19:00:00', duration_minutes: 40,
+            distance_km: null, aerobic_te: 2.5, anaerobic_te: 0.5, load: 110,
+        }
+        const score = buildWeekScore(members, [...sessions, treadmill], 2026, 24, AFTER_WEEK_24)!
+
+        expect(score.p2).toMatchObject({ points: 2, runCount: 2, gymCount: 0 })
+    })
+
     it('carries the competition identity and the week start', () => {
         const score = buildWeekScore(members, sessions, 2026, 24, AFTER_WEEK_24)!
 

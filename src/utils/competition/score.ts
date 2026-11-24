@@ -17,6 +17,23 @@ export function countCategory(days: DayEntry[], category: WorkoutCategory): numb
 }
 
 /**
+ * The categories that count as a run toward the safety net. A treadmill run is
+ * a run; the category only says where it happened. The database applies the
+ * same rule in get_competition_year and emit_competition_event
+ * (20261124000000_arena_treadmill_counts_as_run.sql): change one, change both.
+ */
+export const SAFETY_NET_RUN_CATEGORIES: readonly WorkoutCategory[] = ['RUN', 'TREADMILL']
+
+export function isRunCategory(category: string | null): boolean {
+    return (SAFETY_NET_RUN_CATEGORIES as readonly (string | null)[]).includes(category)
+}
+
+/** Runs in the week, treadmill included: the number the safety net's run target is held against. */
+export function countRuns(days: DayEntry[]): number {
+    return days.reduce((total, day) => total + day.categories.filter(isRunCategory).length, 0)
+}
+
+/**
  * The tie condition's floor, in one place. Three screens render these numbers
  * as pips and labels and two functions derive the rule from them, so a change
  * here ("make it 4 runs") lands everywhere at once.
@@ -25,9 +42,9 @@ export const SAFETY_NET_RUN_TARGET = 3
 export const SAFETY_NET_GYM_TARGET = 1
 
 /**
- * At LEAST 3 RUN and at LEAST 1 GYM — a floor, not an equality. Both counts
- * only ever grow within a week, so "once secured, stays secured" follows and
- * needs no stored latch.
+ * At LEAST 3 runs (RUN or TREADMILL) and at LEAST 1 GYM — a floor, not an
+ * equality. Both counts only ever grow within a week, so "once secured, stays
+ * secured" follows and needs no stored latch.
  */
 export function isSafetyNetSecuredFromCounts(runCount: number, gymCount: number): boolean {
     return runCount >= SAFETY_NET_RUN_TARGET && gymCount >= SAFETY_NET_GYM_TARGET
@@ -35,7 +52,7 @@ export function isSafetyNetSecuredFromCounts(runCount: number, gymCount: number)
 
 /** The same rule from a day-by-day breakdown, which is what week screens hold. */
 export function isSafetyNetSecured(days: DayEntry[]): boolean {
-    return isSafetyNetSecuredFromCounts(countCategory(days, 'RUN'), countCategory(days, 'GYM'))
+    return isSafetyNetSecuredFromCounts(countRuns(days), countCategory(days, 'GYM'))
 }
 
 /**

@@ -74,6 +74,7 @@ describe.skipIf(!stackIsUp)('competition_events boundary', () => {
     let aRun = ''
     let aGym = ''
     let aSick = ''
+    let aTreadmill = ''
     let bRun = ''
     let outsiderRun = ''
     let memberA: SupabaseClient
@@ -162,6 +163,7 @@ describe.skipIf(!stackIsUp)('competition_events boundary', () => {
         aRun = await addActivityType(admin, memberAId, `Run ${stamp}`, 'RUN')
         aGym = await addActivityType(admin, memberAId, `Gym ${stamp}`, 'GYM')
         aSick = await addActivityType(admin, memberAId, `Sick ${stamp}`, 'OTHER', false)
+        aTreadmill = await addActivityType(admin, memberAId, `Treadmill ${stamp}`, 'TREADMILL')
         bRun = await addActivityType(admin, memberBId, `Run ${stamp}`, 'RUN')
         outsiderRun = await addActivityType(admin, outsiderId, `Run ${stamp}`, 'RUN')
 
@@ -496,6 +498,38 @@ describe.skipIf(!stackIsUp)('competition_events boundary', () => {
         expect(rows).toHaveLength(4)
         expect(secured).toHaveLength(1)
         expect(secured[0]).toMatchObject({ category: 'GYM', p1_points: 4, p2_points: 0 })
+    })
+
+    // A treadmill run is a run: it counts toward the three, so the run that
+    // lands third secures the tie even when an earlier one was on the belt.
+    it('counts a treadmill run toward the three runs', async () => {
+        await logSession(memberA, memberAId, aGym, TODAY)
+        await logSession(memberA, memberAId, aRun, TODAY)
+        await logSession(memberA, memberAId, aTreadmill, TODAY)
+        await logSession(memberA, memberAId, aRun, TODAY)
+
+        const rows = await eventsForCompetition()
+        const secured = rows.filter((row) => row.event_type === 'tie_secured')
+
+        expect(rows).toHaveLength(4)
+        expect(secured).toHaveLength(1)
+        expect(secured[0]).toMatchObject({ category: 'RUN', p1_points: 4, p2_points: 0 })
+    })
+
+    // The other half: the treadmill run is the third, so it is the one that
+    // secures the tie, and the event names it.
+    it('secures the tie when the third run is on the treadmill', async () => {
+        await logSession(memberA, memberAId, aGym, TODAY)
+        await logSession(memberA, memberAId, aRun, TODAY)
+        await logSession(memberA, memberAId, aRun, TODAY)
+        await logSession(memberA, memberAId, aTreadmill, TODAY)
+
+        const rows = await eventsForCompetition()
+        const secured = rows.filter((row) => row.event_type === 'tie_secured')
+
+        expect(rows).toHaveLength(4)
+        expect(secured).toHaveLength(1)
+        expect(secured[0]).toMatchObject({ category: 'TREADMILL', p1_points: 4, p2_points: 0 })
     })
 
     // Two healthy competitions, this user in both. The trigger takes the newest

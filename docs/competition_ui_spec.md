@@ -51,7 +51,7 @@
 ## 5. Core Game Mechanics
 
 ### The Tie Condition (The Safety Net)
-*   **Rule:** A player who completes at least **3 Runs and 1 Gym session** in a given week cannot lose that week. If the other player scores more points, with or without a shield of their own, the week is a **TIE**. If both players secure it, the week is a tie regardless of the total point volume. A shielded player who scores more points still wins. *(Revised 2026-10-26. The original rule tied the week only when both players secured it.)*
+*   **Rule:** A player who completes at least **3 Runs and 1 Gym session** in a given week cannot lose that week. If the other player scores more points, with or without a shield of their own, the week is a **TIE**. If both players secure it, the week is a tie regardless of the total point volume. A shielded player who scores more points still wins. *(Revised 2026-10-26. The original rule tied the week only when both players secured it.)* A treadmill run counts as a run: a session in the RUN or TREADMILL category counts toward the 3. *(Revised 2026-11-24. Before, only RUN counted.)*
 *   **UI Impact:** Freezes the Tug-of-War bar and updates the header to "Week Tied!".
 
 ### Long-Distance Punishments (Non-Monetary)

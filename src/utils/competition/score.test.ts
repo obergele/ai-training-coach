@@ -5,6 +5,8 @@ import {
     categoryFromName,
     countCategory,
     countPoints,
+    countRuns,
+    isRunCategory,
     isSafetyNetSecured,
     isSafetyNetSecuredFromCounts,
     resolveOutcome,
@@ -76,10 +78,28 @@ describe('isSafetyNetSecured', () => {
         expect(isSafetyNetSecured(days({ 0: ['RUN'], 1: ['RUN'], 2: ['GYM'] }))).toBe(false)
     })
 
+    it('counts a TREADMILL workout as a run', () => {
+        expect(isSafetyNetSecured(days({ 0: ['RUN'], 1: ['TREADMILL'], 2: ['RUN'], 3: ['GYM'] }))).toBe(true)
+    })
+
     it('does not count an OTHER workout as a run', () => {
         expect(
             isSafetyNetSecured(days({ 0: ['RUN'], 1: ['RUN'], 2: ['OTHER'], 3: ['GYM'] })),
         ).toBe(false)
+    })
+})
+
+describe('countRuns', () => {
+    it('counts RUN and TREADMILL workouts together, and nothing else', () => {
+        expect(countRuns(days({ 0: ['RUN', 'GYM'], 1: ['TREADMILL'], 4: ['RUN', 'OTHER', 'CYCLING'] }))).toBe(3)
+    })
+})
+
+describe('isRunCategory', () => {
+    it('is true for RUN and TREADMILL only', () => {
+        expect(['RUN', 'TREADMILL', 'GYM', 'OTHER', 'CYCLING', null].map(isRunCategory)).toEqual([
+            true, true, false, false, false, false,
+        ])
     })
 })
 

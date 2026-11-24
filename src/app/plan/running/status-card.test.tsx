@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import type { FormView, StatusView } from '@/utils/running/tab/view'
+import { NO_TREADMILL_TYPE_WARNING, type FormView, type StatusView } from '@/utils/running/tab/view'
 import { RUNNING_SAVE_FAILED } from './action-types'
 import { StatusCard } from './status-card'
 
@@ -11,7 +11,7 @@ const STATUS: StatusView = {
     goal: { status: 'stretch', label: 'Stretch', goal: '1:45:00', predicted_now: '1:47:30', predicted_race: '1:46:10' },
     fitness: 'VDOT 43.8 · Time trial, 4 Nov · high confidence',
     timeline: 'Build · 15 weeks to race day · Outdoor season until 29 Nov',
-    warnings: ['No activity type in the Treadmill category: add one in Settings so the coach can schedule treadmill runs.'],
+    warnings: [NO_TREADMILL_TYPE_WARNING],
     sendToWatch: false,
 }
 const FORM: FormView = {

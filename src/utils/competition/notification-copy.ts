@@ -1,3 +1,4 @@
+import { isRunCategory } from './score'
 import type { PlayerSlot, WorkoutCategory } from './types'
 
 export type CompetitionEventType = 'lead_change' | 'tie_secured' | 'double_day' | 'standard'
@@ -67,12 +68,15 @@ export function buildNotificationCopy(
          * the Finnish answers it with one sentence that names no category at
          * all — true of the GYM branch and of a null category alike. So the
          * ruling holds with one branch fewer, and nothing here claims a run.
+         *
+         * A treadmill run counts toward the three runs, so the RUN branch
+         * covers it too: it was a run, and saying so is true.
          */
         case 'tie_secured':
             return {
                 title: 'Viikkotavoite suoritettu',
                 body:
-                    event.category === 'RUN'
+                    isRunCategory(event.category)
                         ? `${actor} juoksi kolmannen kerran tällä viikolla.`
                         : `${actor} kävi treenaamassa ja saavutti viikkotavoitteen.`,
             }
