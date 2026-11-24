@@ -570,10 +570,23 @@ The bpm figures in this example are illustrative. They do not come from §6.4's 
 inputs, which give a 153 bpm easy cap and a 170–180 bpm 4×4 band.
 
 - Title: "4×4 min".
-- Notes, outdoors: "2 km easy (≤ 152 bpm). 4 × 4 min at 171–180 bpm, 3 min easy jog.
-  1.5 km easy. Last time: 4:25/km at that HR."
-- Notes, on the treadmill: "Treadmill, 1% incline. 2 km easy (≤ 152 bpm). 4 × 4 min at
-  171–180 bpm (start at 13.6 km/h, adjust to HR), 3 min at 8.0 km/h. 1.5 km easy."
+- Notes, outdoors: "2 km easy (≤ 152 bpm, Z2). 4 × 4 min at 171–180 bpm (Z4–Z5), 3 min
+  easy jog. 1.5 km easy. Last time: 4:25/km at that HR."
+- Notes, on the treadmill: "Treadmill, 1% incline. 2 km easy (≤ 152 bpm, Z2). 4 × 4 min at
+  171–180 bpm (Z4–Z5; start at 13.6 km/h, adjust to HR), 3 min at 8.0 km/h. 1.5 km easy."
+
+**Garmin zone labels** (added 2026-11-24). Every HR cap and band in the notes carries the
+Garmin LTHR zone it falls in, so the targets read in the zones the watch shows. The zones are
+Garmin's default LTHR zones, `GARMIN_LTHR_ZONE_FLOORS_PCT`: Z1 from 65% of LTHR, Z2 from 80%,
+Z3 from 89%, Z4 from 95% and Z5 from 100% (to 114%).
+- A bpm sits in the highest zone whose floor it reaches. The comparison is exact integer
+  arithmetic (`bpm × 100 ≥ pct × LTHR`), so a value on a floor belongs to that zone.
+- A cap reads "Z2". A band reads one zone, or "Z3–Z4" when its ends fall in two.
+- With no LTHR, or with a bound below Z1, there is no label. The targets themselves never
+  change: the labels are text only.
+- The softened variant labels its cap the same way, from the plan's LTHR.
+- Notes are rendered when a workout is generated, so rows generated before the labels keep
+  their old notes until they are regenerated.
 
 The same structure feeds Wave 4's watch payload.
 
@@ -958,7 +971,9 @@ Actions in `src/app/plan/running/actions.ts`. Every action calls `auth.getUser()
    - The scheduled day, from the planned session with that `running_workout_id`, or "not
      scheduled yet".
    - The title, the distance, and the key target: an HR band with its guide pace, a pace
-     range, an HR cap, or a belt speed.
+     range, an HR cap, or a belt speed. An HR target carries its Garmin zone (§6.8), for
+     example "158–167 bpm (Z3–Z4, ~4:15/km)" or "≤ 153 bpm (Z2)". The tab works the label
+     out when it shows the row, so every row has one, however old.
    - The status: ✓ done, with the actual distance, pace and average HR; or missed.
    - Tapping a row shows the notes.
 5. **Plan overview.** The weekly distance chart (§9.3), then one collapsible row per week:

@@ -1,6 +1,6 @@
 import { TREADMILL_INCLINE_PCT } from './constants'
 import type { Environment, Segment, Step, Structure, WorkoutKind } from './types'
-import type { Zones } from './zones'
+import { garminZoneLabel, type Zones } from './zones'
 
 /**
  * Title and notes for a workout, rendered from its structure (running plan
@@ -74,20 +74,29 @@ export function renderTitle(workout: RenderableWorkout): string {
     }
 }
 
-/** An easy step's targets: "at E/km (≤ cap bpm)" outdoors; "(≤ cap bpm)" or a belt speed on the treadmill. */
-function easyTargets(step: Step): string {
+/** "≤ 153 bpm, Z2": an HR cap with its Garmin zone, when LTHR is known. */
+function capText(cap: number, lthr: number | null): string {
+    const zone = garminZoneLabel(null, cap, lthr)
+    return `≤ ${cap} bpm${zone ? `, ${zone}` : ''}`
+}
+
+/** An easy step's targets: "at E/km (≤ cap bpm, Z2)" outdoors; "(≤ cap bpm, Z2)" or a belt speed on the treadmill. */
+function easyTargets(step: Step, lthr: number | null): string {
     const parts: string[] = []
     if (step.pace_s_per_km) parts.push(` at ${paceText(step.pace_s_per_km)}`)
     if (step.speed_kmh !== undefined) parts.push(` at ${speed(step.speed_kmh)}`)
-    if (step.hr_max !== undefined) parts.push(` (≤ ${step.hr_max} bpm)`)
+    if (step.hr_max !== undefined) parts.push(` (${capText(step.hr_max, lthr)})`)
     return parts.join('')
 }
 
-function workPhrase(step: Step): string {
+function workPhrase(step: Step, lthr: number | null): string {
     const amount = formatAmount(step)
     if (step.hr_range) {
-        const start = step.speed_kmh !== undefined ? ` (start at ${speed(step.speed_kmh)}, adjust to HR)` : ''
-        return `${amount} at ${step.hr_range[0]}–${step.hr_range[1]} bpm${start}`
+        const aside = [
+            garminZoneLabel(step.hr_range[0], step.hr_range[1], lthr),
+            step.speed_kmh !== undefined ? `start at ${speed(step.speed_kmh)}, adjust to HR` : null,
+        ].filter(Boolean).join('; ')
+        return `${amount} at ${step.hr_range[0]}–${step.hr_range[1]} bpm${aside ? ` (${aside})` : ''}`
     }
     if (step.speed_kmh !== undefined) return `${amount} at ${speed(step.speed_kmh)}`
     if (step.pace_s_per_km) return `${amount} at ${paceText(step.pace_s_per_km)}`
@@ -98,27 +107,28 @@ function recoverPhrase(step: Step): string {
     return step.speed_kmh !== undefined ? `${formatAmount(step)} at ${speed(step.speed_kmh)}` : `${formatAmount(step)} easy jog`
 }
 
-function mainSentence(workout: RenderableWorkout, main: Segment): string {
+function mainSentence(workout: RenderableWorkout, main: Segment, lthr: number | null): string {
     const [first, second] = main.steps
-    if (main.repeat !== undefined && second) return `${main.repeat} × ${workPhrase(first)}, ${recoverPhrase(second)}.`
+    if (main.repeat !== undefined && second) return `${main.repeat} × ${workPhrase(first, lthr)}, ${recoverPhrase(second)}.`
     if (workout.kind === 'race') return `Race day: ${raceLabel(first.distance_m ?? 0)} at ${first.pace_s_per_km ? paceText(first.pace_s_per_km) : 'goal pace'}.`
     if (workout.kind === 'time_trial') {
         const target = first.speed_kmh !== undefined ? ` (start at ${speed(first.speed_kmh)})` : first.pace_s_per_km ? ` (aim for ${paceText(first.pace_s_per_km)})` : ''
         return `${formatAmount(first)} all-out${target}.`
     }
-    const steady = `${formatAmount(first)} easy${easyTargets(first)}`
+    const steady = `${formatAmount(first)} easy${easyTargets(first, lthr)}`
     if (!second) return `${steady}.`
     const finish = second.speed_kmh !== undefined ? speed(second.speed_kmh) : second.pace_s_per_km ? paceText(second.pace_s_per_km) : ''
     return `${steady}, then ${formatAmount(second)} at goal pace, ${finish}.`
 }
 
 export function renderNotes(workout: RenderableWorkout, zones: Zones): string {
+    const lthr = zones.hr.lthr
     const sentences: string[] = []
     if (workout.environment === 'treadmill') sentences.push(`Treadmill, ${TREADMILL_INCLINE_PCT}% incline.`)
     for (const segment of workout.structure.segments) {
         const step = segment.steps[0]
         if (segment.label === 'Warm-up') {
-            const target = step.hr_max !== undefined ? ` (≤ ${step.hr_max} bpm)` : step.pace_s_per_km ? ` (${paceText(step.pace_s_per_km)})` : step.speed_kmh !== undefined ? ` (${speed(step.speed_kmh)})` : ''
+            const target = step.hr_max !== undefined ? ` (${capText(step.hr_max, lthr)})` : step.pace_s_per_km ? ` (${paceText(step.pace_s_per_km)})` : step.speed_kmh !== undefined ? ` (${speed(step.speed_kmh)})` : ''
             sentences.push(`${formatAmount(step)} easy${target}.`)
         } else if (segment.label === 'Cool-down') {
             sentences.push(`${formatAmount(step)} easy.`)
@@ -126,7 +136,7 @@ export function renderNotes(workout: RenderableWorkout, zones: Zones): string {
             const rest = segment.steps[1]
             sentences.push(`Then ${segment.repeat ?? 1} × ${formatAmount(step)} strides, ${rest ? formatAmount(rest) : '40 s'} easy between.`)
         } else {
-            sentences.push(mainSentence(workout, segment))
+            sentences.push(mainSentence(workout, segment, lthr))
         }
     }
     if (workout.kind === 'time_trial' && workout.environment === 'treadmill') {
@@ -172,12 +182,13 @@ export function isSoftenedSession(session: { intensity: string | null; notes: st
 /**
  * A run the Morning Coach softened (running plan spec §8, Wave 2c plan
  * decision C5): an easy run of `minutes`, steered by the workout's own easy
- * target, headed "Softened by your coach".
+ * target, headed "Softened by your coach". `lthr` labels its cap with a
+ * Garmin zone; null labels nothing.
  */
-export function renderSoftened(workout: RenderableWorkout & { title: string }, minutes: number): { title: string; notes: string } {
+export function renderSoftened(workout: RenderableWorkout & { title: string }, minutes: number, lthr: number | null): { title: string; notes: string } {
     const step = softenedStep(workout.structure, minutes)
     const sentences = [`${SOFTENED_PREFIX} from ${workout.title}.`]
     if (workout.environment === 'treadmill') sentences.push(`Treadmill, ${TREADMILL_INCLINE_PCT}% incline.`)
-    sentences.push(`${formatAmount(step)} easy${easyTargets(step)}.`)
+    sentences.push(`${formatAmount(step)} easy${easyTargets(step, lthr)}.`)
     return { title: clamp(`Easy ${minutes} min`, TITLE_MAX), notes: clamp(sentences.join(' '), NOTES_MAX) }
 }

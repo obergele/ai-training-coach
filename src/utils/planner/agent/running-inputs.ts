@@ -1,5 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { weekStartOf } from '@/utils/running/plan/season'
+import type { HrInputs } from '@/utils/running/plan/types'
+import { effectiveHr } from '@/utils/running/plan/zones'
 import { windowDates } from './window'
 import { PLAN_ROW_COLUMNS, type PlanRow, type PlannerClock, type RunWorkoutInput, type RunningInput } from './types'
 
@@ -37,7 +39,7 @@ export async function loadRunningInput(supabase: SupabaseClient, userId: string,
     const first = dates[0]
     const last = dates[dates.length - 1]
     try {
-        const plan = await supabase.from('running_plans').select('id, race_date').eq('user_id', userId).maybeSingle()
+        const plan = await supabase.from('running_plans').select('id, race_date, hr').eq('user_id', userId).maybeSingle()
         if (plan.error) throw new Error(`running_plans read: ${plan.error.code}`)
         if (!plan.data) return { running: null, earlierRunRows: [], warning: null }
 
@@ -84,6 +86,7 @@ export async function loadRunningInput(supabase: SupabaseClient, userId: string,
         return {
             running: {
                 race_date: (plan.data.race_date as string | null) ?? null,
+                lthr: effectiveHr((plan.data.hr as HrInputs | null) ?? {}, null).lthr,
                 workouts: rows,
                 lastReview: review.error ? null : ((review.data?.summary as string | null | undefined) ?? null),
             },

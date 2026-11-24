@@ -172,6 +172,7 @@ const coolDown = { label: 'Cool-down' as const, steps: [{ kind: 'cooldown' as co
 export function runningInput(overrides: Partial<RunningInput> = {}): RunningInput {
     return {
         race_date: null,
+        lthr: 172,
         workouts: [
             runWorkout({
                 id: 'w-tempo', slot: 1, kind: 'tempo', intensity: 'moderate', est_minutes: 55, title: '3×10 min',
