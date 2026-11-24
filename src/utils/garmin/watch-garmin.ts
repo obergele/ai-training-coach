@@ -9,7 +9,7 @@ import type { WatchRow } from './watch-plan'
  */
 
 /** A connectapi 404 means the workout or the entry is gone already; a 404 from the token refresh says nothing about it. */
-export const isGone =(err: unknown) => err instanceof Error && err.message.startsWith('connectapi ') && errorStatus(err) === '404'
+export const isGone = (err: unknown) => err instanceof Error && err.message.startsWith('connectapi ') && errorStatus(err) === '404'
 
 /**
  * W2: the schedule entry first, then the workout. A 404 on either is already gone. Null, or the step and status that failed.
