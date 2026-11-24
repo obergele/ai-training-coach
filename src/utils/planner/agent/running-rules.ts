@@ -1,9 +1,12 @@
 import { INTENSITY_RANK, RUN_CATEGORIES } from './running-brief'
-import type { AgentPlan, Brief } from './types'
+import type { AgentPlan, Brief, Intensity, PrescribedRun } from './types'
+
+/** HRV-guided run moves spec §7: the intensities a quality run is prescribed at. The race is excluded by its fixed_date. */
+const QUALITY: readonly Intensity[] = ['moderate', 'hard']
 
 /**
- * The Morning Coach's rules for runs (running plan spec §8, rules 1–5, with
- * plan decisions C2, C5 and C6). Each violation is a sentence the model can
+ * The Morning Coach's rules for runs (running plan spec §8, rules 1–6, rule 6
+ * from the HRV-guided run moves spec §7, with plan decisions C2, C5 and C6). Each violation is a sentence the model can
  * act on in its one corrected attempt. The general rules (the window, the
  * timeframe, overlaps, two sessions and one hard session a day) reach runs
  * through validateAgentPlan, as they reach every session.
@@ -23,6 +26,13 @@ export function runViolations(plan: AgentPlan, brief: Brief): string[] {
     }
 
     const prescribed = new Map(brief.running.prescribed.map(run => [run.workout_id, run]))
+    const running = brief.running
+    const low = brief.hrv_check.state === 'low'
+    /** The easy runs still prescribed in a run's week, other than itself, by slot: rule 6's swap partners. */
+    const easyLeft = (run: PrescribedRun) => running.prescribed
+        .filter(p => p.week_start === run.week_start && p.workout_id !== run.workout_id && p.intensity === 'easy' && p.fixed_date === null)
+        .sort((a, b) => a.slot - b.slot)
+        .map(p => p.workout_id)
     const runTypes = new Set(brief.activity_types.filter(type => RUN_CATEGORIES.includes(type.category)).map(type => type.id))
     const count = new Map<string, number>()
 
@@ -70,6 +80,18 @@ export function runViolations(plan: AgentPlan, brief: Brief): string[] {
             violations.push(`${label(index)}: a softened run lasts at most ${run.est_minutes} minutes.`)
         } else if (!softened && session.duration_minutes !== run.est_minutes) {
             violations.push(`${label(index)}: duration_minutes must be ${run.est_minutes}, the run's est_minutes; only a run softened to easy may be shorter.`)
+        }
+
+        // Rule 6 (HRV-guided run moves spec §7): on a low morning a quality run does not run today as
+        // prescribed, and is softened only when no swap is left: no easy run in its week, or today is
+        // its week_end. Moving it to a later day of its week, or leaving it out, always passes.
+        if (low && session.date === brief.today.date && QUALITY.includes(run.intensity)) {
+            const partners = easyLeft(run)
+            if (!softened) {
+                violations.push(`${label(index)}: HRV is low this morning (hrv_check), so quality run ${id} must not run today as prescribed. Swap it with a later easy run of its week${partners.length > 0 ? ` (${partners.join(', ')})` : ''}, or soften it only when none is left.`)
+            } else if (brief.today.date < run.week_end && partners.length > 0) {
+                violations.push(`${label(index)}: HRV is low this morning (hrv_check) and easy run ${partners[0]} is still to run this week, so swap instead of softening: place ${partners[0]} today and quality run ${id} on a later day of its week.`)
+            }
         }
     })
 

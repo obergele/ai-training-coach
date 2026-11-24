@@ -3,7 +3,8 @@ import { buildBrief } from './brief'
 import { runViolations } from './running-rules'
 import { validateAgentPlan } from './validate'
 import { CLOCK, GYM, RUN, agentPlan, baseInputs, planRow, proposed, runWorkout, runningInput } from './__fixtures__/fixtures'
-import type { ProposedSession } from './types'
+import type { Brief, ProposedSession } from './types'
+import type { HrvCheck } from './hrv'
 
 const runBrief = buildBrief(baseInputs({ running: runningInput() }))
 
@@ -112,5 +113,70 @@ describe('runViolations (running plan spec §8)', () => {
         const brief = buildBrief(baseInputs())
         expect(violationsOf([proposed()], brief)).toEqual([])
         expect(violationsOf([tempo()], brief)).toEqual(['plan[0] (2026-10-08 07:00): running_workout_id must be null: there is no running plan.'])
+    })
+})
+
+describe('rule 6: a low-HRV morning (HRV-guided run moves spec §7)', () => {
+    const LOW: HrvCheck = { state: 'low', last_night: 41, mean: 55, sd: 5, threshold: 50, nights: 30 }
+    const withHrv = (brief: Brief, hrv: HrvCheck = LOW): Brief => ({ ...brief, hrv_check: hrv })
+    const lowBrief = withHrv(runBrief)
+    /** This week with the long run already done: no easy run left to swap with. */
+    const noEasyLeft = withHrv(buildBrief(baseInputs({
+        running: runningInput({ workouts: runningInput().workouts.map(w => (w.id === 'w-long' ? { ...w, status: 'completed' as const } : w)) }),
+    })))
+    const today = { date: '2026-10-06', start_time: '10:00' }
+
+    it('6a: refuses a quality run today at its prescribed intensity, naming the easy runs left', () => {
+        expect(violationsOf([tempo(today)], lowBrief)).toEqual([
+            'plan[0] (2026-10-06 10:00): HRV is low this morning (hrv_check), so quality run w-tempo must not run today as prescribed. Swap it with a later easy run of its week (w-long), or soften it only when none is left.',
+        ])
+    })
+
+    it('6a: names no easy run when the week has none left', () => {
+        expect(violationsOf([tempo(today)], noEasyLeft)).toEqual([
+            'plan[0] (2026-10-06 10:00): HRV is low this morning (hrv_check), so quality run w-tempo must not run today as prescribed. Swap it with a later easy run of its week, or soften it only when none is left.',
+        ])
+    })
+
+    it('6b: refuses softening while an easy run of the week is still to run', () => {
+        expect(violationsOf([tempo({ ...today, intensity: 'easy', duration_minutes: 40 })], lowBrief)).toEqual([
+            'plan[0] (2026-10-06 10:00): HRV is low this morning (hrv_check) and easy run w-long is still to run this week, so swap instead of softening: place w-long today and quality run w-tempo on a later day of its week.',
+        ])
+    })
+
+    it('allows softening when the week has no easy run left', () => {
+        expect(violationsOf([tempo({ ...today, intensity: 'easy', duration_minutes: 40 })], noEasyLeft)).toEqual([])
+    })
+
+    it("allows softening on the run's week_end, when no later day is left", () => {
+        const sunday: Brief = { ...lowBrief, today: { ...lowBrief.today, date: '2026-10-11', weekday: 'Sunday' } }
+        expect(violationsOf([tempo({ date: '2026-10-11', start_time: '10:00', intensity: 'easy', duration_minutes: 40 })], sunday)).toEqual([])
+    })
+
+    it('accepts the swap: the easy run today, the quality run on a later day of its week', () => {
+        expect(violationsOf([long(today), tempo({ date: '2026-10-08' })], lowBrief)).toEqual([])
+        expect(validateAgentPlan(agentPlan([long(today), tempo({ date: '2026-10-08' })]), lowBrief)).toEqual({ ok: true })
+    })
+
+    it('accepts leaving the quality run out (the prompt asks for a reason)', () => {
+        expect(violationsOf([long(today)], lowBrief)).toEqual([])
+    })
+
+    it('leaves the race on its day', () => {
+        const race = runWorkout({ id: 'w-race', slot: 1, kind: 'race', intensity: 'hard', est_minutes: 105, title: 'Race: half marathon' })
+        const brief = withHrv(buildBrief(baseInputs({ running: runningInput({ race_date: '2026-10-06', workouts: [race] }) })))
+        const placed = proposed({ date: '2026-10-06', start_time: '10:00', duration_minutes: 105, intensity: 'hard', running_workout_id: 'w-race' })
+        expect(violationsOf([placed], brief)).toEqual([])
+    })
+
+    it('adds nothing on a normal or unknown morning', () => {
+        expect(violationsOf([tempo(today)], withHrv(runBrief, { ...LOW, state: 'normal' }))).toEqual([])
+        expect(runBrief.hrv_check.state).toBe('unknown')
+        expect(violationsOf([tempo(today)], runBrief)).toEqual([])
+    })
+
+    it('adds nothing without a running plan', () => {
+        const brief = withHrv(buildBrief(baseInputs()))
+        expect(runViolations(agentPlan([proposed(today)]), brief)).toEqual([])
     })
 })
