@@ -1,5 +1,5 @@
 import {
-    KARVONEN_EASY_CAP, KARVONEN_FOUR_BY_FOUR, KARVONEN_SUB_THRESHOLD, LTHR_EASY_CAP, LTHR_FOUR_BY_FOUR,
+    GARMIN_LTHR_ZONE_FLOORS_PCT, KARVONEN_EASY_CAP, KARVONEN_FOUR_BY_FOUR, KARVONEN_SUB_THRESHOLD, LTHR_EASY_CAP, LTHR_FOUR_BY_FOUR,
     LTHR_SUB_THRESHOLD, MAX_EASY_CAP, MAX_FOUR_BY_FOUR, MAX_SUB_THRESHOLD,
 } from './constants'
 import type { EffectiveHr, Environment, HrInputs } from './types'
@@ -22,6 +22,8 @@ export type HrZones = {
     /** Where the easy cap and the tempo band came from; they share one search order. */
     source: HrSourceUsed
     intervals_source: HrSourceUsed
+    /** The LTHR the Garmin zone labels read; null labels nothing. */
+    lthr: number | null
 }
 
 export type GuideSource = 'daniels' | 'last_time'
@@ -87,7 +89,25 @@ export function hrZones(hr: EffectiveHr): HrZones {
         intervals: intervals?.row.intervals ?? null,
         source: easyAndTempo?.source ?? 'none',
         intervals_source: intervals?.source ?? 'none',
+        lthr: hr.lthr,
     }
+}
+
+/** The Garmin LTHR zone a bpm sits in, 1–5, counting a floor as its own zone; 0 below Z1. */
+function garminZone(bpm: number, lthr: number): number {
+    return GARMIN_LTHR_ZONE_FLOORS_PCT.filter(pct => bpm * 100 >= pct * lthr).length
+}
+
+/**
+ * A target's Garmin zone label: 'Z2' for a cap or a band inside one zone,
+ * 'Z3–Z4' for a band across two. Null without LTHR, or when a bound is below Z1.
+ */
+export function garminZoneLabel(low: number | null, high: number, lthr: number | null): string | null {
+    if (lthr === null) return null
+    const top = garminZone(high, lthr)
+    const bottom = low === null ? top : garminZone(low, lthr)
+    if (bottom === 0) return null
+    return bottom === top ? `Z${top}` : `Z${bottom}–Z${top}`
 }
 
 /** The stored HR inputs, with resting HR falling back to the 7-day median (§4.4). */

@@ -49,9 +49,9 @@ describe('buildRunningView', () => {
         ]
         const view = buildRunningView(input({ workouts: rows, sessions: [{ planned_date: '2026-11-28', running_workout_id: 'w2' }] }))
         expect(view.thisWeek).toEqual([
-            { id: 'w1', slot: 1, title: 'tempo 9.5', notes: 'w1 notes', distance: '9.5 km', target: '158–166 bpm (~4:41/km)', status: 'completed', actual: '9.6 km · 5:02/km · 158 bpm', scheduled: null },
-            { id: 'w2', slot: 2, title: 'long 14', notes: 'w2 notes', distance: '14 km', target: '≤ 152 bpm', status: 'planned', actual: null, scheduled: 'Sat 28 Nov' },
-            { id: 'w3', slot: 3, title: 'easy_strides 6', notes: 'w3 notes', distance: '6 km', target: '≤ 152 bpm', status: 'missed', actual: null, scheduled: null },
+            { id: 'w1', slot: 1, title: 'tempo 9.5', notes: 'w1 notes', distance: '9.5 km', target: '158–166 bpm (Z3–Z4, ~4:41/km)', status: 'completed', actual: '9.6 km · 5:02/km · 158 bpm', scheduled: null },
+            { id: 'w2', slot: 2, title: 'long 14', notes: 'w2 notes', distance: '14 km', target: '≤ 152 bpm (Z2)', status: 'planned', actual: null, scheduled: 'Sat 28 Nov' },
+            { id: 'w3', slot: 3, title: 'easy_strides 6', notes: 'w3 notes', distance: '6 km', target: '≤ 152 bpm (Z2)', status: 'missed', actual: null, scheduled: null },
         ])
         expect(view.form).toMatchObject({ hr: { max: 188, rest: null, lthr: null }, placeholders: { max: null, rest: 49, lthr: 171 } })
     })

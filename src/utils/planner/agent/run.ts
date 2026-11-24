@@ -342,7 +342,7 @@ export async function runMorningPlanner(
         const violations = coach.firstViolations.length > 0 ? coach.firstViolations : null
         // Code holds the pen on runs: their title, notes and length come from the workout, after
         // validation (running plan spec §8, plan decision C10). `output` keeps the coach's words.
-        const proposal = stampRunSessions(coach.plan.plan, inputs.running?.workouts ?? [])
+        const proposal = stampRunSessions(coach.plan.plan, inputs.running?.workouts ?? [], inputs.running?.lthr ?? null)
         const diff = diffPlan({
             saved: inputs.planRows,
             earlier: earlierRunRows,

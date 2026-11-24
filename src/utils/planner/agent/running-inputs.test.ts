@@ -57,6 +57,32 @@ describe('loadRunningInput: a failed read', () => {
     })
 })
 
+describe("loadRunningInput: the plan's LTHR", () => {
+    it('reads it for the Garmin zone labels, and null when the plan has none', async () => {
+        const withPlan = (hr: unknown) => {
+            const results: Record<string, { data: unknown; error: null }> = {
+                running_plans: { data: { id: 'p', race_date: null, hr }, error: null },
+                running_workouts: { data: [], error: null },
+                running_reviews: { data: null, error: null },
+            }
+            const query = (result: { data: unknown; error: null }) => {
+                const q: Record<string, unknown> = {}
+                for (const method of ['select', 'eq', 'gte', 'lte', 'lt', 'in', 'not', 'order', 'limit']) q[method] = () => q
+                q.maybeSingle = async () => result
+                q.then = (resolve: (r: unknown) => unknown, reject: (e: unknown) => unknown) => Promise.resolve(result).then(resolve, reject)
+                return q
+            }
+            return { from: (table: string) => query(results[table]) } as unknown as SupabaseClient
+        }
+
+        const lthrOf = async (hr: unknown) => (await loadRunningInput(withPlan(hr), 'user', CLOCK)).running!.lthr
+        expect(await lthrOf({ max: { value: 190, source: 'garmin' }, lthr: { value: 172, source: 'garmin' } })).toBe(172)
+        expect(await lthrOf({ max: { value: 190, source: 'garmin' } })).toBeNull()
+        expect(await lthrOf({})).toBeNull()
+        expect(await lthrOf(null)).toBeNull()
+    })
+})
+
 describe.skipIf(!stackIsUp)('loadRunningInput', () => {
     const admin = makeAdminClient()
     const stamp = Date.now()
@@ -124,6 +150,7 @@ describe.skipIf(!stackIsUp)('loadRunningInput', () => {
 
         expect(result.warning).toBeNull()
         expect(result.running!.race_date).toBeNull()
+        expect(result.running!.lthr).toBeNull()
         expect(result.running!.lastReview).toBe('Latest.')
         expect(result.running!.workouts.map(w => [w.week_start, w.slot, w.status])).toEqual([
             ['2026-10-05', 1, 'planned'], ['2026-10-05', 2, 'completed'], ['2026-10-12', 1, 'planned'],

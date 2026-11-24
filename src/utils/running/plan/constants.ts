@@ -65,6 +65,11 @@ export const KARVONEN_FOUR_BY_FOUR = [0.86, 0.93] as const
 export const MAX_EASY_CAP = 0.79
 export const MAX_SUB_THRESHOLD = [0.84, 0.88] as const
 export const MAX_FOUR_BY_FOUR = [0.9, 0.95] as const
+/**
+ * Garmin's LTHR zones, in whole percent of LTHR: the floors of Z1–Z5 (Z5 runs to 114). Labels only; no target uses
+ * them. Whole percents keep the floor comparison in exact integer arithmetic.
+ */
+export const GARMIN_LTHR_ZONE_FLOORS_PCT = [65, 80, 89, 95, 100] as const
 export const TREADMILL_INCLINE_PCT = 1
 /** Days of garmin_daily_metrics.resting_hr the resting-HR median reads (§4.4). */
 export const RESTING_HR_DAYS = 7

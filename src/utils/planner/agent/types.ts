@@ -191,6 +191,8 @@ export type RunWorkoutInput = {
 
 export type RunningInput = {
     race_date: string | null
+    /** The plan's LTHR (running_plans.hr), which labels a softened run's cap with its Garmin zone; null labels nothing. */
+    lthr: number | null
     /** Every workout, any status, of the weeks the window touches. */
     workouts: RunWorkoutInput[]
     /** Today's latest running_reviews.summary, or null (plan decision C12). */

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { beltSpeed, buildZones, effectiveHr, guidePaces, hrZones, medianRestingHr } from './zones'
+import { beltSpeed, buildZones, effectiveHr, garminZoneLabel, guidePaces, hrZones, medianRestingHr } from './zones'
 import { paceZones } from './vdot'
 
 const ALL = { max: 190, rest: 50, lthr: 172 }
@@ -28,8 +28,45 @@ describe('hrZones', () => {
 
     it('has no HR targets without max HR or LTHR', () => {
         expect(hrZones({ max: null, rest: 50, lthr: null })).toEqual({
-            easy_cap: null, tempo: null, intervals: null, source: 'none', intervals_source: 'none',
+            easy_cap: null, tempo: null, intervals: null, source: 'none', intervals_source: 'none', lthr: null,
         })
+    })
+
+    it('carries the LTHR that the Garmin zone labels read', () => {
+        expect(hrZones(ALL).lthr).toBe(172)
+        expect(hrZones({ max: 190, rest: 50, lthr: null }).lthr).toBeNull()
+    })
+})
+
+describe('garminZoneLabel', () => {
+    // Garmin's LTHR zones for LTHR 172: Z1 from 111.8, Z2 137.6, Z3 153.08, Z4 163.4, Z5 172.
+    it('labels a cap with the zone it sits in', () => {
+        expect(garminZoneLabel(null, 153, 172)).toBe('Z2')
+        expect(garminZoneLabel(null, 150, 172)).toBe('Z2')
+    })
+
+    it('labels a band with the zones of its two ends', () => {
+        expect(garminZoneLabel(158, 167, 172)).toBe('Z3–Z4')
+        expect(garminZoneLabel(170, 180, 172)).toBe('Z4–Z5')
+    })
+
+    it('gives one zone when both ends share it', () => {
+        expect(garminZoneLabel(172, 181, 172)).toBe('Z5')
+    })
+
+    it('counts a value exactly on a zone floor as that zone', () => {
+        // 0.95 × 180 = 171: Z4's floor.
+        expect(garminZoneLabel(null, 171, 180)).toBe('Z4')
+    })
+
+    it('keeps Z5 above 114% of LTHR', () => {
+        expect(garminZoneLabel(null, 200, 172)).toBe('Z5')
+    })
+
+    it('has no label without LTHR, or below Z1', () => {
+        expect(garminZoneLabel(158, 167, null)).toBeNull()
+        expect(garminZoneLabel(null, 100, 172)).toBeNull()
+        expect(garminZoneLabel(100, 140, 172)).toBeNull()
     })
 })
 

@@ -104,14 +104,15 @@ function actualText(a: WorkoutActual): string {
     ].filter(Boolean).join(' · ')
 }
 
-function workoutView(w: RunningWorkoutRow, plannedDate: string | null): WorkoutView {
+/** `lthr` labels the key target with its Garmin zone; null labels nothing. */
+function workoutView(w: RunningWorkoutRow, plannedDate: string | null, lthr: number | null): WorkoutView {
     return {
         id: w.id,
         slot: w.slot,
         title: w.title,
         notes: w.notes,
         distance: formatKm(w.distance_km),
-        target: keyTarget(w.structure),
+        target: keyTarget(w.structure, lthr),
         status: w.status,
         actual: w.status === 'completed' && w.actual ? actualText(w.actual) : null,
         scheduled: plannedDate ? dayLabel(plannedDate) : null,
@@ -212,6 +213,7 @@ export function buildRunningView(input: ViewInput): RunningView {
     // The plan's own weeks; rows before its start are an earlier goal's history (B5).
     const own = input.workouts.filter(w => w.week_start >= plan.start_week)
     const scheduled = new Map(input.sessions.map(s => [s.running_workout_id, s.planned_date]))
+    const { lthr } = effectiveHr(plan.hr, input.restingMedian)
     return {
         today,
         plan: { kind: plan.kind, distance: plan.distance, goal_seconds: plan.goal_seconds, race_date: plan.race_date },
@@ -222,7 +224,7 @@ export function buildRunningView(input: ViewInput): RunningView {
         thisWeek: input.workouts
             .filter(w => w.week_start === thisMonday)
             .sort((a, b) => a.slot - b.slot)
-            .map(w => workoutView(w, scheduled.get(w.id) ?? null)),
+            .map(w => workoutView(w, scheduled.get(w.id) ?? null, lthr)),
         weeks: weekViews(own, plan, thisMonday),
         chart: weeklyDistanceSeries(input.runs, own, plan, today),
         form,
