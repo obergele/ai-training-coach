@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { PASSWORD, addActivityType, checkStackIsUp, makeAdminClient, signIn } from '@/test/competition-fixtures'
-import { PLAN_EVENT_TAG } from '@/utils/google/calendar'
+import { PLAN_EVENT_KEYS, planOwnerTag } from '@/utils/google/calendar'
 import { encryptToken } from '@/utils/google/token-crypto'
 import { syncPlanToCalendar } from './calendar-sync'
 import { ORPHAN_GRACE_MINUTES } from './calendar-orphans'
@@ -29,30 +29,38 @@ const json = (body: unknown, status = 200) =>
 /** An in-memory primary calendar behind googleapis.com. */
 function fakeGoogle() {
     const events = new Map<string, FakeEvent>()
-    const calls: { method: string; id: string | null; body?: Record<string, unknown> }[] = []
+    const calls: { method: string; id: string | null; body?: Record<string, unknown>; query: Record<string, string> }[] = []
     let nextId = 1
     let postsAllowed = Infinity
     let afterDelete: (() => Promise<void>) | null = null
     let afterInsert: (() => Promise<void>) | null = null
     let afterPatch: (() => Promise<void>) | null = null
     let deleteFailure: number | null = null
+    let listFailure: number | null = null
 
     async function handle(url: URL, init?: RequestInit): Promise<Response> {
         const method = init?.method ?? 'GET'
         const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : undefined
         const match = /\/events\/([^/]+)$/.exec(url.pathname)
         const id = match ? decodeURIComponent(match[1]) : null
-        calls.push({ method, id, body })
+        calls.push({ method, id, body, query: Object.fromEntries(url.searchParams) })
         if (method === 'GET') {
             const tag = url.searchParams.get('privateExtendedProperty')
             if (tag === null) return json({ items: [...events.values()] })
+            if (listFailure !== null) {
+                const status = listFailure
+                listFailure = null
+                return json({ error: { message: 'Backend Error' } }, status)
+            }
             const [key, value] = tag.split('=')
             return json({ items: [...events.values()].filter(e => e.extendedProperties?.private?.[key] === value) })
         }
         if (method === 'POST') {
             if (postsAllowed-- <= 0) return json({ error: { message: 'Backend Error' } }, 500)
-            const created = { id: `evt-${nextId++}`, ...(body as Omit<FakeEvent, 'id'>), created: new Date().toISOString() }
-            events.set(created.id, created)
+            const id = typeof body?.id === 'string' ? body.id : `evt-${nextId++}`
+            if (events.has(id)) return json({ error: { message: 'The requested identifier already exists.' } }, 409)
+            const created = { ...(body as Omit<FakeEvent, 'id'>), id, created: new Date().toISOString() }
+            events.set(id, created)
             if (afterInsert) await afterInsert()
             return json(created)
         }
@@ -88,6 +96,8 @@ function fakeGoogle() {
         onPatch(fn: () => Promise<void>) { afterPatch = fn },
         /** The next DELETE answers `status` and deletes nothing. */
         failNextDelete(status: number) { deleteFailure = status },
+        /** The next list of tagged events answers `status`. */
+        failNextList(status: number) { listFailure = status },
         install() {
             vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
                 const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url)
@@ -164,7 +174,7 @@ describe.skipIf(!stackIsUp)('syncPlanToCalendar', () => {
         expect(await sync()).toEqual({ status: 'synced', inserted: 2, updated: 0, deleted: 0, skipped: 0 })
 
         const agentRow = await row(agent)
-        expect(agentRow!.google_event_id).toMatch(/^evt-/)
+        expect(agentRow!.google_event_id).toMatch(/^[0-9a-f]{32}$/)
         expect(agentRow!.google_synced_at).toBe(agentRow!.updated_at)
         const agentEvent = google.events.get(agentRow!.google_event_id)!
         expect(agentEvent).toMatchObject({ summary: 'Easy run', description: 'Zone 2.', start: { dateTime: '2026-10-07T04:00:00.000Z' } })
@@ -391,7 +401,9 @@ describe.skipIf(!stackIsUp)('syncPlanToCalendar', () => {
         const id = await addRow({ planned_date: '2026-10-07', planned_time: '07:00', source: 'agent' })
         await sync()
         const held = (await row(id))!.google_event_id as string
-        expect(google.events.get(held)!.extendedProperties).toEqual({ private: { [PLAN_EVENT_TAG.key]: PLAN_EVENT_TAG.value } })
+        expect(google.events.get(held)!.extendedProperties).toEqual({
+            private: { [PLAN_EVENT_KEYS.owner]: planOwnerTag(userId), [PLAN_EVENT_KEYS.event]: held },
+        })
         google.events.set('evt-dentist', {
             id: 'evt-dentist', start: { dateTime: '2026-10-08T06:00:00.000Z' }, end: { dateTime: '2026-10-08T07:00:00.000Z' },
             created: '2026-01-01T00:00:00.000Z',
@@ -399,5 +411,64 @@ describe.skipIf(!stackIsUp)('syncPlanToCalendar', () => {
 
         expect(await syncAt(new Date(Date.now() + 24 * 60 * 60_000))).toEqual({ status: 'synced', inserted: 0, updated: 0, deleted: 0, skipped: 0 })
         expect([...google.events.keys()].sort()).toEqual([held, 'evt-dentist'].sort())
+    })
+
+    it("never sweeps a copy of a planner event, nor another account's event on the same calendar (S2)", async () => {
+        const id = await addRow({ planned_date: '2026-10-07', planned_time: '07:00', source: 'agent' })
+        await sync()
+        const held = (await row(id))!.google_event_id as string
+        const at = { start: { dateTime: '2026-10-08T06:00:00.000Z' }, end: { dateTime: '2026-10-08T07:00:00.000Z' }, created: '2026-01-01T00:00:00.000Z' }
+        // Google Calendar's "Duplicate", had it copied the private properties: the copy's tag names the original.
+        google.events.set('copy0000001', { id: 'copy0000001', ...at, extendedProperties: { private: { ...google.events.get(held)!.extendedProperties!.private } } })
+        // An event another app account inserted into the same calendar: none of this account's rows holds it.
+        google.events.set('other000001', {
+            id: 'other000001', ...at,
+            extendedProperties: { private: { [PLAN_EVENT_KEYS.owner]: planOwnerTag('another-account'), [PLAN_EVENT_KEYS.event]: 'other000001' } },
+        })
+
+        expect(await syncAt(new Date(Date.now() + 24 * 60 * 60_000))).toEqual({ status: 'synced', inserted: 0, updated: 0, deleted: 0, skipped: 0 })
+        expect([...google.events.keys()].sort()).toEqual([held, 'copy0000001', 'other000001'].sort())
+    })
+
+    it('looks back a week: an orphan of a session already past goes too (S3)', async () => {
+        google.events.set('past0000001', {
+            id: 'past0000001', start: { dateTime: '2026-10-05T04:00:00.000Z' }, end: { dateTime: '2026-10-05T05:00:00.000Z' },
+            created: '2026-10-04T06:00:00.000Z',
+            extendedProperties: { private: { [PLAN_EVENT_KEYS.owner]: planOwnerTag(userId), [PLAN_EVENT_KEYS.event]: 'past0000001' } },
+        })
+
+        expect(await sync()).toEqual({ status: 'synced', inserted: 0, updated: 0, deleted: 1, skipped: 0 })
+        expect(google.events.size).toBe(0)
+        // 2026-09-29 00:00 in Helsinki (UTC+3, summer time), seven days before TODAY.
+        expect(google.calls.find(c => c.method === 'GET' && c.query.privateExtendedProperty)!.query.timeMin).toBe('2026-09-28T21:00:00.000Z')
+    })
+
+    it('carries on past a sweep that cannot list, and reports it after passes B and C (S4)', async () => {
+        const id = await addRow({ planned_date: '2026-10-07', planned_time: '07:00', source: 'agent' })
+        google.failNextList(503)
+
+        expect(await sync()).toEqual({ status: 'error', message: 'calendar list: 503', inserted: 1, updated: 0, deleted: 0, skipped: 0 })
+        expect((await row(id))!.google_event_id).not.toBeNull()
+    })
+
+    it('puts the sweep failure first when a later pass fails too (S4)', async () => {
+        await addRow({ planned_date: '2026-10-07', planned_time: '07:00', source: 'agent' })
+        google.failNextList(503)
+        google.failPostsAfter(0)
+
+        expect(await sync()).toEqual({ status: 'error', message: 'calendar list: 503; calendar insert', inserted: 0, updated: 0, deleted: 0, skipped: 0 })
+    })
+
+    it('counts as skipped an update whose stamp finds the row taken over (T2, S12)', async () => {
+        const id = await addRow({ planned_date: '2026-10-07', planned_time: '07:00', source: 'agent' })
+        await sync()
+        await user.from('planned_sessions').update({ planned_time: '08:00' }).eq('id', id)
+        google.onPatch(async () => {
+            // Another run re-inserted the session's event meanwhile and stamped it.
+            await admin.from('planned_sessions').update({ google_event_id: 'evt-other' }).eq('id', id)
+        })
+
+        expect(await sync()).toEqual({ status: 'synced', inserted: 0, updated: 0, deleted: 0, skipped: 1 })
+        expect(await row(id)).toMatchObject({ google_event_id: 'evt-other' })
     })
 })

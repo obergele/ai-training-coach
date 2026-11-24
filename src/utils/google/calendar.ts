@@ -1,3 +1,4 @@
+import { createHash, randomUUID } from 'node:crypto'
 import type { BusyInterval } from '@/utils/planner/schedule'
 
 /**
@@ -9,12 +10,28 @@ const CALENDAR_ID = 'primary'
 const EVENTS_URL = `https://www.googleapis.com/calendar/v3/calendars/${CALENDAR_ID}/events`
 
 /**
- * The private property every event the planner inserts carries (running plan Wave 7 T4), so an event that
- * has lost its row can be found again. Google's private extended properties are private to this calendar's
- * copy of the event, and any client that can read the calendar sees them. The value is a constant, so it
- * exposes nothing.
+ * The private properties every event the planner inserts carries (running plan Wave 7 T4, Wave 8 S2), so an
+ * event that has lost its row can be found again, by its own account only:
+ * - owner: planOwnerTag(userId), so two app accounts sharing one Google calendar never sweep each other's events;
+ * - event: the event's own id, which the planner chooses. A copy of the event (Google Calendar's "Duplicate")
+ *   gets a new id from Google, so the id its copied tag names is not its own, and it is never swept.
+ * Private properties are private to this calendar's copy of the event, and any client that can read the calendar
+ * sees them, so the owner tag is a digest, never the account id.
  */
-export const PLAN_EVENT_TAG = { key: 'sportTracker', value: 'planned-session' } as const
+export const PLAN_EVENT_KEYS = { owner: 'sportTrackerOwner', event: 'sportTrackerEvent' } as const
+
+/** S2: the account's tag, 32 hex characters of a SHA-256 of its id. */
+export function planOwnerTag(userId: string): string {
+    return createHash('sha256').update(`sport-tracker:${userId}`).digest('hex').slice(0, 32)
+}
+
+/**
+ * S2: a fresh event id. Google accepts 5-1024 characters of base32hex (a-v, 0-9) as a client-chosen id;
+ * lowercase hex is a subset, and a random UUID makes a clash practically impossible (one answers 409).
+ */
+export function newPlanEventId(): string {
+    return randomUUID().replace(/-/g, '')
+}
 
 export type GoogleCalendarEventTime = {
     /** Present (date-only) for all-day events. */
@@ -82,13 +99,19 @@ export type CalendarEventInput = {
 
 export type CalendarWriteResult = { ok: true } | { ok: false; status: number; error: string }
 
-function eventBody(event: CalendarEventInput, mode: 'insert' | 'update'): Record<string, unknown> {
+/** What an insert adds: the id the planner chose, and the tags (S2). */
+type InsertTags = { id: string; owner: string }
+
+function eventBody(event: CalendarEventInput, insert: InsertTags | null): Record<string, unknown> {
     return {
+        ...(insert ? { id: insert.id } : {}),
         summary: event.summary,
-        ...(event.description ? { description: event.description } : mode === 'update' ? { description: '' } : {}),
+        // The notes: omitted on insert when absent, cleared on update.
+        ...(event.description ? { description: event.description } : insert ? {} : { description: '' }),
         start: { dateTime: event.startISO, timeZone: event.timeZone },
         end: { dateTime: event.endISO, timeZone: event.timeZone },
-        ...(mode === 'insert' ? { extendedProperties: { private: { [PLAN_EVENT_TAG.key]: PLAN_EVENT_TAG.value } } } : {}),
+        // A PATCH leaves the fields it does not name alone, so an update keeps these (S12).
+        ...(insert ? { extendedProperties: { private: { [PLAN_EVENT_KEYS.owner]: insert.owner, [PLAN_EVENT_KEYS.event]: insert.id } } } : {}),
     }
 }
 
@@ -101,10 +124,11 @@ async function failure(response: Response): Promise<CalendarWriteResult> {
     return { ok: false, status: response.status, error: data?.error?.message ?? `status ${response.status}` }
 }
 
-/** Creates a new event on the user's primary Google Calendar. */
+/** Creates a new event on the user's primary Google Calendar, with an id the planner chose and its tags (S2). */
 export async function insertCalendarEvent(
     accessToken: string,
     event: CalendarEventInput,
+    ownerTag: string,
 ): Promise<{ id: string } | { error: string }> {
     const response = await fetch(EVENTS_URL, {
         method: 'POST',
@@ -112,7 +136,7 @@ export async function insertCalendarEvent(
             Authorization: `Bearer ${accessToken}`,
             'Content-Type': 'application/json',
         },
-        body: JSON.stringify(eventBody(event, 'insert')),
+        body: JSON.stringify(eventBody(event, { id: newPlanEventId(), owner: ownerTag })),
     })
 
     const data = await response.json()
@@ -136,7 +160,7 @@ export async function updateCalendarEvent(
             Authorization: `Bearer ${accessToken}`,
             'Content-Type': 'application/json',
         },
-        body: JSON.stringify(eventBody(event, 'update')),
+        body: JSON.stringify(eventBody(event, null)),
     })
     return response.ok ? { ok: true } : failure(response)
 }
@@ -154,11 +178,13 @@ export async function deleteCalendarEvent(accessToken: string, eventId: string):
 export type PlanEvent = { id: string; created: string }
 
 /**
- * Every live event from `timeMinISO` on that carries PLAN_EVENT_TAG (Wave 7 T4), every page of them.
- * A failure answers its status.
+ * Every live event from `timeMinISO` on that the planner inserted for the account `ownerTag` names, every page of them
+ * (Wave 7 T4, Wave 8 S2). An event whose event tag does not name its own id is a copy, and is left out. A failure
+ * answers its status.
  */
 export async function listPlanEvents(
     accessToken: string,
+    ownerTag: string,
     timeMinISO: string,
 ): Promise<{ ok: true; events: PlanEvent[] } | { ok: false; status: number }> {
     const events: PlanEvent[] = []
@@ -166,7 +192,7 @@ export async function listPlanEvents(
     do {
         const params = new URLSearchParams({
             timeMin: timeMinISO,
-            privateExtendedProperty: `${PLAN_EVENT_TAG.key}=${PLAN_EVENT_TAG.value}`,
+            privateExtendedProperty: `${PLAN_EVENT_KEYS.owner}=${ownerTag}`,
             singleEvents: 'true',
             maxResults: '250',
         })
@@ -175,9 +201,14 @@ export async function listPlanEvents(
             headers: { Authorization: `Bearer ${accessToken}` },
         })
         if (!response.ok) return { ok: false, status: response.status }
-        const data = (await response.json()) as { items?: { id: string; created?: string; status?: string }[]; nextPageToken?: string }
+        const data = (await response.json()) as {
+            items?: { id: string; created?: string; status?: string; extendedProperties?: { private?: Record<string, string> } }[]
+            nextPageToken?: string
+        }
         for (const item of data.items ?? []) {
-            if (item.status !== 'cancelled' && item.created) events.push({ id: item.id, created: item.created })
+            if (item.status === 'cancelled' || !item.created) continue
+            if (item.extendedProperties?.private?.[PLAN_EVENT_KEYS.event] !== item.id) continue
+            events.push({ id: item.id, created: item.created })
         }
         pageToken = data.nextPageToken
     } while (pageToken)

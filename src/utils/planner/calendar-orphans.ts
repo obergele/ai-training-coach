@@ -1,5 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { deleteCalendarEvent, listPlanEvents } from '@/utils/google/calendar'
+import { deleteCalendarEvent, listPlanEvents, planOwnerTag } from '@/utils/google/calendar'
 
 /**
  * Older than any calendar run. Two entry points run the calendar reconcile, and each has maxDuration 300 s:
@@ -10,10 +10,17 @@ import { deleteCalendarEvent, listPlanEvents } from '@/utils/google/calendar'
 export const ORPHAN_GRACE_MINUTES = 10
 
 /**
+ * How far back the sweep looks, in days before today (running plan Wave 8 S3). Only sweepRetiredRows deletes a
+ * row, and only one holding no event, so an event no row holds has lost its row whatever its date. Looking back
+ * catches an orphan for today's session that no run swept after its grace period that day.
+ */
+export const ORPHAN_LOOKBACK_DAYS = 7
+
+/**
  * Deletes every event the planner inserted, from `timeMinISO` on, that no row of the user holds, once it is
  * ORPHAN_GRACE_MINUTES old (running plan spec §10.2; Wave 7 T4). Such an event has lost its row for good: a
- * U5 withdrawal that failed, or a process that died between an insert and its stamp. Events inserted before
- * Wave 7 carry no tag and are never touched, nor is anything the planner did not insert. A 404 or 410 counts
+ * U5 withdrawal that failed, or a process that died between an insert and its stamp. Only this account's
+ * events are listed, never a copy of one, and never an event inserted before Wave 8, whose tags are older (S2, S13). A 404 or 410 counts
  * as gone. Errors carry a step and a status or code, never an event.
  */
 export async function sweepOrphanEvents(
@@ -22,7 +29,7 @@ export async function sweepOrphanEvents(
     accessToken: string,
     opts: { timeMinISO: string; now: Date },
 ): Promise<{ deleted: number; error?: string }> {
-    const listed = await listPlanEvents(accessToken, opts.timeMinISO)
+    const listed = await listPlanEvents(accessToken, planOwnerTag(userId), opts.timeMinISO)
     if (!listed.ok) return { deleted: 0, error: `calendar list: ${listed.status}` }
     const cutoff = opts.now.getTime() - ORPHAN_GRACE_MINUTES * 60_000
     const old = listed.events.filter(event => Date.parse(event.created) <= cutoff).map(event => event.id)
