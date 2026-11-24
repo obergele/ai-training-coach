@@ -243,7 +243,7 @@ export async function runMorningPlanner(
                         // not_connected / expired: nothing a retry can fix this morning.
                     }
                     if (latestDone.watch_synced === false) {
-                        const watch = await deps.syncWatch(supabase, userId, { today: clock.today, client: null, deadline: watchDeadline }).catch(watchFailure)
+                        const watch = await deps.syncWatch(supabase, userId, { today: clock.today, client: null, deadline: watchDeadline, check: true }).catch(watchFailure)
                         if (watch.status === 'error') {
                             fields.watch_synced = false
                             errors.push(watch.message)
@@ -355,10 +355,10 @@ export async function runMorningPlanner(
             return await finish('failed_retryable', { sync_error: syncError, brief, output: coach.plan, violations, error: applied.error, ...usage }, { alert: true })
         }
 
-        // 8. Calendar, watch, push, done. Google and Garmin write failures never fail the run (spec §8, running plan §10.5).
+        // 8. Calendar, watch, push, done. The watch also checks Garmin's calendar (running plan Wave 8 S6). Google and Garmin write failures never fail the run (spec §8, running plan §10.5).
         const calendar = google === 'not_connected' ? null : await deps.syncCalendar(supabase, userId, { today: clock.today, timeZone: timezone })
         const watch = await deps
-            .syncWatch(supabase, userId, { today: clock.today, client: sync.status === 'synced' ? sync.client : null, deadline: watchDeadline })
+            .syncWatch(supabase, userId, { today: clock.today, client: sync.status === 'synced' ? sync.client : null, deadline: watchDeadline, check: true })
             .catch(watchFailure)
         const body = withCalendarLine(coach.plan.push.body, calendar)
         const sent = await push({ title: coach.plan.push.title, body })
