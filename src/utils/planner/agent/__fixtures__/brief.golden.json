@@ -67,6 +67,14 @@
       "steps": 8200
     }
   ],
+  "hrv_check": {
+    "state": "unknown",
+    "last_night": 41,
+    "mean": null,
+    "sd": null,
+    "threshold": null,
+    "nights": 2
+  },
   "garmin_activities": [
     {
       "date": "2026-10-04",
