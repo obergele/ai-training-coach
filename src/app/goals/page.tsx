@@ -1,7 +1,7 @@
 import { createClient } from '@/utils/supabase/server'
 import { redirect } from 'next/navigation'
 import { GoalsDashboard } from './goals-dashboard'
-import { getISOWeek, getISOWeekYear, subWeeks, startOfISOWeek, endOfISOWeek } from 'date-fns'
+import { format, getISOWeek, getISOWeekYear, subWeeks, subYears, startOfISOWeek, endOfISOWeek } from 'date-fns'
 import { summariseWeeklyGoals } from '@/utils/goals/weekly-summary'
 
 type WeeklyGoal = {
@@ -148,13 +148,14 @@ export default async function GoalsPage() {
 
     const weightLogs = weightLogsData || []
 
-    // Body composition charts show the full history, not the six months above.
+    // Body composition charts show the trailing year, not the six months above.
     // No null filter here: the two measurements are saved independently, and
     // each chart's series drops the weigh-ins that lack its own value.
     const { data: compositionData, error: compositionError } = await supabase
         .from('weight_logs')
         .select('date, muscle_mass_kg, body_fat_mass_kg')
         .eq('user_id', user.id)
+        .gte('date', format(subYears(now, 1), 'yyyy-MM-dd'))
         .order('date', { ascending: true })
 
     if (compositionError) {

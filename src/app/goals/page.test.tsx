@@ -8,18 +8,23 @@ type Row = Record<string, unknown>
 const getUser = vi.fn()
 const tables: Record<string, Row[]> = {}
 
-// A fake query builder that answers from `tables` and honours the one filter
-// that decides which weigh-ins reach the charts, `.not(column, 'is', null)`,
-// as Postgres would. The rest pass every row through.
+// A fake query builder that answers from `tables` and honours the filters that
+// decide which weigh-ins reach the charts, `.not(column, 'is', null)` and
+// `.gte(column, value)`, as Postgres would. The rest pass every row through.
+// `.gte` compares as strings, which is right for the ISO dates it is given.
 vi.mock('@/utils/supabase/server', () => ({
     createClient: vi.fn(async () => ({
         auth: { getUser },
         from(table: string) {
             const notNull: string[] = []
+            const atLeast: [string, string][] = []
             const query = {
                 select: () => query,
                 eq: () => query,
-                gte: () => query,
+                gte: (column: string, value: string) => {
+                    atLeast.push([column, value])
+                    return query
+                },
                 order: () => query,
                 not: (column: string, op: string, value: unknown) => {
                     if (op === 'is' && value === null) notNull.push(column)
@@ -27,7 +32,11 @@ vi.mock('@/utils/supabase/server', () => ({
                 },
                 then: (resolve: (answer: { data: Row[]; error: null }) => unknown, reject: (reason: unknown) => unknown) =>
                     Promise.resolve({
-                        data: (tables[table] ?? []).filter((row) => notNull.every((column) => row[column] != null)),
+                        data: (tables[table] ?? []).filter(
+                            (row) =>
+                                notNull.every((column) => row[column] != null) &&
+                                atLeast.every(([column, value]) => String(row[column]) >= value),
+                        ),
                         error: null,
                     }).then(resolve, reject),
             }
@@ -88,5 +97,18 @@ describe('GoalsPage', () => {
         render(await GoalsPage())
 
         expect(compositionLogs().map((l) => l.date)).toEqual(['2026-10-01', '2026-10-15'])
+    })
+
+    // The body composition charts cover the trailing year, today included.
+    it('hands the body composition charts only the last year of weigh-ins', async () => {
+        tables.weight_logs = [
+            { date: '2025-10-30', weight_kg: 101, muscle_mass_kg: 43.5, body_fat_mass_kg: 24.0 },
+            { date: '2025-10-31', weight_kg: 100.5, muscle_mass_kg: 43.6, body_fat_mass_kg: 23.8 },
+            { date: '2026-10-01', weight_kg: 99, muscle_mass_kg: 44.1, body_fat_mass_kg: 22.4 },
+        ]
+
+        render(await GoalsPage())
+
+        expect(compositionLogs().map((l) => l.date)).toEqual(['2025-10-31', '2026-10-01'])
     })
 })
