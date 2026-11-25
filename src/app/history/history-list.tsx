@@ -104,15 +104,12 @@ export function HistoryList({ sessions, weeklyGoals = [] }: { sessions: Session[
         if (saved) {
             setExpandedWeeks(JSON.parse(saved))
         } else {
-            // Default: current week open, others closed
-            const defaults: Record<string, boolean> = {}
-            sortedKeys.forEach(key => {
-                defaults[key] = key === currentWeekKey
-            })
-            setExpandedWeeks(defaults)
+            // Default: current week open. Every other week is closed by being
+            // absent, since a missing key reads as closed.
+            setExpandedWeeks({ [currentWeekKey]: true })
         }
         setIsLoaded(true)
-    }, [currentWeekKey]) // Note: removed sortedKeys from dependencies to avoid re-triggering
+    }, [currentWeekKey])
     /* eslint-enable react-hooks/set-state-in-effect */
 
     useEffect(() => {

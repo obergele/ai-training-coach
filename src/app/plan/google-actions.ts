@@ -149,16 +149,21 @@ export async function syncPlanWithGoogle(): Promise<ActionResult & Partial<Calen
             return { error: 'Google Calendar is not connected.' }
         case 'expired':
             return { error: 'Google Calendar access has expired. Please reconnect.' }
-        case 'error': {
-            const { status: _status, message, ...counts } = result
+        case 'error':
             return {
-                error: `Google Calendar sync stopped part-way (${message}). Changes already made are kept - tap again to finish.`,
-                ...counts,
+                error: `Google Calendar sync stopped part-way (${result.message}). Changes already made are kept - tap again to finish.`,
+                ...countsOf(result),
             }
-        }
-        case 'synced': {
-            const { status: _status, ...counts } = result
-            return { success: true, ...counts }
-        }
+        case 'synced':
+            return { success: true, ...countsOf(result) }
     }
+}
+
+/**
+ * Just the counts, without the sync's own status. Returning a full
+ * CalendarSyncCounts makes a count added to that type a compile error here
+ * rather than a field silently dropped.
+ */
+function countsOf({ inserted, updated, deleted, skipped }: CalendarSyncCounts): CalendarSyncCounts {
+    return { inserted, updated, deleted, skipped }
 }

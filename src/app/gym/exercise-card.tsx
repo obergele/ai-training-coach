@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState } from 'react'
 import { CheckCircle2, Dumbbell, Timer, Zap, type LucideIcon } from 'lucide-react'
 import { CardTimer } from '@/components/workout-card-timer'
 import { nextDurationSeconds } from '@/utils/gym/progression'
@@ -56,6 +56,9 @@ const TYPE_BADGES: Record<GymExercise['exercise_type'], { Icon: LucideIcon; labe
     plyometric: { Icon: Zap, label: 'Plyo' },
 }
 
+// Field state is seeded once from the exercise. The parent keys each card by
+// `ex.id`, so a different exercise mounts a fresh card rather than re-seeding
+// this one.
 export function ExerciseCard({ exercise: ex, index, onComplete }: ExerciseCardProps) {
     const [fields, setFields] = useState<CardFields>(() => makeDefaultFields(ex))
     const [saving, setSaving] = useState(false)
@@ -64,15 +67,6 @@ export function ExerciseCard({ exercise: ex, index, onComplete }: ExerciseCardPr
     // A type this build does not know (data migrated ahead of the code) gets
     // no badge, rather than one contradicting the reps-only fields it renders.
     const badge: { Icon: LucideIcon; label: string } | undefined = TYPE_BADGES[ex.exercise_type]
-
-    // Reset fields when exercise changes: intentionally re-sync local field state
-    // to the new exercise prop.
-    /* eslint-disable react-hooks/set-state-in-effect */
-    useEffect(() => {
-        setFields(makeDefaultFields(ex))
-        setSaved(false)
-    }, [ex.id])
-    /* eslint-enable react-hooks/set-state-in-effect */
 
     const setField = (name: keyof CardFields) => (e: React.ChangeEvent<HTMLInputElement>) =>
         setFields((prev) => ({ ...prev, [name]: e.target.value }))

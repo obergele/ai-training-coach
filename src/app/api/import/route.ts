@@ -35,7 +35,6 @@ export async function GET() {
         const types = existingTypes ? [...existingTypes] : []
 
         const sessionsToInsert = []
-        const unknownTypes = new Set<string>()
 
         for (const row of data as Record<string, string>[]) {
             const rawActivity = row['Activity Type']

@@ -1,8 +1,8 @@
 import { createClient } from '@/utils/supabase/server'
 import { ActivityForm } from '@/components/activity-form'
-import { updateSession, deleteSession } from '../actions'
+import { updateSession } from '../actions'
 import { redirect, notFound } from 'next/navigation'
-import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card'
+import { Card, CardContent } from '@/components/ui/card'
 import { DeleteSessionButton } from './delete-button'
 
 export default async function EditSessionPage({ params }: { params: { id: string } }) {

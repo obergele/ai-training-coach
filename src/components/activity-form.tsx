@@ -1,7 +1,7 @@
 'use client'
 
 import { useTransition } from 'react'
-import { useForm } from 'react-hook-form'
+import { useForm, useWatch } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import * as z from 'zod'
 import { Button } from '@/components/ui/button'
@@ -43,9 +43,7 @@ const getFormSchema = (activityTypes: ActivityType[]) => z.object({
     }
 })
 
-// Use a static version of the schema just to infer the type
-const staticSchemaForInference = getFormSchema([])
-export type SessionFormData = z.infer<typeof staticSchemaForInference>
+export type SessionFormData = z.infer<ReturnType<typeof getFormSchema>>
 
 interface ActivityFormProps {
     activityTypes: ActivityType[]
@@ -81,7 +79,9 @@ export function ActivityForm({ activityTypes, initialData, onSubmitAction }: Act
     })
     /* eslint-enable @typescript-eslint/no-explicit-any */
 
-    const selectedActivityId = form.watch('activity_type_id')
+    // useWatch rather than form.watch(): watch() cannot be memoised, so React
+    // Compiler skips this whole component when it is called during render.
+    const selectedActivityId = useWatch({ control: form.control, name: 'activity_type_id' })
     const selectedActivity = activityTypes.find(a => a.id === selectedActivityId)
     const isSick = selectedActivity?.name.toLowerCase() === 'sick'
 
