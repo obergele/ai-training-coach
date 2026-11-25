@@ -41,6 +41,14 @@ describe('gymViolations', () => {
         expect(violationsOf([gym({ date: CLOCK.today, start_time: '12:00', duration_minutes: 75 })])).toHaveLength(1)
     })
 
+    it('leaves a gym session dated before today to the window check, with no second message (roborev 421)', () => {
+        expect(violationsOf([gym({ date: '2026-10-05', duration_minutes: 45 })])).toEqual([])
+        expect(validateAgentPlan(agentPlan([gym({ date: '2026-10-05', duration_minutes: 45 })]), brief)).toEqual({
+            ok: false,
+            violations: ['plan[0] (2026-10-05 17:00): date must be between 2026-10-06 and 2026-10-12.'],
+        })
+    })
+
     it('leaves sessions on other activity types alone', () => {
         expect(violationsOf([proposed({ duration_minutes: 45 })])).toEqual([])
     })

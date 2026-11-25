@@ -34,7 +34,8 @@ export function gymViolations(plan: AgentPlan, brief: Brief): string[] {
             if (!GYM_TODAY_MINUTES.includes(session.duration_minutes)) {
                 violations.push(`${label}: today's gym session lasts ${GYM_TODAY_LENGTHS} minutes.`)
             }
-        } else if (session.duration_minutes !== GYM_MINUTES) {
+        } else if (session.date > today && session.duration_minutes !== GYM_MINUTES) {
+            // A date before today is the window check's (validateAgentPlan): one message, not two.
             violations.push(`${label}: a gym session after today lasts exactly ${GYM_MINUTES} minutes; if the day has no room for that, move it or leave it out.`)
         }
     })
