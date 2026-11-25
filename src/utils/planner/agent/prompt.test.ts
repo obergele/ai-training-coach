@@ -4,6 +4,7 @@ import { buildBrief } from './brief'
 import { agentPlan, baseInputs } from './__fixtures__/fixtures'
 import { FREEZE_MINUTES, MAX_HARD_PER_DAY, MAX_SESSIONS_PER_DAY, MAX_SESSIONS_PER_WINDOW, MAX_SESSION_MINUTES, MIN_SESSION_MINUTES } from './types'
 import { HRV_BASELINE_NIGHTS } from './hrv'
+import { GYM_MINUTES, GYM_TODAY_MINUTES } from './gym-rules'
 
 describe('SYSTEM_PROMPT', () => {
     it('states every rule the validator enforces, with the validator’s own numbers', () => {
@@ -41,6 +42,18 @@ describe('SYSTEM_PROMPT', () => {
         expect(SYSTEM_PROMPT).toContain("normal: run today's quality run as planned.")
         expect(SYSTEM_PROMPT).toContain('unknown: readiness decides, as above: on a poor-readiness day, soften a run rather than skip it.')
         expect(SYSTEM_PROMPT).toContain('in today.guidance give last_night against mean')
+    })
+
+    it('teaches gym sessions as a length set by readiness, never a list of exercises', () => {
+        expect(SYSTEM_PROMPT).toContain('Gym (sessions on an activity type with category GYM)')
+        expect(SYSTEM_PROMPT).toContain('Never name exercises, sets, reps or weights')
+        expect(SYSTEM_PROMPT).toContain(`A gym session on a day after today lasts exactly ${GYM_MINUTES} minutes.`)
+        expect(SYSTEM_PROMPT).toContain('move the session or leave it out; never shorten it')
+        expect(SYSTEM_PROMPT).toContain(`Today's gym session lasts ${GYM_TODAY_MINUTES[0]}, ${GYM_TODAY_MINUTES[1]} or ${GYM_TODAY_MINUTES[2]} minutes`)
+        expect(SYSTEM_PROMPT).toContain('When you ease it, say why in today.guidance')
+        expect(SYSTEM_PROMPT).toContain("The app writes each gym session's title and notes")
+        expect(SYSTEM_PROMPT).toContain('Gym sessions are the exception: see Gym.')
+        expect(SYSTEM_PROMPT).toContain('So is a gym session: see Gym.')
     })
 
     it('carries nothing that varies per run (it is the cacheable prefix)', () => {

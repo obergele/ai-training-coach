@@ -13,6 +13,7 @@ import { diffPlan } from './diff'
 import { isFreshReadiness } from './freshness'
 import { loadPlannerContext, type LoadResult } from './inputs'
 import { sendPlannerPush } from './push'
+import { stampGymSessions } from './gym-stamp'
 import { stampRunSessions } from './running-stamp'
 import { validateAgentPlan } from './validate'
 import { commitmentSlots } from './window'
@@ -341,8 +342,12 @@ export async function runMorningPlanner(
         // 7. Apply.
         const violations = coach.firstViolations.length > 0 ? coach.firstViolations : null
         // Code holds the pen on runs: their title, notes and length come from the workout, after
-        // validation (running plan spec §8, plan decision C10). `output` keeps the coach's words.
-        const proposal = stampRunSessions(coach.plan.plan, inputs.running?.workouts ?? [], inputs.running?.lthr ?? null)
+        // validation (running plan spec §8, plan decision C10). Gym sessions are titled after their
+        // activity type and carry no exercises. `output` keeps the coach's words.
+        const proposal = stampGymSessions(
+            stampRunSessions(coach.plan.plan, inputs.running?.workouts ?? [], inputs.running?.lthr ?? null),
+            inputs.activityTypes,
+        )
         const diff = diffPlan({
             saved: inputs.planRows,
             earlier: earlierRunRows,

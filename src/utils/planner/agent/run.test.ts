@@ -22,6 +22,7 @@ describe.skipIf(!stackIsUp)('runMorningPlanner', () => {
     let user: SupabaseClient
     let runId = ''
     let tennisId = ''
+    let gymId = ''
 
     const plan = (): AgentPlan => ({
         plan: [{ date: '2026-10-07', activity_type_id: runId, start_time: '07:00', duration_minutes: 45, title: 'Easy run', intensity: 'easy', notes: 'Zone 2.', running_workout_id: null }],
@@ -71,6 +72,7 @@ describe.skipIf(!stackIsUp)('runMorningPlanner', () => {
         user = await signIn(email)
         runId = await addActivityType(admin, userId, 'Run', 'RUN')
         tennisId = await addActivityType(admin, userId, 'Tennis', 'TENNIS')
+        gymId = await addActivityType(admin, userId, 'Gym', 'GYM')
         const { error } = await user.from('planner_settings').upsert({
             user_id: userId,
             timezone: 'Europe/Helsinki',
@@ -326,6 +328,38 @@ describe.skipIf(!stackIsUp)('runMorningPlanner', () => {
         const result = await runMorningPlanner(user, userId, { trigger: 'manual' }, d)
         expect(result.status).toBe('done')
         expect(d.coach).toHaveBeenCalledTimes(1)
+    })
+
+    it("writes a gym session's text in code: titled Gym, no exercises, the coach's length", async () => {
+        await makeFresh()
+        // Thursday's gym session as an earlier morning wrote it, exercises and all.
+        const saved = await user.from('planned_sessions').insert({
+            user_id: userId, activity_type_id: gymId, planned_date: '2026-10-08', planned_time: '17:00', duration_minutes: 50,
+            title: 'Upper body', notes: 'Bench 4×6, row 3×8.', intensity: 'moderate', source: 'agent',
+        }).select('id').single()
+        expect(saved.error).toBeNull()
+        const coachPlan: AgentPlan = {
+            ...plan(),
+            plan: [
+                { date: '2026-10-06', activity_type_id: gymId, start_time: '12:00', duration_minutes: 45, title: 'Lower body', intensity: 'easy', notes: 'Squat 3×5 @ 80 kg.', running_workout_id: null },
+                { date: '2026-10-08', activity_type_id: gymId, start_time: '17:00', duration_minutes: 60, title: 'Upper body', intensity: 'moderate', notes: 'Bench 4×6, row 3×8.', running_workout_id: null },
+            ],
+        }
+        const d = deps('09:00', { coach: vi.fn<PlannerDeps['coach']>().mockResolvedValue({ kind: 'ok', plan: coachPlan, firstViolations: [], model: 'claude-opus-5-5', inputTokens: 5000, outputTokens: 2000 }) })
+
+        const result = await runMorningPlanner(user, userId, { trigger: 'schedule' }, d)
+
+        expect(result.status).toBe('done')
+        const { data } = await user.from('planned_sessions')
+            .select('id, planned_date, duration_minutes, title, notes, intensity')
+            .eq('user_id', userId).eq('activity_type_id', gymId).eq('status', 'planned').order('planned_date')
+        expect(data).toEqual([
+            { id: expect.any(String), planned_date: '2026-10-06', duration_minutes: 45, title: 'Gym', notes: '', intensity: 'easy' },
+            { id: saved.data!.id, planned_date: '2026-10-08', duration_minutes: 60, title: 'Gym', notes: '', intensity: 'moderate' },
+        ])
+        // planner_runs.output keeps the coach's own words.
+        const [row] = await runs()
+        expect(row.output.plan[0].notes).toBe('Squat 3×5 @ 80 kg.')
     })
 
     describe('the running plan (running plan spec §8)', () => {
