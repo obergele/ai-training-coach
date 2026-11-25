@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import type { AnchorHTMLAttributes } from 'react'
 import { BottomNav } from './bottom-nav'
-import { NAV_LINKS, navLinksFor } from '@/utils/profile/nav-links'
+import { NAV_LINKS } from '@/utils/profile/nav-links'
 
 // Contract under test (partially not yet implemented):
 // The bottom nav's Gym entry is replaced by a "Workout" entry linking to the
