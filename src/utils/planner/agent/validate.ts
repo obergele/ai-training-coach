@@ -1,4 +1,5 @@
 import { DEFAULT_SESSION_DURATION_MINUTES } from '@/utils/planner/schedule'
+import { gymViolations } from './gym-rules'
 import { runViolations } from './running-rules'
 import { commitmentSlots, fromMinutes, overlaps, toMinutes, windowDates } from './window'
 import {
@@ -126,6 +127,8 @@ export function validateAgentPlan(plan: AgentPlan, brief: Brief): ValidationResu
 
     // Runs (running plan spec §8): rules 1–6 on top of the ones above.
     violations.push(...runViolations(plan, brief))
+    // Gym sessions: 60 minutes, today's eased to 45 or 30 by readiness.
+    violations.push(...gymViolations(plan, brief))
 
     return violations.length === 0 ? { ok: true } : { ok: false, violations }
 }

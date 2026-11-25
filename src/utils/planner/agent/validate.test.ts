@@ -63,7 +63,7 @@ describe('validateAgentPlan', () => {
     })
 
     it('refuses two proposals that overlap each other', () => {
-        const result = violationsOf([proposed(), proposed({ activity_type_id: GYM, start_time: '07:30' })])
+        const result = violationsOf([proposed(), proposed({ activity_type_id: GYM, start_time: '07:30', duration_minutes: 60 })])
         expect(result).toEqual(['plan[1] (2026-10-07 07:30): overlaps plan[0] at 07:00.'])
     })
 
@@ -80,7 +80,7 @@ describe('validateAgentPlan', () => {
         const day = '2026-10-09'
         const result = violationsOf([
             proposed({ date: day, start_time: '07:00' }),
-            proposed({ date: day, start_time: '12:00', activity_type_id: GYM }),
+            proposed({ date: day, start_time: '12:00', duration_minutes: 60, activity_type_id: GYM }),
             proposed({ date: day, start_time: '17:00' }),
         ])
         expect(result).toEqual(['2026-10-09 holds 3 sessions; the most is 2.'])
@@ -97,7 +97,7 @@ describe('validateAgentPlan', () => {
     it('refuses more than one hard session on a day', () => {
         const result = violationsOf([
             proposed({ date: '2026-10-09', start_time: '07:00', intensity: 'hard' }),
-            proposed({ date: '2026-10-09', start_time: '17:00', activity_type_id: GYM, intensity: 'hard' }),
+            proposed({ date: '2026-10-09', start_time: '17:00', duration_minutes: 60, activity_type_id: GYM, intensity: 'hard' }),
         ])
         expect(result).toEqual(['2026-10-09 holds 2 hard sessions; the most is 1.'])
     })

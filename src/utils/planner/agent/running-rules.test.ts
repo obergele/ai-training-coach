@@ -35,7 +35,7 @@ describe('runViolations (running plan spec §8)', () => {
     })
 
     it('holds runs to the general rules too: one hard session a day (§8)', () => {
-        const legs = proposed({ date: '2026-10-12', start_time: '17:00', activity_type_id: GYM, intensity: 'hard', title: 'Heavy legs' })
+        const legs = proposed({ date: '2026-10-12', start_time: '17:00', duration_minutes: 60, activity_type_id: GYM, intensity: 'hard', title: 'Gym' })
         expect(validateAgentPlan(agentPlan([intervals(), legs]), runBrief)).toEqual({ ok: false, violations: ['2026-10-12 holds 2 hard sessions; the most is 1.'] })
     })
 
