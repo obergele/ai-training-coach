@@ -223,4 +223,27 @@ describe('runSignals: a corrected treadmill run (treadmill belt speeds §7.3)', 
         const short = runSignals(input({ laps: laps(splits3x10), sport: 'treadmill_running', workout: tempo, hr, reference: 300, corrected: true }))
         expect(short.flags).toEqual(['quality_short'])
     })
+
+    it('flags a corrected treadmill race pace run strong or short by pace, and an uncorrected one never (roborev 431)', () => {
+        const racePace = { kind: 'race_pace' as const, distance_km: 13.5, structure: main(3, { kind: 'work', distance_m: 3000, pace_s_per_km: [299, 299] }) }
+        const lapsAt = (pace: number): SignalLap[] => {
+            const out: SignalLap[] = []
+            const push = (seconds: number, metres: number, hr: number, type: string, step: number) => out.push({
+                lap_index: out.length + 1, duration_seconds: seconds, moving_seconds: seconds, distance_m: metres, avg_speed_mps: metres / seconds,
+                avg_hr: hr, max_hr: hr, avg_cadence: 175, elevation_gain_m: 0, intensity_type: type, wkt_step_index: step,
+            })
+            push(720, 2000, 135, 'WARMUP', 0)
+            for (const hr of [160, 162, 164]) {
+                push(pace * 3, 3000, hr, 'ACTIVE', 1)
+                push(180, 400, 140, 'RECOVERY', 2)
+            }
+            push(560, 1500, 135, 'COOLDOWN', 3)
+            return out
+        }
+        const on = (pace: number, corrected: boolean) => runSignals(input({ laps: lapsAt(pace), sport: 'treadmill_running', workout: racePace, ...(corrected ? { corrected: true } : {}) })).flags
+        expect(on(299, true)).toEqual(['quality_strong'])
+        expect(on(310, true)).toEqual(['quality_short'])
+        expect(on(299, false)).toEqual([])
+        expect(on(310, false)).toEqual([])
+    })
 })

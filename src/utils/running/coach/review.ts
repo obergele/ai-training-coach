@@ -126,7 +126,8 @@ export async function runReview(
         const session = workout ? sessionFor(data.sessions, workout.id, run.date) : null
         const softened = session !== null && isSoftenedSession(session)
         const kind = workout?.kind
-        const reference = !softened && (kind === 'tempo' || kind === 'intervals')
+        // §7.3: an uncorrected treadmill run is judged by HR, so Garmin's slow pace is not set against belt-pace sessions.
+        const reference = !softened && (kind === 'tempo' || kind === 'intervals') && !(isTreadmillSport(run.sport) && run.corrected !== true)
             ? referenceFor(references, kind, isTreadmillSport(run.sport) ? 'treadmill' : 'outdoor', run.date)
             : null
         const signals = runSignals({

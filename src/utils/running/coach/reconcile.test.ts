@@ -235,6 +235,19 @@ describe('reconcile', () => {
         expect(out.fitnessChanged).toBe(false)
     })
 
+    it('re-anchors a corrected treadmill time trial on its belt distance, and skips the same run uncorrected (treadmill belt speeds §7.3)', () => {
+        const trial = workout('tt', '2026-11-23', 1, 'time_trial', 8.5)
+        const laps = [lap(1, 2000, 700, 'WARMUP', 0), lap(2, 5600, 1500, 'ACTIVE', 1), lap(3, 1500, 540, 'COOLDOWN', 2)]
+        const go = (corrected: boolean) => reconcile(input({
+            workouts: [trial], sessions: [{ planned_date: '2026-11-25', running_workout_id: 'tt' }],
+            activities: [run(8, '2026-11-25', 9.1, { sport: 'treadmill_running', laps, ...(corrected ? { corrected: true } : {}) })], runDates: ['2026-11-22', '2026-11-25'],
+        }))
+        const done = go(true)
+        expect(done.applied).toContainEqual(expect.objectContaining({ step: 'reanchor', garmin_activity_id: 8 }))
+        expect(done.fitness).toMatchObject({ source: 'time_trial', distance_m: 5600, seconds: 1500 })
+        expect(go(false).applied).toContainEqual({ step: 'reanchor_skipped', garmin_activity_id: 8, reason: 'no 5 km of laps' })
+    })
+
     it('never detrains a run that re-anchors, even after a gap of 10 days or more (D6)', () => {
         const trial = workout('tt', '2026-11-23', 1, 'time_trial', 8.5)
         const laps = [lap(1, 2000, 700, 'WARMUP', 0), ...[2, 3, 4, 5, 6].map(i => lap(i, 1000, 270, 'ACTIVE', 1)), lap(7, 1500, 540, 'COOLDOWN', 2), lap(8, 3, 2, 'ACTIVE', null)]
