@@ -488,6 +488,7 @@ WHERE NOT EXISTS (
 -- long run its 1 km auto-laps; this week's long run is eased to 10 km, and
 -- today's done review describes both, so the Latest review card has
 -- something to show.
+-- This week's first two slots are treadmill runs whatever the season (treadmill belt speeds §10).
 -- ---------------------------------------------------------------------------
 
 INSERT INTO public.activity_types (id, user_id, name, has_distance, category, scores_points)
@@ -542,7 +543,11 @@ WITH weeks AS (
     WHERE s.slot <= CASE WHEN w.winter THEN 2 ELSE 3 END
 ), sized AS (
     SELECT *,
-        CASE WHEN kind = 'race' OR NOT winter THEN 'outdoor' ELSE 'treadmill' END AS environment,
+        -- Treadmill belt speeds §10: this week's first two slots are on the treadmill whatever the
+        -- season, so the Belt speeds form always has something to show.
+        CASE WHEN kind = 'race' THEN 'outdoor'
+             WHEN winter OR (i = 6 AND slot <= 2) THEN 'treadmill'
+             ELSE 'outdoor' END AS environment,
         CASE
             WHEN kind = 'race' THEN 21.10
             WHEN kind = 'recovery' THEN CASE WHEN slot = 2 THEN 6.5 ELSE 5.0 END
@@ -646,7 +651,8 @@ SELECT
     jsonb_strip_nulls(jsonb_build_object('segments', CASE
         WHEN kind IN ('tempo', 'intervals', 'race_pace') THEN jsonb_build_array(
             warm_up,
-            jsonb_build_object('label', 'Main', 'repeat', reps, 'steps', jsonb_build_array(work_step, jsonb_build_object('kind', 'recover', 'seconds', recover_s))),
+            jsonb_build_object('label', 'Main', 'repeat', reps, 'steps', jsonb_build_array(work_step, jsonb_build_object('kind', 'recover', 'seconds', recover_s,
+                'speed_kmh', CASE WHEN tm THEN 8.0 END, 'incline_pct', CASE WHEN tm THEN 1 END))),
             cool_down)
         WHEN kind = 'time_trial' THEN jsonb_build_array(warm_up, jsonb_build_object('label', 'Main', 'steps', jsonb_build_array(work_step)), cool_down)
         WHEN kind = 'race' THEN jsonb_build_array(jsonb_build_object('label', 'Main', 'steps', jsonb_build_array(work_step)))
@@ -730,6 +736,19 @@ SET distance_km = 10.0, est_minutes = 62, title = 'Long run 10 km', source = 're
 WHERE user_id = '11111111-1111-4111-8111-111111111111'
   AND plan_id = 'e1000000-0000-4000-8000-000000000001'
   AND week_start = date_trunc('week', CURRENT_DATE)::date AND slot = 2 AND status = 'planned' AND source = 'generator';
+
+-- Treadmill belt speeds §10: this week's long run, on the treadmill, is scheduled today and has no
+-- run yet, so its Belt speeds form saves without applying (Saved). This week's 3×10 (slot 1) is the
+-- applied case: its Monday run already carries structured laps. Its review predates belt speeds,
+-- so the smoke test enters them.
+INSERT INTO public.planned_sessions
+    (id, user_id, activity_type_id, planned_date, planned_time, duration_minutes, title, notes, intensity, source, running_workout_id)
+SELECT 'b0000000-0000-4000-8000-000000000005', '11111111-1111-4111-8111-111111111111', 'a0000000-0000-4000-8000-000000000005',
+       CURRENT_DATE, '18:00', w.est_minutes, w.title, w.notes, 'easy', 'agent', w.id
+FROM public.running_workouts w
+WHERE w.user_id = '11111111-1111-4111-8111-111111111111'
+  AND w.week_start = date_trunc('week', CURRENT_DATE)::date AND w.slot = 2
+ON CONFLICT (id) DO NOTHING;
 
 -- Today's review: done, describing the 3×10 and the ease. The match step is stored but not shown (R22).
 INSERT INTO public.running_reviews (user_id, run_date, status, activities, applied, summary, model, input_tokens, output_tokens, started_at, finished_at)

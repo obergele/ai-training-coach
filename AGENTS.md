@@ -62,6 +62,7 @@ src/
     ├── running/coach/          # Running Coach stage of the morning job: laps, HR inputs, reconcile, the review (signals, brief, Claude call, operations)
     ├── running/plan/           # Running plan model: VDOT, zones, phases, volume, generator, invariants, saves
     ├── running/tab/            # Running tab view model: status, this week, week list, chart series, loader
+    ├── running/belt/           # Treadmill belt speeds: form steps, lap matching, apply, the morning step, saves, the tab's form view
     └── supabase/
         ├── client.ts           # Browser Supabase client (createBrowserClient)
         ├── middleware.ts       # Session update helper for Next.js middleware

@@ -66,6 +66,8 @@ later reader doesn't reopen it without new information.
 | 13 | **Structured workouts on the watch are Wave 4. They are opt-in and reconciled from row state, the way the calendar is.** | They give the review exact step-by-step laps, and the owner asked for them. It means writing to an unofficial API, so it is off by default. |
 | 14 | **The tempo and interval runs are the Norwegian 3×10 (sub-threshold) and 4×4 (Helgerud) sessions, steered by heart rate. Their size is fixed; progress is measured as a faster pace at the same HR.** Race-pace work keeps its place in the peak phase. | The owner already runs both. 4×4 has the strongest VO2max evidence of any session in the catalogue. A sub-threshold ceiling keeps 3×10 repeatable. HR steering works the same indoors and out, and the treadmill's pace is unreliable anyway. With one quality run a week the sessions carry over, but the full Norwegian system (two threshold sessions a day, twice a week) does not. |
 
+> Since 2026-11-26, a treadmill run with belt speeds entered is judged on pace: see 2026-11-26-treadmill-belt-speeds-design.md.
+
 ## 3. Architecture
 
 ```
@@ -849,6 +851,7 @@ The §7.2 code steps are applied in every case except `no_plan`.
   - Protect the long run.
   - Heat and hills raise HR.
   - Treadmill pace is unreliable.
+  > Since 2026-11-26, a treadmill run with belt speeds entered is judged on pace: see 2026-11-26-treadmill-belt-speeds-design.md.
   - Prefer easing a run to cutting fitness.
   - Raise fitness only on evidence.
   - In a 3×10, staying under the HR ceiling matters more than the pace. A session run too
