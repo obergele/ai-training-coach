@@ -55,6 +55,13 @@ describe('BeltSpeedsDialog (treadmill belt speeds §4)', () => {
         expect(await screen.findByText(BELT_SAVE_FAILED)).toBeInTheDocument()
     })
 
+    it("shows the saved entry's status on reopening, so the sheet does not hide a reason", async () => {
+        const text = "Couldn't match: two treadmill runs on that day."
+        const { click } = open({ ...BELT, status: 'error', statusText: text })
+        await click()
+        expect(screen.getByText(text)).toBeInTheDocument()
+    })
+
     it("shows a time trial's note", async () => {
         const { click } = open({ ...BELT, note: "Fitness was already set from Garmin's numbers. Adjust it under Fitness if needed." })
         await click()

@@ -35,12 +35,12 @@ export function BeltSpeedsDialog({ workoutId, title, belt, onSaveBeltSpeedsActio
     const [outcome, setOutcome] = useState<string | null>(null)
     const [isPending, startTransition] = useTransition()
 
-    /** Opens on the saved speeds: a dismissed draft or an old message does not come back. */
+    /** Opens on the saved speeds: a dismissed draft does not come back, and the saved entry's status shows. */
     function openDialog() {
         setSpeeds(belt.rows.map(r => r.speed))
         setErrors({})
         setFailure(null)
-        setOutcome(null)
+        setOutcome(belt.statusText)
         setOpen(true)
     }
 
