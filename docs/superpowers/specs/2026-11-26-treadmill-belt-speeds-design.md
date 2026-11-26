@@ -101,6 +101,8 @@ strides segment "Stride 1", "Stride recovery 1"). The pace beside each field upd
 owner types.
 
 **Pre-filled speeds**, in this order:
+0. the workout's own saved entry, when there is one and it has the same number of steps
+   (added in planning: reopening the form shows what was saved);
 1. the step's prescribed `speed_kmh` (reps, recovery jogs, and easy steps when no HR cap is
    known);
 2. otherwise, the speed the owner last saved for a step with the same segment label and step
@@ -257,7 +259,9 @@ and needs no Garmin call.
 2. validates the payload with Zod (§4);
 3. checks that the workout belongs to the user, is a treadmill workout and is not missed;
 4. builds `steps` from the workout's structure and the submitted speeds;
-5. upserts the entry with `applied_at`, `apply_error` and `garmin_activity_id` cleared;
+5. upserts the entry with `applied_at` and `apply_error` cleared. `garmin_activity_id` is kept
+   (changed in planning): applying compares it with the run it finds, which is how §6.3
+   knows to clear a run the entry has moved away from;
 6. calls `applyBeltEntry`. If no run is there yet, the entry stays **Saved**.
 
 It returns a structured result for the dialog, per the error-handling rules.
@@ -306,7 +310,9 @@ these reads selects `belt_distance_km` too and uses the helper:
 - **The prompt** (`prompt.ts`). The line "On the treadmill pace is unreliable (pace_reliable
   false): judge by HR." becomes: "pace_reliable false means an uncorrected treadmill run:
   judge it by HR. A treadmill run with pace_reliable true carries belt speeds the athlete
-  entered: judge its pace like an outdoor run's." The golden fixture is updated.
+  entered: judge its pace like an outdoor run's." The prompt has no golden file.
+  `prompt.test.ts` checks for its principles by phrase, and its "pace is unreliable" phrase
+  becomes "uncorrected treadmill run".
 
 An uncorrected treadmill run takes every path it takes today.
 
@@ -373,33 +379,35 @@ after another, never in parallel.
 
 ## 10. Smoke test and rollout
 
-**Seed.** `supabase/seed.sql` gains, for Ada, treadmill workouts in the current week
-whatever the season. Each has `environment = 'treadmill'`, prescribed belt speeds and a
-planned session:
-- **today, with no run yet**, to show **Saved**;
-- **earlier this week, with a synced `treadmill_running` activity** whose structured laps
-  mirror the spike's treadmill recording, to show **Applied**;
-- **earlier this week, with a synced treadmill activity whose laps carry no workout steps**,
-  to show **Couldn't match**.
+**Seed** (revised in planning). A winter week has only two run slots, so the current week
+cannot hold three treadmill workouts whatever the season. `supabase/seed.sql` instead turns
+the current week's first two slots into treadmill workouts, whatever the season:
+- **slot 1, this week's completed 3×10.** Its Monday run (already seeded with structured
+  laps) becomes `treadmill_running`. Its reps and recovery jogs carry belt speeds, so the form
+  opens pre-filled. Saving applies at once, through the late path (§6.4): **Applied**.
+- **slot 2, this week's long run**, with a planned session today and no run: **Saved**.
 
-The seed's running plan must still satisfy what the generator checks on rows it keeps
-(seed.sql, the running plan section). The plan decides how: for example, by turning existing
-slots of the current week into treadmill rows rather than adding slots.
+**Couldn't match** is produced in the smoke test: clear the 3×10's step tags with `psql`,
+then save again.
+
+The seed's running plan still satisfies what the generator checks on rows it keeps: no slot
+is added, and only `environment` changes.
 
 **Smoke test (D9).** On the local stack (`npm run dev:local`, signed in as Ada), on a
 phone-sized viewport (the Chrome DevTools emulation, not `resize_page`):
-1. Running tab → This week: the Belt speeds button shows on today's and the earlier
-   treadmill workout, and not on outdoor or missed rows.
-2. Open today's: rows written out, prescribed speeds filled in, pace beside each.
+1. Running tab → This week: the Belt speeds button shows on the 3×10 and the long run, and
+   not on the outdoor slot-3 run.
+2. Open the 3×10: eight rows written out, reps and recoveries pre-filled, warm-up and
+   cool-down empty (steered by HR cap), and the pace beside each filled row.
 3. An empty or out-of-range row blocks saving with a message.
-4. Save today's: status **Saved**.
-5. Fill in and save the earlier workout that has a structured run: status **Applied**. Its
-   laps and activity carry belt values (checked with `docker exec supabase_db_Sport-tracker
-   psql`), and the weekly distance chart shows the corrected kilometres after a reload.
-6. Save the workout whose run has no step tags: **Couldn't match: the run's laps carry no
-   workout steps**.
-7. Reopen the applied workout, change one speed, save: still **Applied**, and the lap's belt
-   value changes.
+4. Fill in the warm-up and cool-down and save: **Applied**. Its laps and activity carry belt
+   values (checked with `docker exec supabase_db_Sport-tracker psql`). The row's "Done:" line
+   and the weekly distance chart show the corrected numbers after a reload.
+5. Reopen the 3×10: the saved speeds show. Change one and save: still **Applied**, and that
+   lap's belt value changes.
+6. Open the long run, enter a speed, save: **Saved**.
+7. Clear the 3×10's step tags with `psql`, reopen and save: **Couldn't match: the run's laps
+   carry no workout steps**. A local `npx supabase db reset` restores the seed afterwards.
 
 The morning job's path is not part of the smoke test. It would call the Claude API, so its
 integration test covers it (§9). Screenshots of each step go to the owner. **No production deployment happens until the owner
