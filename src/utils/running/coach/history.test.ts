@@ -41,3 +41,14 @@ describe('referenceFor', () => {
         expect(referenceFor([s('2026-11-03', 290), s('2026-11-18', 300)], 'tempo', 'outdoor', '2026-11-18')).toBeNull()
     })
 })
+
+describe('treadmill belt speeds (§7.3)', () => {
+    it("marks a corrected run's session, and a treadmill reference counts corrected sessions only", () => {
+        const [session] = historySessions([{ garmin_activity_id: 9, date: '2026-10-01', sport: 'treadmill_running', laps: laps(splits3x10), kind: 'tempo', corrected: true }])
+        expect(session).toMatchObject({ environment: 'treadmill', corrected: true })
+        const s = (date: string, pace_at_hr: number, corrected?: true): HistorySession =>
+            ({ garmin_activity_id: Number(date.replaceAll('-', '')), date, kind: 'tempo', environment: 'treadmill', pace_at_hr, ...(corrected ? { corrected } : {}) })
+        expect(referenceFor([s('2026-11-03', 330), s('2026-11-10', 340)], 'tempo', 'treadmill', '2026-11-18')).toBeNull()
+        expect(referenceFor([s('2026-11-03', 290, true), s('2026-11-10', 300, true), s('2026-11-12', 340)], 'tempo', 'treadmill', '2026-11-18')).toBe(295)
+    })
+})

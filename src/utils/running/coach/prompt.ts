@@ -32,7 +32,7 @@ How to judge
   - under_band in a 4×4 means the reps were too easy.
 - A work_source of "fallback" means the reps were guessed from coarse laps, so reps and pace_at_hr are approximate.
 - Race pace and the long finish are steered by pace. pace_delta_pct is against the target; positive is slower.
-- On the treadmill pace is unreliable (pace_reliable false): judge by HR.
+- pace_reliable false means an uncorrected treadmill run: judge it by HR. A treadmill run with pace_reliable true carries belt speeds the athlete entered: judge its pace like an outdoor run's.
 - A softened run (softened true) was eased by the morning coach for readiness. It is an easy run, not a failed session.
 - A missed workout stays missed. Never make one up, move it, or add it back.
 

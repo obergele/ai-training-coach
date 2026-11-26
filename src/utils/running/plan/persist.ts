@@ -137,6 +137,8 @@ export function lastTimeFrom(rows: readonly LastTimeRow[]): LastTimePaces {
         const pace = r.actual?.pace_at_hr
         const source = r.actual?.work_source
         if (typeof pace !== 'number' || !(source === 'structure' || source === 'shape')) continue
+        // Treadmill belt speeds §7.3: a treadmill pace from Garmin alone reads slow, and would set next week's belt speed.
+        if (r.environment === 'treadmill' && r.actual?.belt !== true) continue
         if (out[r.kind][r.environment] === undefined) out[r.kind][r.environment] = pace
     }
     const keep = (paces: Partial<Record<Environment, number>>) => (Object.keys(paces).length > 0 ? paces : undefined)

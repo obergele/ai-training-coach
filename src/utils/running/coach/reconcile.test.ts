@@ -605,3 +605,16 @@ describe('reconcile', () => {
         expect(out).toMatchObject({ applied: [], reviewed: [], missed: [], regenerateFrom: null })
     })
 })
+
+describe('treadmill belt speeds (§7.3)', () => {
+    it('scores a corrected treadmill trial on its belt distance and time, like an outdoor one', () => {
+        const laps = [lap(1, 2000, 720, 'WARMUP', 0), lap(2, 5600, 1350, 'ACTIVE', 1), lap(3, 1500, 560, 'COOLDOWN', 2)]
+        expect(timeTrialResult(laps, true)).toBeNull()
+        expect(timeTrialResult(laps, true, true)).toEqual({ distance_m: 5600, seconds: 1350 })
+    })
+
+    it("marks a corrected run's actual with belt, and leaves an uncorrected one as it was", () => {
+        expect(actualOf(run(1, '2026-10-06', 8.1, { sport: 'treadmill_running', corrected: true }))).toMatchObject({ distance_km: 8.1, belt: true })
+        expect(actualOf(run(1, '2026-10-06', 8.1))).not.toHaveProperty('belt')
+    })
+})

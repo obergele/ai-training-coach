@@ -23,10 +23,18 @@ describe('lastTimeFrom', () => {
             { kind: 'tempo', environment: 'outdoor', actual: actual(281, 'fallback') },
             { kind: 'tempo', environment: 'outdoor', actual: actual(276, 'shape') },
             { kind: 'tempo', environment: 'outdoor', actual: actual(290, 'structure') },
-            { kind: 'intervals', environment: 'treadmill', actual: actual(260, 'structure') },
+            { kind: 'intervals', environment: 'treadmill', actual: { ...actual(260, 'structure'), belt: true } },
             { kind: 'intervals', environment: 'outdoor', actual: null },
             { kind: 'race_pace', environment: 'outdoor', actual: actual(250, 'structure') },
         ])).toEqual({ tempo: { outdoor: 276 }, intervals: { treadmill: 260 } })
+    })
+
+    it("skips a treadmill session without belt speeds: Garmin's slow reading never sets the belt (treadmill belt speeds §7.3)", () => {
+        expect(lastTimeFrom([
+            { kind: 'tempo', environment: 'treadmill', actual: actual(330, 'structure') },
+            { kind: 'tempo', environment: 'treadmill', actual: { ...actual(290, 'structure'), belt: true } },
+            { kind: 'tempo', environment: 'outdoor', actual: actual(285, 'structure') },
+        ])).toEqual({ tempo: { treadmill: 290, outdoor: 285 } })
     })
 })
 

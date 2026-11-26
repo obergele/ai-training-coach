@@ -118,6 +118,8 @@ export type WorkoutActual = {
     work_source?: WorkSource | null
     /** R11: the Morning Coach softened the session, so the run was judged as an easy run. */
     softened?: boolean
+    /** Treadmill belt speeds §7.3: the run's distance and pace come from the belt speeds the owner entered. */
+    belt?: boolean
 }
 
 /** A workout as the invariants and the reconcile see it: a draft plus its row state. */

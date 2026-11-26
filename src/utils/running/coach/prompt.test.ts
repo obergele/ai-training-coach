@@ -9,7 +9,7 @@ describe('REVIEW_SYSTEM_PROMPT (§7.8)', () => {
     })
 
     it('teaches the principles of §7.8', () => {
-        for (const principle of ['Never make one up', 'Protect the long run', 'Heat, hills', 'pace is unreliable', 'Prefer easing a run to cutting fitness', 'Raise fitness only on evidence', 'staying under the HR ceiling matters more than the pace']) {
+        for (const principle of ['Never make one up', 'Protect the long run', 'Heat, hills', 'uncorrected treadmill run', 'Prefer easing a run to cutting fitness', 'Raise fitness only on evidence', 'staying under the HR ceiling matters more than the pace']) {
             expect(REVIEW_SYSTEM_PROMPT).toContain(principle)
         }
     })

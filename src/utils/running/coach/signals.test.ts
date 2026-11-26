@@ -202,3 +202,25 @@ describe('runSignals: race pace and long finish, steered by pace', () => {
         expect(out.flags).toEqual(['quality_short'])
     })
 })
+
+describe('runSignals: a corrected treadmill run (treadmill belt speeds §7.3)', () => {
+    it('judges pace and decoupling like an outdoor run once the belt speeds are in', () => {
+        const drift = steady([...Array.from({ length: 6 }, () => [500, 1500, 140] as const), ...Array.from({ length: 6 }, () => [500, 1500, 160] as const)])
+        const long = { kind: 'long' as const, distance_km: 18, structure: STEADY }
+        const hr = hrZones({ max: null, rest: null, lthr: 190 })
+        const corrected = runSignals(input({ laps: drift, sport: 'treadmill_running', distance_km: 18, workout: long, hr, corrected: true }))
+        expect(corrected.pace_reliable).toBe(true)
+        expect(corrected.flags).toEqual(['decoupling_high'])
+        const uncorrected = runSignals(input({ laps: drift, sport: 'treadmill_running', distance_km: 18, workout: long, hr }))
+        expect(uncorrected).toMatchObject({ pace_reliable: false, flags: [] })
+    })
+
+    it('flags a corrected treadmill 3×10 strong or short against its reference', () => {
+        const tempo = { kind: 'tempo' as const, distance_km: 9.5, structure: TEMPO }
+        const hr = hrZones({ max: null, rest: null, lthr: 176 })
+        const strong = runSignals(input({ laps: laps(splits3x10), sport: 'treadmill_running', workout: tempo, hr, reference: 400, corrected: true }))
+        expect(strong.flags).toEqual(['quality_strong'])
+        const short = runSignals(input({ laps: laps(splits3x10), sport: 'treadmill_running', workout: tempo, hr, reference: 300, corrected: true }))
+        expect(short.flags).toEqual(['quality_short'])
+    })
+})
