@@ -1,5 +1,6 @@
 import { format, isValid, parseISO } from 'date-fns'
 import { z } from 'zod'
+import { BELT_SPEED_MAX_KMH, BELT_SPEED_MIN_KMH } from '@/utils/running/belt/types'
 import { VDOT_MAX, VDOT_MIN } from '@/utils/running/plan/constants'
 import { addDays } from '@/utils/running/plan/season'
 import { vdotFromResult } from '@/utils/running/plan/vdot'
@@ -102,3 +103,23 @@ export function firstIssue(error: z.ZodError): string {
 /** W10: the switch sends nothing but its new state. */
 export const watchSchema = z.object({ on: z.boolean() })
 export type WatchPayload = z.infer<typeof watchSchema>
+
+const BELT_RANGE = `Enter ${BELT_SPEED_MIN_KMH} to ${BELT_SPEED_MAX_KMH} km/h.`
+
+/** Treadmill belt speeds §4: one km/h per workout step, 3–25, one decimal. */
+export const beltSpeedsSchema = z.object({
+    workout_id: z.uuid(),
+    speeds: z.array(
+        z.number({ error: 'Enter a speed.' })
+            .min(BELT_SPEED_MIN_KMH, BELT_RANGE)
+            .max(BELT_SPEED_MAX_KMH, BELT_RANGE)
+            .refine(n => Math.abs(n * 10 - Math.round(n * 10)) < 1e-9, 'Use one decimal, like 12.5.'),
+    ).min(1).max(80),
+})
+export type BeltPayload = z.infer<typeof beltSpeedsSchema>
+
+/** A typed speed: a plain decimal, a comma working as the point; anything else is null, which the schema refuses. */
+export function parseSpeed(text: string): number | null {
+    const t = text.trim().replace(',', '.')
+    return /^\d{1,2}(\.\d+)?$/.test(t) ? Number(t) : null
+}

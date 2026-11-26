@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { fieldErrors, firstIssue, fitnessSchema, goalSchema, resultSchema } from './schemas'
+import { beltSpeedsSchema, fieldErrors, firstIssue, fitnessSchema, goalSchema, parseSpeed, resultSchema } from './schemas'
 
 const TODAY = '2026-11-18'
 const errorsOf = (r: { success: boolean; error?: Parameters<typeof fieldErrors>[0] }) => (r.success ? {} : fieldErrors(r.error!))
@@ -88,5 +88,32 @@ describe('fitnessSchema', () => {
         const r = fitnessSchema(TODAY).safeParse({ ...ok, result: { distance_m: 5000, seconds: 0, date: '2026-11-08' } })
         expect(Object.keys(errorsOf(r))).toEqual(['result.seconds'])
         expect(firstIssue(r.error!)).toBe('Enter a time.')
+    })
+})
+
+describe('beltSpeedsSchema (treadmill belt speeds §4)', () => {
+    const id = '0b9d6f1e-6a43-4c55-9a39-2f4b1f6b8d10'
+    const issue = (speeds: unknown[]) => {
+        const parsed = beltSpeedsSchema.safeParse({ workout_id: id, speeds })
+        return parsed.success ? null : parsed.error.issues[0]
+    }
+
+    it('takes 3 to 25 km/h with one decimal', () => {
+        expect(beltSpeedsSchema.safeParse({ workout_id: id, speeds: [3, 12.8, 25] }).success).toBe(true)
+    })
+
+    it('names the row and the reason for an empty, out-of-range or over-precise speed', () => {
+        expect(issue([12, null])).toMatchObject({ path: ['speeds', 1], message: 'Enter a speed.' })
+        expect(issue([2.9])).toMatchObject({ path: ['speeds', 0], message: 'Enter 3 to 25 km/h.' })
+        expect(issue([25.1])).toMatchObject({ message: 'Enter 3 to 25 km/h.' })
+        expect(issue([12.55])).toMatchObject({ message: 'Use one decimal, like 12.5.' })
+    })
+
+    it('reads a typed speed, a comma working as the decimal point', () => {
+        expect(parseSpeed('12.5')).toBe(12.5)
+        expect(parseSpeed(' 12,5 ')).toBe(12.5)
+        expect(parseSpeed('')).toBeNull()
+        expect(parseSpeed('fast')).toBeNull()
+        expect(parseSpeed('1e1')).toBeNull()
     })
 })

@@ -10,8 +10,9 @@ import {
     saveErrorCode, saveFitness, saveGoal, startMaintenancePlan, type SaveContext, type SaveOutcome,
 } from '@/utils/running/plan/save'
 import { saveSendToWatch } from '@/utils/running/plan/send-to-watch'
-import { firstIssue, fitnessSchema, goalSchema, maintenanceSchema, watchSchema } from './schemas'
-import { RUNNING_SAVE_FAILED, type RunningActionResult } from './action-types'
+import { saveBeltEntry } from '@/utils/running/belt/save'
+import { beltSpeedsSchema, firstIssue, fitnessSchema, goalSchema, maintenanceSchema, watchSchema } from './schemas'
+import { BELT_SAVE_FAILED, RUNNING_SAVE_FAILED, type BeltActionResult, type RunningActionResult } from './action-types'
 
 /**
  * The Running tab's Server Actions (running plan spec §9.2, §12.2). Each one
@@ -74,4 +75,20 @@ export async function setSendToWatch(payload: unknown): Promise<RunningActionRes
     const parsed = watchSchema.safeParse(payload)
     if (!parsed.success) return { error: firstIssue(parsed.error) }
     return run('setSendToWatch', () => saveSendToWatch(s.supabase, s.userId, parsed.data.on, s.ctx))
+}
+
+/** Treadmill belt speeds §6.5: the This week row's Belt speeds form. */
+export async function saveBeltSpeeds(payload: unknown): Promise<BeltActionResult> {
+    const s = await session()
+    if ('error' in s) return s
+    const parsed = beltSpeedsSchema.safeParse(payload)
+    if (!parsed.success) return { error: firstIssue(parsed.error) }
+    try {
+        const outcome = await saveBeltEntry(s.supabase, s.userId, parsed.data, { ...s.ctx, now: () => new Date() })
+        if ('ok' in outcome) revalidatePath('/plan')
+        return outcome
+    } catch (err) {
+        console.error('saveBeltSpeeds failed:', saveErrorCode(err))
+        return { error: BELT_SAVE_FAILED }
+    }
 }
