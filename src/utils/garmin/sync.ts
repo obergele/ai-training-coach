@@ -27,7 +27,7 @@ export type SyncResult =
     | { status: 'disconnected'; reason: 'no_tokens' | 'rejected' }
     | { status: 'error'; message: string }
 
-const ACTIVITY_DAYS = 14
+export const ACTIVITY_DAYS = 14
 
 type DailyEndpointName = 'sleep' | 'hrv' | 'readiness' | 'trainingStatus' | 'maxMetrics' | 'userSummary' | 'racePredictions'
 
