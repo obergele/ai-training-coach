@@ -4,6 +4,7 @@ import { GarminClient } from 'garmin-auth/client'
 import { PASSWORD, checkStackIsUp, makeAdminClient, signIn } from '@/test/competition-fixtures'
 import type { fetchHrInputs } from '@/utils/garmin/hr'
 import type { syncLaps } from '@/utils/garmin/laps'
+import type { applyPendingBeltEntries } from '@/utils/running/belt/morning'
 import { clientFromStored } from '@/utils/garmin/token-persist'
 import { SupabaseTokenStore } from '@/utils/garmin/token-store'
 import type { RunningPlanRow } from '@/utils/running/plan/types'
@@ -39,6 +40,7 @@ describe.skipIf(!stackIsUp)('runRunningCoach', () => {
         return {
             syncLaps: vi.fn<typeof syncLaps>().mockResolvedValue({ synced: 0, warnings: [], error: null }),
             fetchHrInputs: vi.fn<typeof fetchHrInputs>().mockResolvedValue({ values: { max: null, lthr: null }, warnings: [] }),
+            applyBelt: vi.fn<typeof applyPendingBeltEntries>().mockResolvedValue({ applied: 0, warnings: [] }),
             applyReconcile: reconciled(),
             review: reviewing(),
             ...over,
@@ -97,6 +99,12 @@ describe.skipIf(!stackIsUp)('runRunningCoach', () => {
     })
 
     describe('without a plan', () => {
+        it('applies no belt speeds without a plan', async () => {
+            const d = deps()
+            await runRunningCoach(noPlan.user, noPlan.userId, args(noPlan.plannerRunId, new GarminClient()), d)
+            expect(d.applyBelt).not.toHaveBeenCalled()
+        })
+
         it('syncs laps within a 20-second slice, leaving the token save to itself, and records no_plan', async () => {
             const client = new GarminClient()
             const d = deps({ syncLaps: vi.fn<typeof syncLaps>().mockResolvedValue({ synced: 2, warnings: ['laps 7: 500'], error: null }) })
@@ -187,6 +195,21 @@ describe.skipIf(!stackIsUp)('runRunningCoach', () => {
     })
 
     describe('with a plan', () => {
+        it('applies belt speeds after the laps and before the reconcile (treadmill belt speeds §6.5)', async () => {
+            const d = deps()
+            await runRunningCoach(withPlan.user, withPlan.userId, args(withPlan.plannerRunId, new GarminClient()), d)
+            const belt = vi.mocked(d.applyBelt).mock.invocationCallOrder[0]
+            expect(belt).toBeGreaterThan(vi.mocked(d.syncLaps).mock.invocationCallOrder[0])
+            expect(belt).toBeLessThan(vi.mocked(d.applyReconcile).mock.invocationCallOrder[0])
+        })
+
+        it('turns a belt failure into a warning, and the reconcile still runs', async () => {
+            const d = deps({ applyBelt: vi.fn<typeof applyPendingBeltEntries>().mockRejectedValue(new Error('treadmill_belt_entries read: XX000')) })
+            const result = await runRunningCoach(withPlan.user, withPlan.userId, args(withPlan.plannerRunId, new GarminClient()), d)
+            expect(result.warnings).toContain('belt: treadmill_belt_entries read: XX000')
+            expect(d.applyReconcile).toHaveBeenCalled()
+        })
+
         it('fetches HR into the plan without touching a manual value, and hands the plan to the reconcile', async () => {
             const d = deps({
                 fetchHrInputs: vi.fn<typeof fetchHrInputs>().mockResolvedValue({ values: { max: 190, lthr: 172 }, warnings: [] }),

@@ -2,6 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import type { GarminClient } from 'garmin-auth/client'
 import { fetchHrInputs } from '@/utils/garmin/hr'
 import { syncLaps } from '@/utils/garmin/laps'
+import { applyPendingBeltEntries } from '@/utils/running/belt/morning'
 import { saveIfRefreshed } from '@/utils/garmin/token-persist'
 import { SupabaseTokenStore } from '@/utils/garmin/token-store'
 import { mergeGarminHr } from '@/utils/running/plan/hr-inputs'
@@ -17,7 +18,7 @@ import { COACH_RESERVE_MS, runReview, type ReviewOutcome } from './review'
 /**
  * The Running Coach stage of the morning job (running plan spec §3, §7, §11).
  *
- * It syncs laps, reads the plan, fetches Garmin's HR inputs into it, applies
+ * It syncs laps, reads the plan, fetches Garmin's HR inputs into it, applies the owner's treadmill belt speeds (treadmill belt speeds §6.5), applies
  * the reconcile's code steps (§7.2) and runs the review (§7.3–§7.7). Its row
  * records the review's status, or `no_plan`. Its slices end COACH_RESERVE_MS
  * before the Morning Coach's deadline (§3.2, Wave 3 R17).
@@ -34,6 +35,8 @@ import { COACH_RESERVE_MS, runReview, type ReviewOutcome } from './review'
 export const LAP_SYNC_SLICE_MS = 20_000
 /** The HR fetch's slice, after the lap sync's (plan decision D4). */
 export const HR_FETCH_SLICE_MS = 5_000
+/** Treadmill belt speeds §6.5: the belt step's slice, after the HR fetch's. */
+export const BELT_SLICE_MS = 5_000
 
 export const RUNNING_REVIEW_STATUSES = [
     'no_plan',
@@ -69,11 +72,12 @@ export type RunningCoachResult = {
 export type RunningCoachDeps = {
     syncLaps: typeof syncLaps
     fetchHrInputs: typeof fetchHrInputs
+    applyBelt: typeof applyPendingBeltEntries
     applyReconcile: typeof applyReconcile
     review: typeof runReview
 }
 
-const DEFAULT_DEPS: RunningCoachDeps = { syncLaps, fetchHrInputs, applyReconcile, review: (supabase, userId, args) => runReview(supabase, userId, args) }
+const DEFAULT_DEPS: RunningCoachDeps = { syncLaps, fetchHrInputs, applyBelt: applyPendingBeltEntries, applyReconcile, review: (supabase, userId, args) => runReview(supabase, userId, args) }
 
 type ReviewRecord = {
     planner_run_id: string
@@ -182,6 +186,18 @@ export async function runRunningCoach(
                         hrChanged = true
                         fetchedHr = hr.values
                     }
+                }
+
+                // b2. Belt speeds (treadmill belt speeds §6.5): before the reconcile, so it reads corrected laps.
+                // A failure is a warning; the reconcile runs on Garmin's numbers and the entry is retried tomorrow.
+                try {
+                    const belt = await deps.applyBelt(supabase, userId, {
+                        today: args.today, timezone: args.timezone, now,
+                        deadline: slice(LAP_SYNC_SLICE_MS + HR_FETCH_SLICE_MS + BELT_SLICE_MS),
+                    })
+                    warnings.push(...belt.warnings)
+                } catch (err) {
+                    warnings.push(`belt: ${stageError(err)}`)
                 }
 
                 // c. The code steps (§7.2).
