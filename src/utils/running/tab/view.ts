@@ -7,6 +7,8 @@ import type {
     Fitness, ManualResult, PlanKind, RaceDistance, RunningPlanRow, RunningWorkoutRow, Slot, WorkoutActual, WorkoutStatus,
 } from '@/utils/running/plan/types'
 import { effectiveHr, hrZones } from '@/utils/running/plan/zones'
+import type { BeltEntryRow } from '@/utils/running/belt/types'
+import { beltView, lastSpeeds, type BeltView } from '@/utils/running/belt/view'
 import { weeklyDistanceSeries, type WeekDistance, type WeekMarker } from './chart'
 import { DISTANCE_LABEL, PHASE_LABEL, dayLabel, formatDuration, formatKm, formatPace, weekLabel } from './format'
 import { reviewView, type ReviewRow, type ReviewView } from './review'
@@ -30,6 +32,8 @@ export type WorkoutView = {
     actual: string | null
     /** The planned session's day (Wave 2c); null until the coach schedules it. */
     scheduled: string | null
+    /** Treadmill belt speeds §4: the Belt speeds form, on a treadmill run whose day has come; absent otherwise. */
+    belt?: BeltView
 }
 export type WeekView = {
     week_start: string
@@ -77,6 +81,8 @@ export type ViewInput = {
     reviews: readonly ReviewRow[]
     /** The planner's timezone, for when the review ran. */
     timezone: string
+    /** Treadmill belt speeds: the owner's saved entries; absent reads as none. */
+    beltEntries?: readonly BeltEntryRow[]
 }
 
 export const NO_HR_WARNING = 'No heart-rate values yet, so runs are steered by pace. Add your max HR or LTHR under Edit fitness inputs.'
@@ -105,7 +111,7 @@ function actualText(a: WorkoutActual): string {
 }
 
 /** `lthr` labels the key target with its Garmin zone; null labels nothing. */
-function workoutView(w: RunningWorkoutRow, plannedDate: string | null, lthr: number | null): WorkoutView {
+function workoutView(w: RunningWorkoutRow, plannedDate: string | null, lthr: number | null, belt: BeltView | null = null): WorkoutView {
     return {
         id: w.id,
         slot: w.slot,
@@ -116,6 +122,7 @@ function workoutView(w: RunningWorkoutRow, plannedDate: string | null, lthr: num
         status: w.status,
         actual: w.status === 'completed' && w.actual ? actualText(w.actual) : null,
         scheduled: plannedDate ? dayLabel(plannedDate) : null,
+        ...(belt ? { belt } : {}),
     }
 }
 
@@ -214,6 +221,8 @@ export function buildRunningView(input: ViewInput): RunningView {
     const own = input.workouts.filter(w => w.week_start >= plan.start_week)
     const scheduled = new Map(input.sessions.map(s => [s.running_workout_id, s.planned_date]))
     const { lthr } = effectiveHr(plan.hr, input.restingMedian)
+    const entries = new Map((input.beltEntries ?? []).map(e => [e.running_workout_id, e]))
+    const last = lastSpeeds(input.beltEntries ?? [])
     return {
         today,
         plan: { kind: plan.kind, distance: plan.distance, goal_seconds: plan.goal_seconds, race_date: plan.race_date },
@@ -224,7 +233,10 @@ export function buildRunningView(input: ViewInput): RunningView {
         thisWeek: input.workouts
             .filter(w => w.week_start === thisMonday)
             .sort((a, b) => a.slot - b.slot)
-            .map(w => workoutView(w, scheduled.get(w.id) ?? null, lthr)),
+            .map(w => {
+                const plannedDate = scheduled.get(w.id) ?? null
+                return workoutView(w, plannedDate, lthr, beltView(w, plannedDate, today, entries.get(w.id), last))
+            }),
         weeks: weekViews(own, plan, thisMonday),
         chart: weeklyDistanceSeries(input.runs, own, plan, today),
         form,
