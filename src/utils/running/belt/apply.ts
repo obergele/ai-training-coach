@@ -57,6 +57,19 @@ async function treadmillRunsOn(supabase: SupabaseClient, userId: string, date: s
     return (data ?? []).map(r => Number(r.garmin_activity_id))
 }
 
+/** Of `ids`, those another of the user's workouts already holds: the date lookup must not claim them. */
+async function heldByOthers(supabase: SupabaseClient, userId: string, workoutId: string, ids: number[]): Promise<Set<number>> {
+    if (ids.length === 0) return new Set()
+    const { data, error } = await supabase
+        .from('running_workouts')
+        .select('garmin_activity_id')
+        .eq('user_id', userId)
+        .neq('id', workoutId)
+        .in('garmin_activity_id', ids)
+    if (error) throw new Error(`running_workouts read: ${error.code}`)
+    return new Set((data ?? []).map(r => Number(r.garmin_activity_id)))
+}
+
 /** updated_at means "last saved by the owner" (save.ts only), so an error leaves it alone. */
 async function recordError(supabase: SupabaseClient, userId: string, entryId: string, message: string): Promise<BeltApplyResult> {
     const { error } = await supabase
@@ -163,7 +176,9 @@ export async function applyBeltEntry(supabase: SupabaseClient, userId: string, e
     if (target === null) {
         const date = await scheduledDate(supabase, userId, workout.id)
         if (date === null || date < addDays(opts.today, -ACTIVITY_DAYS)) return { status: 'saved' }
-        const runs = await treadmillRunsOn(supabase, userId, date, opts.timezone)
+        const onDay = await treadmillRunsOn(supabase, userId, date, opts.timezone)
+        const held = await heldByOthers(supabase, userId, workout.id, onDay)
+        const runs = onDay.filter(id => !held.has(id))
         if (runs.length === 0) return { status: 'saved' }
         if (runs.length > 1) return fail(BELT_ERRORS.twoRuns)
         target = runs[0]

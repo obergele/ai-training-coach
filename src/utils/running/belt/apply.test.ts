@@ -66,6 +66,20 @@ describe.skipIf(!stackIsUp)('applyBeltEntry (treadmill belt speeds §6)', () => 
         expect(entry.data!.apply_error).toBe('two treadmill runs on that day')
     })
 
+    it("does not claim the day's treadmill run when another workout already holds it", async () => {
+        const { user, userId, planId, runIds, ref } = await setup()
+        const other = await admin.from('running_workouts').insert({
+            user_id: userId, plan_id: planId, week_start: '2026-12-07', slot: 2, phase: 'maintenance_distance',
+            environment: 'treadmill', kind: 'easy', intensity: 'easy', distance_km: 5, est_minutes: 35, structure: {}, title: 'Easy', notes: '',
+            status: 'completed', garmin_activity_id: runIds[0], actual: { distance_km: 7.3, moving_seconds: 3240, pace_s_per_km: 444, avg_hr: 158, flags: [] },
+        })
+        expect(other.error).toBeNull()
+        expect(await applyBeltEntry(user, userId, ref, OPTS)).toEqual({ status: 'saved' })
+        expect((await lapsOf(userId, runIds[0])).every(l => l.belt_speed_mps === null)).toBe(true)
+        const entry = await admin.from('treadmill_belt_entries').select('applied_at, apply_error').eq('id', ref.id).single()
+        expect(entry.data).toEqual({ applied_at: null, apply_error: null })
+    })
+
     it('leaves updated_at (last saved by the owner) alone when it records an error', async () => {
         const { user, userId, ref } = await setup({ runs: 2 })
         const before = await admin.from('treadmill_belt_entries').select('updated_at').eq('id', ref.id).single()

@@ -186,6 +186,13 @@ describe('mapLaps', () => {
     const outdoor = mapLaps('user-1', 4242, splitsOutdoor, FETCHED)
     const treadmill = mapLaps('user-1', 4343, splitsTreadmill, FETCHED)
 
+    it('never produces the belt columns, so the lap sync cannot overwrite them (treadmill belt speeds D8)', () => {
+        for (const row of [...outdoor, ...treadmill]) {
+            expect(row).not.toHaveProperty('belt_speed_mps')
+            expect(row).not.toHaveProperty('belt_distance_m')
+        }
+    })
+
     it('maps every lap of the payload', () => {
         expect(outdoor.length).toBe((splitsOutdoor as { lapDTOs: unknown[] }).lapDTOs.length)
         expect(outdoor.length).toBeGreaterThanOrEqual(3)

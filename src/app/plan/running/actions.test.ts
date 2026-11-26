@@ -157,6 +157,7 @@ describe('saveBeltSpeeds (treadmill belt speeds §6.5)', () => {
         saveBeltEntry.mockRejectedValue(new Error('treadmill_belt_entries upsert: 42501'))
         expect(await saveBeltSpeeds(PAYLOAD)).toEqual({ error: BELT_SAVE_FAILED })
         expect(log).toHaveBeenCalledWith('saveBeltSpeeds failed:', 'treadmill_belt_entries upsert: 42501')
+        expect(revalidatePath).toHaveBeenCalledWith('/plan')
         log.mockRestore()
     })
 })

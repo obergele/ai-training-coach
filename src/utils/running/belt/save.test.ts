@@ -22,6 +22,14 @@ describe.skipIf(!stackIsUp)('saveBeltEntry (treadmill belt speeds §6.5)', () =>
         expect((entry.data!.steps as { label: string; speed_kmh: number }[]).map(s => [s.label, s.speed_kmh])[1]).toEqual(['Rep 1', 12.8])
     })
 
+    it('saves and applies to a completed workout long after its scheduled day, and marks its actual belt', async () => {
+        const { user, userId, workoutId } = await setupWorkout({ actual: { distance_km: 7.3, moving_seconds: 3240, pace_s_per_km: 444, avg_hr: 158, flags: [] } })
+        const later = { ...OPTS, today: '2026-12-12' }
+        expect(await saveBeltEntry(user, userId, { workout_id: workoutId, speeds: SPEEDS }, later)).toEqual({ ok: true, status: 'applied', message: null })
+        const row = await admin.from('running_workouts').select('actual').eq('id', workoutId).single()
+        expect(row.data!.actual).toMatchObject({ belt: true })
+    })
+
     it('saves without applying when no run is in yet', async () => {
         const { user, userId, workoutId } = await setupWorkout({ runs: 0 })
         expect(await saveBeltEntry(user, userId, { workout_id: workoutId, speeds: SPEEDS }, OPTS)).toEqual({ ok: true, status: 'saved', message: null })

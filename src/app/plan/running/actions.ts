@@ -89,6 +89,8 @@ export async function saveBeltSpeeds(payload: unknown): Promise<BeltActionResult
         return outcome
     } catch (err) {
         console.error('saveBeltSpeeds failed:', saveErrorCode(err))
+        // The upsert may have run before the throw: the row must not keep a stale "Applied".
+        revalidatePath('/plan')
         return { error: BELT_SAVE_FAILED }
     }
 }
