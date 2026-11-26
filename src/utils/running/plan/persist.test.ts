@@ -171,4 +171,23 @@ describe.skipIf(!stackIsUp)('loadGenerationInputs after a race', () => {
         // The weekly volume still counts the race: (21.1 + 14) / 4 = 8.8.
         expect((await loadGenerationInputs(user, userId, TODAY, TZ)).volume).toEqual({ recent_weekly_km: 8.8, longest_30d_km: 14 })
     })
+
+    it('counts a corrected treadmill run at its belt distance (treadmill belt speeds §7.2)', async () => {
+        const email = `running-plan-belt-${stamp}@example.test`
+        const created = await admin.auth.admin.createUser({ email, password: PASSWORD, email_confirm: true })
+        expect(created.error).toBeNull()
+        const beltUserId = created.data.user!.id
+        try {
+            const user = await signIn(email)
+            const { error } = await admin.from('garmin_activities').insert({
+                user_id: beltUserId, garmin_activity_id: stamp * 10 + 7, sport: 'treadmill_running',
+                started_at: '2026-11-07T08:00:00Z', distance_km: 14, belt_distance_km: 16,
+            })
+            expect(error).toBeNull()
+            // One run of 16 belt km in the last four weeks: 16 / 4 = 4 a week.
+            expect((await loadGenerationInputs(user, beltUserId, TODAY, TZ)).volume).toEqual({ recent_weekly_km: 4, longest_30d_km: 16 })
+        } finally {
+            await admin.auth.admin.deleteUser(beltUserId)
+        }
+    })
 })

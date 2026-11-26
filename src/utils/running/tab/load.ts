@@ -3,6 +3,7 @@ import { formatInTimeZone } from 'date-fns-tz'
 import { RUNNING_SPORTS } from '@/utils/garmin/sports'
 import { loadPlan, loadPredictor, loadRestingMedian, loadWorkouts } from '@/utils/running/plan/persist'
 import { addDays } from '@/utils/running/plan/season'
+import { runDistanceKm } from '@/utils/running/belt/distance'
 import { chartRange } from './chart'
 import { type ReviewRow } from './review'
 import { buildRunningView, type RunningView } from './view'
@@ -33,13 +34,13 @@ async function loadRunSessions(supabase: SupabaseClient, userId: string) {
 async function loadRuns(supabase: SupabaseClient, userId: string, from: string, timezone: string) {
     const { data, error } = await supabase
         .from('garmin_activities')
-        .select('started_at, distance_km')
+        .select('started_at, distance_km, belt_distance_km')
         .eq('user_id', userId)
         .in('sport', [...RUNNING_SPORTS])
         // A day early, for the timezone; the series filters by local date exactly.
         .gte('started_at', `${addDays(from, -1)}T00:00:00Z`)
     if (error) throw new Error(`garmin_activities read: ${error.code}`)
-    return (data ?? []).map(r => ({ date: formatInTimeZone(r.started_at as string, timezone, 'yyyy-MM-dd'), km: Number(r.distance_km ?? 0) }))
+    return (data ?? []).map(r => ({ date: formatInTimeZone(r.started_at as string, timezone, 'yyyy-MM-dd'), km: runDistanceKm(r) ?? 0 }))
 }
 
 /**

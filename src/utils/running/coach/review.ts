@@ -132,7 +132,7 @@ export async function runReview(
         const signals = runSignals({
             laps: run.laps, sport: run.sport, distance_km: run.distance_km, workout,
             softened: softened ? { duration_minutes: session!.duration_minutes ?? workout!.est_minutes } : null,
-            hr: zones.hr, paces: zones.paces, reference,
+            hr: zones.hr, paces: zones.paces, reference, corrected: run.corrected === true,
         })
         return { garmin_activity_id: run.garmin_activity_id, date: run.date, sport: run.sport, workout, softened, laps: run.laps, signals }
     })

@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { formatInTimeZone } from 'date-fns-tz'
 import { RUNNING_SPORTS } from '@/utils/garmin/sports'
+import { runDistanceKm } from '@/utils/running/belt/distance'
 import type { PredictorRow } from './anchor'
 import { RECENT_WEEKS, RESTING_HR_DAYS } from './constants'
 import { generatePlan } from './generate'
@@ -92,7 +93,7 @@ export async function loadGenerationInputs(supabase: SupabaseClient, userId: str
     const earliest = addDays(weekStartOf(today), -7 * (RECENT_WEEKS + 1))
     const runs = await supabase
         .from('garmin_activities')
-        .select('garmin_activity_id, started_at, distance_km')
+        .select('garmin_activity_id, started_at, distance_km, belt_distance_km')
         .eq('user_id', userId)
         .in('sport', [...RUNNING_SPORTS])
         .gte('started_at', `${earliest}T00:00:00Z`)
@@ -110,7 +111,7 @@ export async function loadGenerationInputs(supabase: SupabaseClient, userId: str
     const all = (runs.data ?? []).map(r => ({
         id: Number(r.garmin_activity_id),
         date: formatInTimeZone(r.started_at as string, timezone, 'yyyy-MM-dd'),
-        km: Number(r.distance_km ?? 0),
+        km: runDistanceKm(r) ?? 0,
     }))
     const volume: VolumeInputs = {
         recent_weekly_km: volumeInputs(all, today).recent_weekly_km,

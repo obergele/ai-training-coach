@@ -2,6 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { formatInTimeZone } from 'date-fns-tz'
 import { RUNNING_SPORTS } from '@/utils/garmin/sports'
 import type { MetricsInput } from '@/utils/planner/agent/types'
+import { isCorrected } from '@/utils/running/belt/distance'
 import { REFERENCE_DAYS } from '@/utils/running/plan/constants'
 import { loadGenerationInputs, loadLastTimePaces, loadWorkouts } from '@/utils/running/plan/persist'
 import { addDays } from '@/utils/running/plan/season'
@@ -16,7 +17,7 @@ import type { ShapeKind, SignalLap } from './shape'
  * the stage records failed_retryable. Nothing here logs.
  */
 
-export const SIGNAL_LAP_COLUMNS = 'garmin_activity_id, lap_index, duration_seconds, moving_seconds, distance_m, avg_speed_mps, avg_hr, max_hr, avg_cadence, elevation_gain_m, intensity_type, wkt_step_index'
+export const SIGNAL_LAP_COLUMNS = 'garmin_activity_id, lap_index, duration_seconds, moving_seconds, distance_m, avg_speed_mps, avg_hr, max_hr, avg_cadence, elevation_gain_m, intensity_type, wkt_step_index, belt_speed_mps, belt_distance_m'
 /** Laps are read for this many activities at a time: a long auto-lapped run has 25-45 laps, so ten stay well under PostgREST's 1,000-row cap. */
 const LAP_CHUNK = 10
 /** §7.4: seven days of the Morning Coach's readiness rows. */
@@ -44,8 +45,9 @@ export function toSignalLap(row: Record<string, unknown>): SignalLap {
         lap_index: Number(row.lap_index),
         duration_seconds: num(row.duration_seconds),
         moving_seconds: num(row.moving_seconds),
-        distance_m: num(row.distance_m),
-        avg_speed_mps: num(row.avg_speed_mps),
+        // Treadmill belt speeds §7.1: the belt's distance and speed when the owner entered them.
+        distance_m: num(row.belt_distance_m) ?? num(row.distance_m),
+        avg_speed_mps: num(row.belt_speed_mps) ?? num(row.avg_speed_mps),
         avg_hr: num(row.avg_hr),
         max_hr: num(row.max_hr),
         avg_cadence: num(row.avg_cadence),
@@ -107,7 +109,7 @@ export async function loadReviewData(
     const since = addDays(args.today, -REFERENCE_DAYS)
     const runs = await supabase
         .from('garmin_activities')
-        .select('garmin_activity_id, started_at, sport')
+        .select('garmin_activity_id, started_at, sport, belt_distance_km')
         .eq('user_id', userId)
         .in('sport', [...RUNNING_SPORTS])
         .not('laps_synced_at', 'is', null)
@@ -115,14 +117,14 @@ export async function loadReviewData(
     if (runs.error) throw new Error(`garmin_activities history: ${runs.error.code}`)
     const excluded = new Set(args.exclude)
     const past = (runs.data ?? [])
-        .map(r => ({ id: Number(r.garmin_activity_id), date: formatInTimeZone(r.started_at as string, args.timezone, 'yyyy-MM-dd'), sport: (r.sport as string | null) ?? null }))
+        .map(r => ({ id: Number(r.garmin_activity_id), date: formatInTimeZone(r.started_at as string, args.timezone, 'yyyy-MM-dd'), sport: (r.sport as string | null) ?? null, corrected: isCorrected(r) }))
         .filter(r => !excluded.has(r.id) && r.date >= since)
     const laps = await loadLaps(supabase, userId, past.map(r => r.id))
     const kindOf = new Map<number, ShapeKind>()
     for (const w of workouts) {
         if (w.status === 'completed' && w.garmin_activity_id !== null && (w.kind === 'tempo' || w.kind === 'intervals')) kindOf.set(w.garmin_activity_id, w.kind)
     }
-    const history: HistoryRun[] = past.map(r => ({ garmin_activity_id: r.id, date: r.date, sport: r.sport, laps: laps.get(r.id) ?? [], kind: kindOf.get(r.id) ?? null }))
+    const history: HistoryRun[] = past.map(r => ({ garmin_activity_id: r.id, date: r.date, sport: r.sport, laps: laps.get(r.id) ?? [], kind: kindOf.get(r.id) ?? null, corrected: r.corrected }))
 
     const readiness = await supabase
         .from('garmin_daily_metrics')
