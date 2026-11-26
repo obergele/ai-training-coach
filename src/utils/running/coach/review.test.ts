@@ -46,7 +46,7 @@ describe('runReview (§7.1, §7.7, §11)', () => {
         const run = (over: Partial<ReviewRun>): ReviewRun => ({ ...RUN, sport: 'treadmill_running', ...over })
         const signalsOf = async (over: Partial<ReviewRun>) => {
             const out = await review(deps({ load: vi.fn<ReviewDeps['load']>().mockResolvedValue(data({ history })) }), { runs: [run(over)] })
-            return out.signals[0].signals
+            return out.signals![0].signals
         }
         const corrected = await signalsOf({ corrected: true })
         expect(corrected.pace_reliable).toBe(true)

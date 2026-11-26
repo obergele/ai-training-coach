@@ -42,6 +42,16 @@ describe('expandSteps (spec §4)', () => {
         expect(expandSteps(finish).map(t => t.label)).toEqual(['Run', 'Work'])
     })
 
+    it('labels a single stride as a stride, not as work (roborev 430)', () => {
+        const one: Structure = {
+            segments: [
+                { label: 'Main', steps: [{ kind: 'steady', distance_m: 6000 }] },
+                { label: 'Strides', steps: [{ kind: 'work', seconds: 20 }, { kind: 'recover', seconds: 40 }] },
+            ],
+        }
+        expect(expandSteps(one).map(t => t.label)).toEqual(['Run', 'Stride 1', 'Stride recovery 1'])
+    })
+
     it('keys a step for prefilling by its segment and kind', () => {
         expect(prefillKey('Strides', 'work')).toBe('Strides/work')
     })

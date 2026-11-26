@@ -30,7 +30,8 @@ export function expandSteps(structure: Structure): StepTemplate[] {
         const repeat = segment.repeat ?? 1
         for (let n = 1; n <= repeat; n++) {
             for (const step of segment.steps) {
-                const label = repeat > 1
+                // Strides are numbered even when there is only one (roborev 430).
+                const label = repeat > 1 || segment.label === 'Strides'
                     ? repeatLabel(segment.label, step.kind, n)
                     : segment.label === 'Warm-up' || segment.label === 'Cool-down' ? segment.label : KIND_LABEL[step.kind]
                 out.push({ label, segment: segment.label, kind: step.kind, amount: amountOf(step), prescribed_kmh: step.speed_kmh ?? null })
