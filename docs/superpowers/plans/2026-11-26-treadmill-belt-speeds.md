@@ -694,9 +694,9 @@ Append to `src/utils/running/coach/reconcile.test.ts`:
 ```ts
 describe('treadmill belt speeds (§7.3)', () => {
     it('scores a corrected treadmill trial on its belt distance and time, like an outdoor one', () => {
-        const laps = [lap(1, 2000, 720, 'WARMUP', 0), lap(2, 5400, 1350, 'ACTIVE', 1), lap(3, 1500, 560, 'COOLDOWN', 2)]
+        const laps = [lap(1, 2000, 720, 'WARMUP', 0), lap(2, 5600, 1350, 'ACTIVE', 1), lap(3, 1500, 560, 'COOLDOWN', 2)]
         expect(timeTrialResult(laps, true)).toBeNull()
-        expect(timeTrialResult(laps, true, true)).toEqual({ distance_m: 5400, seconds: 1350 })
+        expect(timeTrialResult(laps, true, true)).toEqual({ distance_m: 5600, seconds: 1350 })
     })
 
     it('marks a corrected run\'s actual with belt, and leaves an uncorrected one as it was', () => {
@@ -706,7 +706,7 @@ describe('treadmill belt speeds (§7.3)', () => {
 })
 ```
 
-(5,400 m is more than 10% off 5 km, so the uncorrected treadmill path refuses it: `TIME_TRIAL_DISTANCE_TOLERANCE` is 0.1.)
+(5,600 m is 12% off 5 km, beyond `TIME_TRIAL_DISTANCE_TOLERANCE` of 0.1, so the uncorrected treadmill path refuses it. 5,400 m would not do: at 8% off, the uncorrected path would score it.)
 
 Append to `src/utils/running/coach/history.test.ts`:
 
