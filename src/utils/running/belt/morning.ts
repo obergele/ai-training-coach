@@ -1,10 +1,13 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { fromZonedTime } from 'date-fns-tz'
+import { ACTIVITY_DAYS } from '@/utils/garmin/sync'
+import { addDays } from '@/utils/running/plan/season'
 import { applyBeltEntry, type BeltApplyOptions } from './apply'
 import type { BeltStep } from './types'
 
 /**
  * The morning job's belt step (treadmill belt speeds spec §6.5): every entry
- * not yet applied, before the reconcile reads the laps. It never throws past
+ * not yet applied and saved inside the sync window, before the reconcile reads the laps. It never throws past
  * an entry: one entry's failure is a warning and the next is tried. The read
  * of the entries itself throws; the stage turns that into a warning too.
  */
@@ -14,11 +17,14 @@ export async function applyPendingBeltEntries(
     opts: BeltApplyOptions & { deadline: number },
     apply: typeof applyBeltEntry = applyBeltEntry,
 ): Promise<{ applied: number; warnings: string[] }> {
+    // updated_at is "last saved by the owner": an entry saved before the sync window cannot match a run inside it.
+    const since = fromZonedTime(`${addDays(opts.today, -ACTIVITY_DAYS)}T00:00:00`, opts.timezone).toISOString()
     const { data, error } = await supabase
         .from('treadmill_belt_entries')
         .select('id, running_workout_id, steps, garmin_activity_id')
         .eq('user_id', userId)
         .is('applied_at', null)
+        .gte('updated_at', since)
     if (error) throw new Error(`treadmill_belt_entries read: ${error.code}`)
     const warnings: string[] = []
     let applied = 0

@@ -66,6 +66,14 @@ describe.skipIf(!stackIsUp)('applyBeltEntry (treadmill belt speeds §6)', () => 
         expect(entry.data!.apply_error).toBe('two treadmill runs on that day')
     })
 
+    it('leaves updated_at (last saved by the owner) alone when it records an error', async () => {
+        const { user, userId, ref } = await setup({ runs: 2 })
+        const before = await admin.from('treadmill_belt_entries').select('updated_at').eq('id', ref.id).single()
+        expect(await applyBeltEntry(user, userId, ref, OPTS)).toMatchObject({ status: 'error' })
+        const after = await admin.from('treadmill_belt_entries').select('updated_at').eq('id', ref.id).single()
+        expect(after.data!.updated_at).toBe(before.data!.updated_at)
+    })
+
     it('writes nothing to laps or activity when the laps carry no workout steps', async () => {
         const { user, userId, runIds, ref } = await setup({ payload: splitsOutdoor })
         expect(await applyBeltEntry(user, userId, ref, OPTS)).toEqual({ status: 'error', error: "the run's laps carry no workout steps" })

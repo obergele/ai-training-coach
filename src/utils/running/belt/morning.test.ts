@@ -59,6 +59,19 @@ describe.skipIf(!stackIsUp)('applyPendingBeltEntries (treadmill belt speeds §6.
         expect(await applyPendingBeltEntries(user, userId, morning, failing)).toEqual({ applied: 0, warnings: ['belt: garmin_activity_laps belt: XX000'] })
     })
 
+    it('does not read an entry saved before the sync window', async () => {
+        const stale = await setup()
+        const fresh = await setup()
+        // 2026-12-08 minus 14 days starts 2026-11-24 in Helsinki; 2026-11-23 is outside, 2026-11-25 inside.
+        expect((await admin.from('treadmill_belt_entries').update({ updated_at: '2026-11-23T10:00:00Z' }).eq('id', stale.ref.id)).error).toBeNull()
+        expect((await admin.from('treadmill_belt_entries').update({ updated_at: '2026-11-25T10:00:00Z' }).eq('id', fresh.ref.id)).error).toBeNull()
+        const seen = vi.fn<typeof applyBeltEntry>().mockResolvedValue({ status: 'saved' })
+        await applyPendingBeltEntries(stale.user, stale.userId, morning, seen)
+        expect(seen).not.toHaveBeenCalled()
+        await applyPendingBeltEntries(fresh.user, fresh.userId, morning, seen)
+        expect(seen).toHaveBeenCalledTimes(1)
+    })
+
     it('stops at its deadline', async () => {
         const { user, userId } = await setup()
         expect(await applyPendingBeltEntries(user, userId, { ...morning, deadline: 0 })).toEqual({ applied: 0, warnings: ['belt: out of time'] })

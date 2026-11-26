@@ -57,11 +57,11 @@ async function treadmillRunsOn(supabase: SupabaseClient, userId: string, date: s
     return (data ?? []).map(r => Number(r.garmin_activity_id))
 }
 
-async function recordError(supabase: SupabaseClient, userId: string, entryId: string, message: string, opts: BeltApplyOptions): Promise<BeltApplyResult> {
-    const stamp = opts.now().toISOString()
+/** updated_at means "last saved by the owner" (save.ts only), so an error leaves it alone. */
+async function recordError(supabase: SupabaseClient, userId: string, entryId: string, message: string): Promise<BeltApplyResult> {
     const { error } = await supabase
         .from('treadmill_belt_entries')
-        .update({ apply_error: message, applied_at: null, garmin_activity_id: null, updated_at: stamp })
+        .update({ apply_error: message, applied_at: null, garmin_activity_id: null })
         .eq('user_id', userId)
         .eq('id', entryId)
     if (error) throw new Error(`treadmill_belt_entries error: ${error.code}`)
@@ -155,7 +155,7 @@ export async function applyBeltEntry(supabase: SupabaseClient, userId: string, e
                 await recomputeActual(supabase, userId, workout, previous, opts, false)
             }
         }
-        return recordError(supabase, userId, entry.id, message, opts)
+        return recordError(supabase, userId, entry.id, message)
     }
 
     // §6.1: the matched run, always, once there is one; else the one treadmill run on the scheduled day.
@@ -216,7 +216,7 @@ export async function applyBeltEntry(supabase: SupabaseClient, userId: string, e
     const stamp = opts.now().toISOString()
     const done = await supabase
         .from('treadmill_belt_entries')
-        .update({ garmin_activity_id: target, applied_at: stamp, apply_error: null, updated_at: stamp })
+        .update({ garmin_activity_id: target, applied_at: stamp, apply_error: null })
         .eq('user_id', userId)
         .eq('id', entry.id)
     if (done.error) throw new Error(`treadmill_belt_entries applied: ${done.error.code}`)
