@@ -210,6 +210,9 @@ export async function applyBeltEntry(supabase: SupabaseClient, userId: string, e
     }
     const activity = await supabase.from('garmin_activities').update({ belt_distance_km: totalKm }).eq('user_id', userId).eq('garmin_activity_id', target)
     if (activity.error) throw new Error(`garmin_activities belt: ${activity.error.code}`)
+    // §6.4
+    if (workout.status === 'completed' && Number(workout.garmin_activity_id) === target) await recomputeActual(supabase, userId, workout, target, opts, true)
+    // Stamped last (spec §8): nothing half-written is shown as Applied, and an unstamped entry is retried each morning.
     const stamp = opts.now().toISOString()
     const done = await supabase
         .from('treadmill_belt_entries')
@@ -217,8 +220,5 @@ export async function applyBeltEntry(supabase: SupabaseClient, userId: string, e
         .eq('user_id', userId)
         .eq('id', entry.id)
     if (done.error) throw new Error(`treadmill_belt_entries applied: ${done.error.code}`)
-
-    // §6.4
-    if (workout.status === 'completed' && Number(workout.garmin_activity_id) === target) await recomputeActual(supabase, userId, workout, target, opts, true)
     return { status: 'applied', garmin_activity_id: target }
 }

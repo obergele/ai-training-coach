@@ -126,4 +126,32 @@ describe.skipIf(!stackIsUp)('applyBeltEntry (treadmill belt speeds §6)', () => 
         const entry = await admin.from('treadmill_belt_entries').select('garmin_activity_id, applied_at, apply_error').eq('id', ref.id).single()
         expect(entry.data).toEqual({ garmin_activity_id: null, applied_at: null, apply_error: "the run's laps carry no workout steps" })
     })
+
+    it('leaves the entry unstamped when recalculating the completed workout fails, so the next morning retries it (§8)', async () => {
+        const actual: WorkoutActual = {
+            distance_km: 7.3, moving_seconds: 3240, pace_s_per_km: 444, avg_hr: 158, flags: ['quality_strong'],
+            pace_at_hr: 999, work_source: 'structure', softened: false,
+        }
+        const { user, userId, ref } = await setup({ actual })
+        // Reads work; only an UPDATE of running_workouts fails.
+        const failing = new Proxy(user, {
+            get(target, prop, receiver) {
+                if (prop !== 'from') return Reflect.get(target, prop, receiver)
+                return (table: string) => {
+                    const builder = target.from(table)
+                    if (table !== 'running_workouts') return builder
+                    return new Proxy(builder, {
+                        get(b, p, r) {
+                            if (p !== 'update') return Reflect.get(b, p, r)
+                            const chain: Record<string, unknown> = { eq: () => chain, then: (res: (v: unknown) => unknown) => res({ error: { code: 'XX000' } }) }
+                            return () => chain
+                        },
+                    })
+                }
+            },
+        })
+        await expect(applyBeltEntry(failing, userId, ref, OPTS)).rejects.toThrow('running_workouts belt: XX000')
+        const entry = await admin.from('treadmill_belt_entries').select('applied_at, apply_error').eq('id', ref.id).single()
+        expect(entry.data).toEqual({ applied_at: null, apply_error: null })
+    })
 })
