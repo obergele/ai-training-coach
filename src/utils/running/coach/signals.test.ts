@@ -202,3 +202,48 @@ describe('runSignals: race pace and long finish, steered by pace', () => {
         expect(out.flags).toEqual(['quality_short'])
     })
 })
+
+describe('runSignals: a corrected treadmill run (treadmill belt speeds §7.3)', () => {
+    it('judges pace and decoupling like an outdoor run once the belt speeds are in', () => {
+        const drift = steady([...Array.from({ length: 6 }, () => [500, 1500, 140] as const), ...Array.from({ length: 6 }, () => [500, 1500, 160] as const)])
+        const long = { kind: 'long' as const, distance_km: 18, structure: STEADY }
+        const hr = hrZones({ max: null, rest: null, lthr: 190 })
+        const corrected = runSignals(input({ laps: drift, sport: 'treadmill_running', distance_km: 18, workout: long, hr, corrected: true }))
+        expect(corrected.pace_reliable).toBe(true)
+        expect(corrected.flags).toEqual(['decoupling_high'])
+        const uncorrected = runSignals(input({ laps: drift, sport: 'treadmill_running', distance_km: 18, workout: long, hr }))
+        expect(uncorrected).toMatchObject({ pace_reliable: false, flags: [] })
+    })
+
+    it('flags a corrected treadmill 3×10 strong or short against its reference', () => {
+        const tempo = { kind: 'tempo' as const, distance_km: 9.5, structure: TEMPO }
+        const hr = hrZones({ max: null, rest: null, lthr: 176 })
+        const strong = runSignals(input({ laps: laps(splits3x10), sport: 'treadmill_running', workout: tempo, hr, reference: 400, corrected: true }))
+        expect(strong.flags).toEqual(['quality_strong'])
+        const short = runSignals(input({ laps: laps(splits3x10), sport: 'treadmill_running', workout: tempo, hr, reference: 300, corrected: true }))
+        expect(short.flags).toEqual(['quality_short'])
+    })
+
+    it('flags a corrected treadmill race pace run strong or short by pace, and an uncorrected one never (roborev 431)', () => {
+        const racePace = { kind: 'race_pace' as const, distance_km: 13.5, structure: main(3, { kind: 'work', distance_m: 3000, pace_s_per_km: [299, 299] }) }
+        const lapsAt = (pace: number): SignalLap[] => {
+            const out: SignalLap[] = []
+            const push = (seconds: number, metres: number, hr: number, type: string, step: number) => out.push({
+                lap_index: out.length + 1, duration_seconds: seconds, moving_seconds: seconds, distance_m: metres, avg_speed_mps: metres / seconds,
+                avg_hr: hr, max_hr: hr, avg_cadence: 175, elevation_gain_m: 0, intensity_type: type, wkt_step_index: step,
+            })
+            push(720, 2000, 135, 'WARMUP', 0)
+            for (const hr of [160, 162, 164]) {
+                push(pace * 3, 3000, hr, 'ACTIVE', 1)
+                push(180, 400, 140, 'RECOVERY', 2)
+            }
+            push(560, 1500, 135, 'COOLDOWN', 3)
+            return out
+        }
+        const on = (pace: number, corrected: boolean) => runSignals(input({ laps: lapsAt(pace), sport: 'treadmill_running', workout: racePace, ...(corrected ? { corrected: true } : {}) })).flags
+        expect(on(299, true)).toEqual(['quality_strong'])
+        expect(on(310, true)).toEqual(['quality_short'])
+        expect(on(299, false)).toEqual([])
+        expect(on(310, false)).toEqual([])
+    })
+})

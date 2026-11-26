@@ -1,11 +1,11 @@
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import type { RunningView } from '@/utils/running/tab/view'
 import type { ReplanResult } from '../action-types'
-import type { RunningActionResult } from './action-types'
+import type { BeltActionResult, RunningActionResult } from './action-types'
 import { GoalBar } from './goal-bar'
 import { PlanOverview } from './plan-overview'
 import { ReviewCard } from './review-card'
-import type { FitnessPayload, GoalPayload, MaintenancePayload, WatchPayload } from './schemas'
+import type { BeltPayload, FitnessPayload, GoalPayload, MaintenancePayload, WatchPayload } from './schemas'
 import { StatusCard } from './status-card'
 import { ThisWeek } from './this-week'
 
@@ -17,13 +17,14 @@ type RunningTabProps = {
     onSaveFitnessAction: (payload: FitnessPayload) => Promise<RunningActionResult>
     onSetSendToWatchAction: (payload: WatchPayload) => Promise<RunningActionResult>
     onReplanAction: () => Promise<ReplanResult>
+    onSaveBeltSpeedsAction: (payload: BeltPayload) => Promise<BeltActionResult>
 }
 
 /**
  * The Running tab (running plan spec §9.2), top to bottom: the goal bar, the
  * status card, the latest review, this week and the plan overview.
  */
-export function RunningTab({ view, onSaveGoalAction, onStartMaintenanceAction, onSaveFitnessAction, onSetSendToWatchAction, onReplanAction }: RunningTabProps) {
+export function RunningTab({ view, onSaveGoalAction, onStartMaintenanceAction, onSaveFitnessAction, onSetSendToWatchAction, onReplanAction, onSaveBeltSpeedsAction }: RunningTabProps) {
     if (!view) {
         return (
             <Alert variant="destructive">
@@ -46,7 +47,7 @@ export function RunningTab({ view, onSaveGoalAction, onStartMaintenanceAction, o
                 <>
                     <StatusCard status={view.status} form={view.form} today={view.today} onSaveFitnessAction={onSaveFitnessAction} onSetSendToWatchAction={onSetSendToWatchAction} />
                     <ReviewCard review={view.review} onReplanAction={onReplanAction} />
-                    <ThisWeek workouts={view.thisWeek} startsOn={view.startsOn} />
+                    <ThisWeek workouts={view.thisWeek} startsOn={view.startsOn} onSaveBeltSpeedsAction={onSaveBeltSpeedsAction} />
                     <PlanOverview weeks={view.weeks} chart={view.chart} />
                 </>
             ) : (

@@ -8,6 +8,7 @@ const saveGoal = vi.fn()
 const startMaintenancePlan = vi.fn()
 const saveFitness = vi.fn()
 const saveSendToWatch = vi.fn()
+const saveBeltEntry = vi.fn()
 const client = { auth: { getUser: (...args: unknown[]) => getUser(...args) } }
 
 vi.mock('@/utils/supabase/server', () => ({ createClient: async () => client }))
@@ -21,9 +22,10 @@ vi.mock('@/utils/running/plan/save', async importOriginal => ({
     saveFitness: (...args: unknown[]) => saveFitness(...args),
 }))
 vi.mock('@/utils/running/plan/send-to-watch', () => ({ saveSendToWatch: (...args: unknown[]) => saveSendToWatch(...args) }))
+vi.mock('@/utils/running/belt/save', () => ({ saveBeltEntry: (...args: unknown[]) => saveBeltEntry(...args) }))
 
-import { RUNNING_SAVE_FAILED } from './action-types'
-import { saveFitnessInputs, saveRunningGoal, setSendToWatch, startMaintenance } from './actions'
+import { BELT_SAVE_FAILED, RUNNING_SAVE_FAILED } from './action-types'
+import { saveBeltSpeeds, saveFitnessInputs, saveRunningGoal, setSendToWatch, startMaintenance } from './actions'
 
 const CTX = { today: '2026-11-18', timezone: 'Europe/Helsinki' }
 const GOAL = { distance: 'half', goal_seconds: 6300, race_date: '2027-04-11', result: null }
@@ -40,6 +42,7 @@ beforeEach(() => {
     startMaintenancePlan.mockResolvedValue({ ok: true })
     saveFitness.mockResolvedValue({ ok: true })
     saveSendToWatch.mockResolvedValue({ ok: true })
+    saveBeltEntry.mockResolvedValue({ ok: true, status: 'applied', message: null })
 })
 
 afterEach(() => {
@@ -130,5 +133,31 @@ describe('setSendToWatch (W10)', () => {
         } finally {
             logged.mockRestore()
         }
+    })
+})
+
+describe('saveBeltSpeeds (treadmill belt speeds §6.5)', () => {
+    const PAYLOAD = { workout_id: '0b9d6f1e-6a43-4c55-9a39-2f4b1f6b8d10', speeds: [9.5, 12.8] }
+
+    it("saves as the signed-in user, never a user id from the payload, on the planner's today, and refreshes /plan", async () => {
+        expect(await saveBeltSpeeds({ ...PAYLOAD, user_id: 'someone-else' })).toEqual({ ok: true, status: 'applied', message: null })
+        expect(saveBeltEntry).toHaveBeenCalledWith(client, 'user-1', PAYLOAD, expect.objectContaining(CTX))
+        expect(revalidatePath).toHaveBeenCalledWith('/plan')
+    })
+
+    it('refuses an invalid payload and a signed-out caller without saving', async () => {
+        expect(await saveBeltSpeeds({ ...PAYLOAD, speeds: [40] })).toEqual({ error: 'Enter 3 to 25 km/h.' })
+        getUser.mockResolvedValue({ data: { user: null } })
+        expect(await saveBeltSpeeds(PAYLOAD)).toEqual({ error: 'Not authenticated' })
+        expect(saveBeltEntry).not.toHaveBeenCalled()
+    })
+
+    it('turns a thrown save into a plain error and logs only its code', async () => {
+        const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+        saveBeltEntry.mockRejectedValue(new Error('treadmill_belt_entries upsert: 42501'))
+        expect(await saveBeltSpeeds(PAYLOAD)).toEqual({ error: BELT_SAVE_FAILED })
+        expect(log).toHaveBeenCalledWith('saveBeltSpeeds failed:', 'treadmill_belt_entries upsert: 42501')
+        expect(revalidatePath).toHaveBeenCalledWith('/plan')
+        log.mockRestore()
     })
 })

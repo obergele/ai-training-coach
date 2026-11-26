@@ -11,6 +11,7 @@ const actions = {
     onSaveFitnessAction: vi.fn().mockResolvedValue({ ok: true }),
     onSetSendToWatchAction: vi.fn().mockResolvedValue({ ok: true }),
     onReplanAction: vi.fn().mockResolvedValue({ status: 'done', message: 'Done.' }),
+    onSaveBeltSpeedsAction: vi.fn().mockResolvedValue({ ok: true, status: 'saved', message: null }),
 }
 const FORM = { needsResult: { '5k': false, '10k': false, half: false }, result: null, hr: { max: null, rest: null, lthr: null }, placeholders: { max: null, rest: null, lthr: null } }
 const EMPTY: RunningView = { today: '2026-11-25', plan: null, status: null, startsOn: null, thisWeek: [], weeks: [], chart: [], form: FORM, review: null }

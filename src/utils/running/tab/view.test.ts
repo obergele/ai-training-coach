@@ -107,6 +107,21 @@ describe('buildRunningView', () => {
         expect(view.thisWeek).toEqual([])
     })
 
+    it("gives a treadmill run whose day has come its Belt speeds form, and leaves other rows as they were (treadmill belt speeds §4)", () => {
+        const treadmill: Structure = { segments: [{ label: 'Main', steps: [{ kind: 'steady', distance_m: 8000, hr_max: 152 }] }] }
+        const rows = [
+            workout('t1', '2026-11-23', 1, 'easy', 8, { environment: 'treadmill', structure: treadmill }),
+            workout('t2', '2026-11-23', 2, 'long', 14),
+        ]
+        const view = buildRunningView(input({
+            workouts: rows,
+            sessions: [{ planned_date: TODAY, running_workout_id: 't1' }, { planned_date: TODAY, running_workout_id: 't2' }],
+            beltEntries: [],
+        }))
+        expect(view.thisWeek[0].belt).toEqual({ rows: [{ label: 'Run', amount: '8 km', speed: '' }], status: 'none', statusText: null, note: null })
+        expect(view.thisWeek[1]).not.toHaveProperty('belt')
+    })
+
     it("keeps an earlier goal's rows of this week under This week, but lists only the plan's own weeks", () => {
         const rows = [workout('old', '2026-11-23', 1, 'easy', 5), workout('new', '2026-11-30', 1, 'easy', 5)]
         const view = buildRunningView(input({ plan: { ...PLAN, start_week: '2026-11-30' }, workouts: rows }))

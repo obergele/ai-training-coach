@@ -12,8 +12,8 @@ import { detectSessionShape, paceAtHr, structuredReps, type ShapeKind, type Sign
  */
 
 /** A past run: its laps, and the kind of the workout it completed when that was a 3×10 or a 4×4. */
-export type HistoryRun = { garmin_activity_id: number; date: string; sport: string | null; laps: readonly SignalLap[]; kind: ShapeKind | null }
-export type HistorySession = { garmin_activity_id: number; date: string; kind: ShapeKind; environment: Environment; pace_at_hr: number }
+export type HistoryRun = { garmin_activity_id: number; date: string; sport: string | null; laps: readonly SignalLap[]; kind: ShapeKind | null; corrected?: boolean }
+export type HistorySession = { garmin_activity_id: number; date: string; kind: ShapeKind; environment: Environment; pace_at_hr: number; corrected?: true }
 
 export function historySessions(runs: readonly HistoryRun[]): HistorySession[] {
     const out: HistorySession[] = []
@@ -34,6 +34,7 @@ export function historySessions(runs: readonly HistoryRun[]): HistorySession[] {
             kind: found.kind,
             environment: isTreadmillSport(run.sport) ? 'treadmill' : 'outdoor',
             pace_at_hr: pace,
+            ...(run.corrected ? { corrected: true as const } : {}),
         })
     }
     return out
@@ -42,12 +43,14 @@ export function historySessions(runs: readonly HistoryRun[]): HistorySession[] {
 /**
  * §7.3 reference: the median pace_at_hr of the last three sessions of this
  * kind and environment, within 84 days before `date` (the run's own day
- * excluded). Null with fewer than two; two are averaged.
+ * excluded). Null with fewer than two; two are averaged. On the treadmill only
+ * corrected sessions count (treadmill belt speeds §7.3): Garmin's own treadmill
+ * pace reads slow.
  */
 export function referenceFor(sessions: readonly HistorySession[], kind: ShapeKind, environment: Environment, date: string): number | null {
     const since = addDays(date, -REFERENCE_DAYS)
     const paces = sessions
-        .filter(s => s.kind === kind && s.environment === environment && s.date < date && s.date >= since)
+        .filter(s => s.kind === kind && s.environment === environment && (environment !== 'treadmill' || s.corrected === true) && s.date < date && s.date >= since)
         .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0))
         .slice(0, REFERENCE_SESSIONS)
         .map(s => s.pace_at_hr)

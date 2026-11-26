@@ -14,8 +14,9 @@ import { byLapIndex, detectSessionShape, lapMetres, paceAtHr, secondHalf, struct
  * cap and by decoupling; so are softened and unplanned runs (R11). A 3×10 or
  * 4×4 is judged by each rep's second-half HR and the pace held at that HR,
  * against the athlete's own reference. Race pace and the long finish are
- * judged by pace against their target. On the treadmill, pace is reported but
- * never flagged.
+ * judged by pace against their target. On an uncorrected treadmill run pace is reported but
+ * never flagged; a treadmill run with belt speeds (treadmill belt speeds §7.3)
+ * is judged like an outdoor one.
  */
 
 export type SignalFlag = 'cut_short' | 'hr_above_cap' | 'decoupling_high' | 'quality_short' | 'quality_strong' | 'over_ceiling' | 'under_band'
@@ -54,6 +55,8 @@ export type SignalInput = {
     paces: PaceZones
     /** The median pace_at_hr of the athlete's recent same-kind sessions (history.ts); null for none. */
     reference: number | null
+    /** Treadmill belt speeds §7.3: the laps carry the belt speeds the owner entered. Absent means uncorrected. */
+    corrected?: boolean
 }
 
 const EASY_KINDS: readonly WorkoutKind[] = ['easy', 'easy_strides', 'long', 'recovery']
@@ -61,11 +64,11 @@ const EASY_KINDS: readonly WorkoutKind[] = ['easy', 'easy_strides', 'long', 'rec
 const round = (n: number, digits: number) => Math.round(n * 10 ** digits) / 10 ** digits
 const mean = (values: readonly number[]) => values.reduce((sum, v) => sum + v, 0) / values.length
 
-function blank(treadmill: boolean): RunSignals {
+function blank(unreliable: boolean): RunSignals {
     return {
         completion_ratio: null, hr_share_above_cap: null, avg_hr: null, easy_cap: null, decoupling: null,
         work_source: null, reps: null, reps_prescribed: null, rep_hr: [], pace_at_hr: null, reference: null,
-        pace_delta_pct: null, hit_rate: null, pace_reliable: !treadmill, softened: false, flags: [],
+        pace_delta_pct: null, hit_rate: null, pace_reliable: !unreliable, softened: false, flags: [],
     }
 }
 
@@ -107,7 +110,7 @@ export function decouplingOf(laps: readonly SignalLap[]): number | null {
 }
 
 /** HR against the easy cap, weighted by moving time, and decoupling. */
-function easySignals(laps: readonly SignalLap[], cap: number | null, treadmill: boolean): Partial<RunSignals> {
+function easySignals(laps: readonly SignalLap[], cap: number | null, unreliable: boolean): Partial<RunSignals> {
     const timed = laps.filter(l => (l.moving_seconds ?? 0) > 0 && l.avg_hr !== null)
     const total = timed.reduce((sum, l) => sum + l.moving_seconds!, 0)
     const above = cap === null ? null : timed.filter(l => l.avg_hr! > cap).reduce((sum, l) => sum + l.moving_seconds!, 0)
@@ -115,7 +118,7 @@ function easySignals(laps: readonly SignalLap[], cap: number | null, treadmill: 
     const decoupling = decouplingOf(laps)
     const flags: SignalFlag[] = []
     if (share !== null && share > HR_ABOVE_CAP_SHARE) flags.push('hr_above_cap')
-    if (decoupling !== null && decoupling > DECOUPLING_HIGH && !treadmill) flags.push('decoupling_high')
+    if (decoupling !== null && decoupling > DECOUPLING_HIGH && !unreliable) flags.push('decoupling_high')
     return {
         hr_share_above_cap: share === null ? null : round(share, 2),
         avg_hr: total === 0 ? null : round(timed.reduce((sum, l) => sum + l.avg_hr! * l.moving_seconds!, 0) / total, 1),
@@ -143,7 +146,7 @@ function findReps(laps: readonly SignalLap[], kind: WorkoutKind, fallback: (lap:
 const mainOf = (structure: Structure) => structure.segments.find(s => s.label === 'Main')
 
 /** §7.3, the 3×10 and 4×4: second-half HR against the band, the pace held at it against the reference. */
-function hrSteered(input: SignalInput, kind: 'tempo' | 'intervals', treadmill: boolean): Partial<RunSignals> {
+function hrSteered(input: SignalInput, kind: 'tempo' | 'intervals', unreliable: boolean): Partial<RunSignals> {
     const band: HrBand | null = kind === 'tempo' ? input.hr.tempo : input.hr.intervals
     const prescribed = mainOf(input.workout!.structure)?.repeat ?? null
     const found = findReps(input.laps, kind, l => band !== null && l.avg_hr !== null && l.avg_hr >= band[0])
@@ -163,7 +166,7 @@ function hrSteered(input: SignalInput, kind: 'tempo' | 'intervals', treadmill: b
         const underBand = kind === 'intervals' && repHr.filter(h => h < band[0]).length >= BAND_REPS
         if (overCeiling) flags.push('over_ceiling')
         if (underBand) flags.push('under_band')
-        const judged = inBand && !treadmill && pace !== null && reference !== null
+        const judged = inBand && !unreliable && pace !== null && reference !== null
         if (fewer || (judged && pace! > reference! * (1 + QUALITY_SLOWER))) flags.push('quality_short')
         else if (judged && !overCeiling && pace! <= reference! * (1 - QUALITY_FASTER)) flags.push('quality_strong')
     } else if (fewer) {
@@ -202,7 +205,7 @@ function repHrOf(rep: readonly SignalLap[]): number | null {
 }
 
 /** §7.3, race pace and the long finish: each work lap's pace against the target. */
-function paceSteered(input: SignalInput, kind: 'race_pace' | 'long_finish', treadmill: boolean): Partial<RunSignals> {
+function paceSteered(input: SignalInput, kind: 'race_pace' | 'long_finish', unreliable: boolean): Partial<RunSignals> {
     const structure = input.workout!.structure
     const prescribed = kind === 'race_pace' ? (mainOf(structure)?.repeat ?? null) : null
     const target = targetPace(structure)
@@ -219,7 +222,7 @@ function paceSteered(input: SignalInput, kind: 'race_pace' | 'long_finish', trea
     if (deltas.length === 0) return { work_source: found.source, reps: found.reps.length, reps_prescribed: prescribed, flags: [] }
     const hits = deltas.filter(d => Math.abs(d) <= PACE_HIT_PCT).length
     const flags: SignalFlag[] = []
-    if (!treadmill) {
+    if (!unreliable) {
         if (mean(deltas) > PACE_SHORT_PCT) flags.push('quality_short')
         // Fallback laps are pre-selected as fast, so 'strong' from them is biased; 'short' stays (Wave 3 plan R7, controller ruling).
         else if (found.source !== 'fallback' && hits === deltas.length && repHr.length > 0 && repHr[repHr.length - 1] <= repHr[0] * (1 + HR_DRIFT_MAX)) flags.push('quality_strong')
@@ -236,16 +239,17 @@ function paceSteered(input: SignalInput, kind: 'race_pace' | 'long_finish', trea
 }
 
 export function runSignals(input: SignalInput): RunSignals {
-    const treadmill = isTreadmillSport(input.sport)
-    const out = blank(treadmill)
+    // Treadmill belt speeds §7.3: only an uncorrected treadmill run has pace the review cannot trust.
+    const unreliable = isTreadmillSport(input.sport) && input.corrected !== true
+    const out = blank(unreliable)
     out.completion_ratio = completion(input)
     const base: SignalFlag[] = out.completion_ratio !== null && out.completion_ratio < CUT_SHORT_RATIO ? ['cut_short'] : []
     const kind = input.workout?.kind ?? null
 
     let judged: Partial<RunSignals> = {}
-    if (input.softened || kind === null || EASY_KINDS.includes(kind)) judged = easySignals(input.laps, input.hr.easy_cap, treadmill)
-    else if (kind === 'tempo' || kind === 'intervals') judged = hrSteered(input, kind, treadmill)
-    else if (kind === 'race_pace' || kind === 'long_finish') judged = paceSteered(input, kind, treadmill)
+    if (input.softened || kind === null || EASY_KINDS.includes(kind)) judged = easySignals(input.laps, input.hr.easy_cap, unreliable)
+    else if (kind === 'tempo' || kind === 'intervals') judged = hrSteered(input, kind, unreliable)
+    else if (kind === 'race_pace' || kind === 'long_finish') judged = paceSteered(input, kind, unreliable)
     // A time trial and the race carry their completion only; the reconcile reads their result.
 
     return { ...out, ...judged, softened: input.softened !== null, flags: [...base, ...(judged.flags ?? [])] }

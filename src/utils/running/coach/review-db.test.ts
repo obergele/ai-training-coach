@@ -50,10 +50,10 @@ describe.skipIf(!stackIsUp)('the review\'s reads and writes', () => {
         return { user, userId, plan }
     }
 
-    async function seedRunWithLaps(userId: string, startedAt: string, payload: unknown): Promise<number> {
+    async function seedRunWithLaps(userId: string, startedAt: string, payload: unknown, extra: { sport?: string; belt_distance_km?: number } = {}): Promise<number> {
         const id = nextId++
         const activity = await admin.from('garmin_activities').insert({
-            user_id: userId, garmin_activity_id: id, started_at: startedAt, sport: 'running', distance_km: 7.3, duration_minutes: 54, laps_synced_at: startedAt,
+            user_id: userId, garmin_activity_id: id, started_at: startedAt, sport: 'running', distance_km: 7.3, duration_minutes: 54, laps_synced_at: startedAt, ...extra,
         })
         expect(activity.error).toBeNull()
         const laps = await admin.from('garmin_activity_laps').insert(mapLaps(userId, id, payload, startedAt))
@@ -88,6 +88,16 @@ describe.skipIf(!stackIsUp)('the review\'s reads and writes', () => {
 
         // A run under review is not its own history.
         expect((await loadReviewData(user, userId, { plan, today: '2026-11-12', timezone: TZ, exclude: [run] })).history).toEqual([])
+    })
+
+    it('marks a past treadmill run corrected only when it carries a belt distance (treadmill belt speeds §7.3)', async () => {
+        const { user, userId, plan } = await withPlan()
+        const belted = await seedRunWithLaps(userId, '2026-11-03T16:00:00Z', splits4x4, { sport: 'treadmill_running', belt_distance_km: 8.1 })
+        const plain = await seedRunWithLaps(userId, '2026-11-05T16:00:00Z', splits4x4, { sport: 'treadmill_running' })
+        const data = await loadReviewData(user, userId, { plan, today: '2026-11-12', timezone: TZ, exclude: [] })
+        const corrected = (id: number) => data.history.find(h => h.garmin_activity_id === id)!.corrected
+        expect(corrected(belted)).toBe(true)
+        expect(corrected(plain)).toBe(false)
     })
 
     it('writes the checked fitness, adjustments, regeneration and eases (R15)', async () => {

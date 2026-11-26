@@ -28,6 +28,8 @@ export type ReconcileActivity = {
     duration_minutes: number | null
     avg_hr: number | null
     laps: ReconcileLap[]
+    /** Treadmill belt speeds §7.3: `belt_distance_km` is set. Absent means uncorrected. */
+    corrected?: boolean
 }
 
 /** A live planned session that carries a running workout (written from Wave 2c). */
@@ -92,6 +94,7 @@ export function actualOf(activity: ReconcileActivity): WorkoutActual {
         pace_s_per_km: distanceKm && moving ? Math.round(moving / distanceKm) : null,
         avg_hr: activity.avg_hr,
         flags: [],
+        ...(activity.corrected ? { belt: true } : {}),
     }
 }
 
@@ -172,12 +175,14 @@ export function missedWorkouts(workouts: readonly RunningWorkoutRow[], matched: 
  * laps covering 5 km. On the treadmill the belt is the authority: the work-step
  * run (or, unstructured, the lap) closest to 5 km, scored as exactly 5,000 m. A
  * distance outside the tolerance (D11, Task 14 review) is no result: a
- * forgotten lap press must not score a 1 km lap as 5 km.
+ * forgotten lap press must not score a 1 km lap as 5 km. A corrected treadmill
+ * run (treadmill belt speeds §7.3) carries the belt's own distance, so it takes
+ * the outdoor rule.
  */
-export function timeTrialResult(laps: readonly ReconcileLap[], treadmill: boolean): Result | null {
+export function timeTrialResult(laps: readonly ReconcileLap[], treadmill: boolean, corrected = false): Result | null {
     const sorted = [...laps].sort((a, b) => a.lap_index - b.lap_index)
     const steps = structuredReps(sorted)
-    if (treadmill) {
+    if (treadmill && !corrected) {
         const candidates = steps.length > 0 ? steps : sorted.map(l => [l])
         const best = candidates
             .filter(c => sum(c, 'distance_m') > 0)
@@ -283,7 +288,7 @@ function sortRuns<T extends { date: string; garmin_activity_id: number }>(runs: 
 /** The VDOT a run reads as a time trial, or null when it has no readable trial. */
 function trialVdot(activity: ReconcileActivity): number | null {
     const treadmill = isTreadmillSport(activity.sport)
-    const result = timeTrialResult(activity.laps, treadmill)
+    const result = timeTrialResult(activity.laps, treadmill, activity.corrected === true)
     if (!result) return null
     return anchorFromResult({ source: 'time_trial', ...result, date: activity.date, environment: treadmill ? 'treadmill' : 'outdoor' }).vdot
 }
@@ -350,7 +355,7 @@ export function reconcile(input: ReconcileInput): ReconcileOutcome {
         if (workout.kind !== 'time_trial' && workout.kind !== 'race') continue
         const activity = byActivity.get(m.garmin_activity_id)!
         const treadmill = isTreadmillSport(activity.sport)
-        const result = workout.kind === 'race' ? raceResult(activity, raceDistanceOf(input.plan, workout)) : timeTrialResult(activity.laps, treadmill)
+        const result = workout.kind === 'race' ? raceResult(activity, raceDistanceOf(input.plan, workout)) : timeTrialResult(activity.laps, treadmill, activity.corrected === true)
         if (!result) {
             applied.push({ step: 'reanchor_skipped', garmin_activity_id: activity.garmin_activity_id, reason: workout.kind === 'race' ? 'no result' : 'no 5 km of laps' })
             continue

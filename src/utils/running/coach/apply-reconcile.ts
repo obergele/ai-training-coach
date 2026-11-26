@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { formatInTimeZone } from 'date-fns-tz'
 import { RUNNING_SPORTS } from '@/utils/garmin/sports'
+import { isCorrected, runDistanceKm } from '@/utils/running/belt/distance'
 import { DETRAINING_POINTS } from '@/utils/running/plan/constants'
 import { extensionFrom } from '@/utils/running/plan/maintenance'
 import { loadWorkouts, regeneratePlan } from '@/utils/running/plan/persist'
@@ -41,6 +42,8 @@ export type ReviewRun = {
     distance_km: number | null
     laps: SignalLap[]
     workout_id: string | null
+    /** Treadmill belt speeds §7.3. Absent means uncorrected. */
+    corrected?: boolean
 }
 
 export type ApplyReconcileResult = {
@@ -65,7 +68,7 @@ export async function applyReconcile(supabase: SupabaseClient, userId: string, o
 
     const pending = await supabase
         .from('garmin_activities')
-        .select('garmin_activity_id, started_at, sport, distance_km, duration_minutes, avg_hr')
+        .select('garmin_activity_id, started_at, sport, distance_km, belt_distance_km, duration_minutes, avg_hr')
         .eq('user_id', userId)
         .in('sport', [...RUNNING_SPORTS])
         .not('laps_synced_at', 'is', null)
@@ -92,7 +95,8 @@ export async function applyReconcile(supabase: SupabaseClient, userId: string, o
         garmin_activity_id: Number(a.garmin_activity_id),
         date: localDate(a.started_at as string),
         sport: a.sport as string | null,
-        distance_km: a.distance_km === null ? null : Number(a.distance_km),
+        distance_km: runDistanceKm(a),
+        corrected: isCorrected(a),
         duration_minutes: a.duration_minutes as number | null,
         avg_hr: a.avg_hr as number | null,
         laps: lapsById.get(Number(a.garmin_activity_id)) ?? [],
@@ -201,7 +205,7 @@ export async function applyReconcile(supabase: SupabaseClient, userId: string, o
     const reviewed = new Set(outcome.reviewed)
     const runs: ReviewRun[] = activities.filter(a => reviewed.has(a.garmin_activity_id)).map(a => ({
         garmin_activity_id: a.garmin_activity_id, date: a.date, sport: a.sport, distance_km: a.distance_km,
-        laps: lapsById.get(a.garmin_activity_id) ?? [], workout_id: workoutOf.get(a.garmin_activity_id) ?? null,
+        laps: lapsById.get(a.garmin_activity_id) ?? [], workout_id: workoutOf.get(a.garmin_activity_id) ?? null, corrected: a.corrected === true,
     }))
     return { applied, activities: outcome.reviewed, runs, plan }
 }

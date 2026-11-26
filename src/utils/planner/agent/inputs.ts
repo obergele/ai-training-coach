@@ -5,6 +5,7 @@ import { getGoogleAccess, type GoogleAccess } from '@/utils/google/access-token'
 import { fetchNaiveBusyIntervals } from '@/utils/google/naive-time'
 import { parseTrainingProfile } from '@/utils/planner/profile'
 import type { BusyInterval } from '@/utils/planner/schedule'
+import { runDistanceKm } from '@/utils/running/belt/distance'
 import { HRV_BASELINE_NIGHTS } from './hrv'
 import { windowDates } from './window'
 import { loadRunningInput } from './running-inputs'
@@ -73,7 +74,7 @@ export async function loadPlannerContext(
             .lte('date', clock.today),
         supabase
             .from('garmin_activities')
-            .select('started_at, sport, duration_minutes, distance_km, avg_hr, aerobic_te, anaerobic_te, training_load')
+            .select('started_at, sport, duration_minutes, distance_km, belt_distance_km, avg_hr, aerobic_te, anaerobic_te, training_load')
             .eq('user_id', userId)
             .gte('started_at', historyFromInstant),
         supabase
@@ -176,9 +177,10 @@ export async function loadPlannerContext(
                     end: String(settingsRow?.timeframe_end ?? '22:00:00').slice(0, 5),
                 },
                 metrics: (metrics.data ?? []).map(m => ({ ...m, load_ratio: num(m.load_ratio), vo2max: num(m.vo2max) })),
-                garminActivities: (activities.data ?? []).map(a => ({
+                garminActivities: (activities.data ?? []).map(({ belt_distance_km, ...a }) => ({
                     ...a,
-                    distance_km: num(a.distance_km),
+                    // Treadmill belt speeds §7.2: the belt's distance when the owner entered it.
+                    distance_km: runDistanceKm({ distance_km: a.distance_km, belt_distance_km }),
                     aerobic_te: num(a.aerobic_te),
                     anaerobic_te: num(a.anaerobic_te),
                 })),

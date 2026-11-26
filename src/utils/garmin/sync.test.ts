@@ -107,6 +107,21 @@ describe.skipIf(!stackIsUp)('syncGarmin', () => {
         expect(acts.data).toHaveLength(2)
     })
 
+    it('leaves the belt speed columns alone when it downloads an activity again (treadmill belt speeds D8)', async () => {
+        stubGarmin(happy)
+        await syncGarmin(user, userId, { today: '2026-09-29' })
+        const first = await admin.from('garmin_activities').select('garmin_activity_id').eq('user_id', userId).limit(1).single()
+        expect(first.error).toBeNull()
+        const id = Number(first.data!.garmin_activity_id)
+        expect((await admin.from('garmin_activities').update({ belt_distance_km: 9.87 }).eq('user_id', userId).eq('garmin_activity_id', id)).error).toBeNull()
+
+        stubGarmin(happy)
+        await syncGarmin(user, userId, { today: '2026-09-29' })
+
+        const activity = await admin.from('garmin_activities').select('belt_distance_km').eq('user_id', userId).eq('garmin_activity_id', id).single()
+        expect(Number(activity.data!.belt_distance_km)).toBe(9.87)
+    })
+
     it('stores the race predictor on today\'s row only, and leaves yesterday\'s stored value alone', async () => {
         // Yesterday's row was written by an earlier morning, when yesterday was "today".
         const seeded = await admin.from('garmin_daily_metrics').update({ race_pred_half_seconds: 7777 })

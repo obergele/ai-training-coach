@@ -3,6 +3,8 @@ import { formatInTimeZone } from 'date-fns-tz'
 import { RUNNING_SPORTS } from '@/utils/garmin/sports'
 import { loadPlan, loadPredictor, loadRestingMedian, loadWorkouts } from '@/utils/running/plan/persist'
 import { addDays } from '@/utils/running/plan/season'
+import { runDistanceKm } from '@/utils/running/belt/distance'
+import type { BeltEntryRow } from '@/utils/running/belt/types'
 import { chartRange } from './chart'
 import { type ReviewRow } from './review'
 import { buildRunningView, type RunningView } from './view'
@@ -33,13 +35,23 @@ async function loadRunSessions(supabase: SupabaseClient, userId: string) {
 async function loadRuns(supabase: SupabaseClient, userId: string, from: string, timezone: string) {
     const { data, error } = await supabase
         .from('garmin_activities')
-        .select('started_at, distance_km')
+        .select('started_at, distance_km, belt_distance_km')
         .eq('user_id', userId)
         .in('sport', [...RUNNING_SPORTS])
         // A day early, for the timezone; the series filters by local date exactly.
         .gte('started_at', `${addDays(from, -1)}T00:00:00Z`)
     if (error) throw new Error(`garmin_activities read: ${error.code}`)
-    return (data ?? []).map(r => ({ date: formatInTimeZone(r.started_at as string, timezone, 'yyyy-MM-dd'), km: Number(r.distance_km ?? 0) }))
+    return (data ?? []).map(r => ({ date: formatInTimeZone(r.started_at as string, timezone, 'yyyy-MM-dd'), km: runDistanceKm(r) ?? 0 }))
+}
+
+/** Treadmill belt speeds: every saved entry, for the This week forms and their prefill. */
+async function loadBeltEntries(supabase: SupabaseClient, userId: string): Promise<BeltEntryRow[]> {
+    const { data, error } = await supabase
+        .from('treadmill_belt_entries')
+        .select('id, running_workout_id, steps, garmin_activity_id, applied_at, apply_error, updated_at')
+        .eq('user_id', userId)
+    if (error) throw new Error(`treadmill_belt_entries read: ${error.code}`)
+    return (data ?? []).map(r => ({ ...r, garmin_activity_id: r.garmin_activity_id === null ? null : Number(r.garmin_activity_id) }) as BeltEntryRow)
 }
 
 /**
@@ -81,11 +93,12 @@ export async function loadRunningView(supabase: SupabaseClient, userId: string, 
         console.error('Running tab reviews read failed:', step)
         return []
     })
-    const [workouts, sessions, runs, reviews] = await Promise.all([
+    const [workouts, sessions, runs, reviews, beltEntries] = await Promise.all([
         loadWorkouts(supabase, userId, plan.id),
         loadRunSessions(supabase, userId),
         loadRuns(supabase, userId, chartRange(plan, today).from, timezone),
         reviewsOrNone,
+        loadBeltEntries(supabase, userId),
     ])
-    return buildRunningView({ today, plan, workouts, sessions, runs, predictor, restingMedian, categories, reviews, timezone })
+    return buildRunningView({ today, plan, workouts, sessions, runs, predictor, restingMedian, categories, reviews, timezone, beltEntries })
 }

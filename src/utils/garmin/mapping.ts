@@ -56,7 +56,7 @@ function round(value: number | null, decimals: number): number | null {
  */
 
 /** NUMERIC(precision, scale), once rounded to `scale` decimals, holds |v| < 10^(precision - scale). */
-function fitsNumeric(value: number | null, precision: number, scale: number): number | null {
+export function fitsNumeric(value: number | null, precision: number, scale: number): number | null {
     return value !== null && Math.abs(value) < 10 ** (precision - scale) ? value : null
 }
 

@@ -39,6 +39,23 @@ const review = (d: ReviewDeps, over: Partial<Parameters<typeof runReview>[2]> = 
     runReview(DB, 'u', { plan: PLAN, runs: [RUN], today: '2026-03-18', timezone: 'Europe/Helsinki', deadline: ROOMY, now: () => NOW, ...over }, d)
 
 describe('runReview (§7.1, §7.7, §11)', () => {
+    it("passes a run's corrected flag to its signals, and gives an uncorrected treadmill run no reference (treadmill belt speeds §7.3)", async () => {
+        const kind = data().workouts.find(w => w.id === RUN.workout_id)!.kind as 'tempo' | 'intervals'
+        const past = (id: number, date: string) => ({ garmin_activity_id: id, date, sport: 'treadmill_running', laps: LAPS, kind, corrected: true })
+        const history = [past(11, '2026-03-02'), past(12, '2026-03-09')]
+        const run = (over: Partial<ReviewRun>): ReviewRun => ({ ...RUN, sport: 'treadmill_running', ...over })
+        const signalsOf = async (over: Partial<ReviewRun>) => {
+            const out = await review(deps({ load: vi.fn<ReviewDeps['load']>().mockResolvedValue(data({ history })) }), { runs: [run(over)] })
+            return out.signals![0].signals
+        }
+        const corrected = await signalsOf({ corrected: true })
+        expect(corrected.pace_reliable).toBe(true)
+        expect(corrected.reference).not.toBeNull()
+        const uncorrected = await signalsOf({})
+        expect(uncorrected.pace_reliable).toBe(false)
+        expect(uncorrected.reference).toBeNull()
+    })
+
     it('has nothing to review with no run and no unreviewed missed workout, and reads nothing else', async () => {
         const d = deps()
         expect(await review(d, { runs: [] })).toMatchObject({ status: 'nothing_to_review', summary: null, applied: [] })
