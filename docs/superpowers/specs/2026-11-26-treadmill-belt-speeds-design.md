@@ -183,8 +183,9 @@ called from two places (§6.5).
 ### 6.1 Which run
 
 - If the workout is already matched to a run (`running_workouts.garmin_activity_id` is set),
-  that run.
-- Otherwise, the treadmill run (`isTreadmillSport`) whose local start date equals the
+  that run, always. Once the reconcile has matched a workout, the by-date lookup below is
+  never consulted for it, so a late entry cannot land on another run of the same day.
+- Otherwise (the workout is not matched yet), the treadmill run (`isTreadmillSport`) whose local start date equals the
   workout's scheduled date and whose laps have synced (`laps_synced_at` not NULL).
   - None: the entry stays **Saved**. It is tried again the next morning, while the scheduled
     date is inside the 14-day sync window (`ACTIVITY_DAYS`).
@@ -223,8 +224,12 @@ On success:
   that does not fit is an error, and nothing is written;
 - the entry's `garmin_activity_id` and `applied_at` are set and `apply_error` is cleared.
 
-On an error, only the entry's `apply_error` is written. Lap and activity columns are left as
-they were.
+On an error, the entry's `apply_error` is written and its `garmin_activity_id` cleared. If the
+entry had been applied to a run before, that run's belt columns are cleared too. When the
+workout is completed with that run, its stored numbers are recalculated from Garmin's (§6.4,
+without `belt`). **Couldn't match** therefore never leaves a correction behind that the
+coach, the volume or the tab would still read (roborev review 426, which replaced "lap and
+activity columns are left as they were").
 
 Every write filters by `user_id` (multi-user rule 3). Applying twice gives the same rows. If
 the same entry is saved again, the second apply overwrites the first. If an entry is moved
@@ -302,6 +307,9 @@ these reads selects `belt_distance_km` too and uses the helper:
 - **The guide pace.** `lastTimeFrom` skips a treadmill row whose `actual.belt` is not true.
   The guide then comes from the most recent corrected treadmill session, or else from
   Daniels' pace. From the day this ships, past treadmill sessions stop setting the belt speed.
+  This is a permanent rule, not a rollout transient. An uncorrected treadmill session never
+  sets the guide, now or later. Until the owner has a corrected 3×10 or 4×4 on the treadmill,
+  that session's guide is Daniels' pace.
 - **The time trial.** `timeTrialResult(laps, treadmill, corrected)`. Uncorrected treadmill:
   unchanged (the lap closest to 5 km, scored as 5,000 m). Corrected treadmill: the outdoor
   rule on the corrected laps, so the longest structured work step's belt distance and time
@@ -321,7 +329,7 @@ An uncorrected treadmill run takes every path it takes today.
 | Failure | Result |
 |---|---|
 | the entry's run has not synced yet | **Saved**; tried again each morning in the window |
-| a §6.2 matching error | **Couldn't match** with the reason; nothing written to laps or activity |
+| a §6.2 matching error | **Couldn't match** with the reason; no belt values on the run, including any an earlier apply of this entry wrote (§6.3) |
 | a database error in the morning step | warning `belt: <table> <step>: <code>`; the stage carries on; retried next morning |
 | a database error on save | structured error to the dialog with a specific message; nothing half-written is shown as Applied |
 | the workout is deleted | the entry goes with it (FK cascade); the run keeps its belt columns and stays corrected |
@@ -407,7 +415,9 @@ phone-sized viewport (the Chrome DevTools emulation, not `resize_page`):
    lap's belt value changes.
 6. Open the long run, enter a speed, save: **Saved**.
 7. Clear the 3×10's step tags with `psql`, reopen and save: **Couldn't match: the run's laps
-   carry no workout steps**. A local `npx supabase db reset` restores the seed afterwards.
+   carry no workout steps**. The 3×10's laps and activity no longer carry belt values, and
+   its "Done:" line is back to Garmin's numbers. A local `npx supabase db reset` restores the
+   seed afterwards.
 
 The morning job's path is not part of the smoke test. It would call the Claude API, so its
 integration test covers it (§9). Screenshots of each step go to the owner. **No production deployment happens until the owner

@@ -1187,6 +1187,29 @@ describe.skipIf(!stackIsUp)('applyBeltEntry (treadmill belt speeds §6)', () => 
         expect((await activityOf(userId, old)).belt_distance_km).toBeNull()
         expect((await lapsOf(userId, old))[0].belt_speed_mps).toBeNull()
     })
+
+    it("leaves no correction behind when a later save can no longer match the run it was applied to (§6.3, roborev review 426)", async () => {
+        const actual: WorkoutActual = {
+            distance_km: 7.3, moving_seconds: 3240, pace_s_per_km: 444, avg_hr: 158, flags: ['quality_strong'],
+            pace_at_hr: 999, work_source: 'structure', softened: false,
+        }
+        const { user, userId, workoutId, runIds, ref } = await setup({ actual })
+        expect(await applyBeltEntry(user, userId, ref, OPTS)).toMatchObject({ status: 'applied' })
+        expect((await admin.from('garmin_activity_laps').update({ wkt_step_index: null }).eq('user_id', userId).eq('garmin_activity_id', runIds[0])).error).toBeNull()
+
+        expect(await applyBeltEntry(user, userId, { ...ref, garmin_activity_id: runIds[0] }, OPTS))
+            .toEqual({ status: 'error', error: "the run's laps carry no workout steps" })
+        expect((await lapsOf(userId, runIds[0])).every(l => l.belt_speed_mps === null && l.belt_distance_m === null)).toBe(true)
+        expect((await activityOf(userId, runIds[0])).belt_distance_km).toBeNull()
+        const row = await admin.from('running_workouts').select('actual').eq('id', workoutId).single()
+        const after = row.data!.actual as WorkoutActual
+        // Back to Garmin's distance; the verdict stays.
+        expect(after.distance_km).toBe(7.3)
+        expect(after).not.toHaveProperty('belt')
+        expect(after.flags).toEqual(['quality_strong'])
+        const entry = await admin.from('treadmill_belt_entries').select('garmin_activity_id, applied_at, apply_error').eq('id', ref.id).single()
+        expect(entry.data).toEqual({ garmin_activity_id: null, applied_at: null, apply_error: "the run's laps carry no workout steps" })
+    })
 })
 ```
 
@@ -1261,7 +1284,7 @@ async function recordError(supabase: SupabaseClient, userId: string, entryId: st
     const stamp = opts.now().toISOString()
     const { error } = await supabase
         .from('treadmill_belt_entries')
-        .update({ apply_error: message, applied_at: null, updated_at: stamp })
+        .update({ apply_error: message, applied_at: null, garmin_activity_id: null, updated_at: stamp })
         .eq('user_id', userId)
         .eq('id', entryId)
     if (error) throw new Error(`treadmill_belt_entries error: ${error.code}`)
@@ -1276,8 +1299,12 @@ async function clearRun(supabase: SupabaseClient, userId: string, activityId: nu
     if (activity.error) throw new Error(`garmin_activities clear: ${activity.error.code}`)
 }
 
-/** §6.4 (D7): a completed run's numbers follow its belt speeds; its flags, the review and the fitness stay. */
-async function recomputeActual(supabase: SupabaseClient, userId: string, workout: ApplyWorkout, activityId: number, opts: BeltApplyOptions): Promise<void> {
+/**
+ * §6.4 (D7): a completed run's numbers follow its belt speeds, or Garmin's
+ * again when `corrected` is false (§6.3, roborev review 426). Its flags, the
+ * review and the fitness stay.
+ */
+async function recomputeActual(supabase: SupabaseClient, userId: string, workout: ApplyWorkout, activityId: number, opts: BeltApplyOptions, corrected: boolean): Promise<void> {
     const row = await supabase
         .from('garmin_activities')
         .select('started_at, sport, distance_km, belt_distance_km, duration_minutes, avg_hr')
@@ -1295,7 +1322,7 @@ async function recomputeActual(supabase: SupabaseClient, userId: string, workout
         duration_minutes: num(row.data.duration_minutes),
         avg_hr: num(row.data.avg_hr),
         laps,
-        corrected: true,
+        corrected,
     })
     const current: WorkoutActual | null = workout.actual
     let next: WorkoutActual = {
@@ -1303,8 +1330,9 @@ async function recomputeActual(supabase: SupabaseClient, userId: string, workout
         distance_km: base.distance_km,
         moving_seconds: base.moving_seconds,
         pace_s_per_km: base.pace_s_per_km,
-        belt: true,
     }
+    if (corrected) next.belt = true
+    else delete next.belt
     if ((workout.kind === 'tempo' || workout.kind === 'intervals') && current?.softened !== true) {
         const plan = await loadPlan(supabase, userId)
         if (plan) {
@@ -1312,7 +1340,7 @@ async function recomputeActual(supabase: SupabaseClient, userId: string, workout
             const signals = runSignals({
                 laps, sport, distance_km: base.distance_km,
                 workout: { kind: workout.kind, distance_km: Number(workout.distance_km), structure: workout.structure },
-                softened: null, hr: zones.hr, paces: zones.paces, reference: null, corrected: true,
+                softened: null, hr: zones.hr, paces: zones.paces, reference: null, corrected,
             })
             next = { ...next, pace_at_hr: signals.pace_at_hr, work_source: signals.work_source }
         }
@@ -1337,14 +1365,30 @@ export async function applyBeltEntry(supabase: SupabaseClient, userId: string, e
     if (!read.data) return { status: 'saved' }
     const workout = read.data as ApplyWorkout
 
-    // §6.1: the matched run, else the one treadmill run on the scheduled day.
+    /**
+     * §6.3 (roborev review 426): "Couldn't match" leaves no correction behind. A run this entry
+     * was applied to before loses its belt values, and a workout completed with it goes back to
+     * Garmin's numbers, before the error is recorded.
+     */
+    const fail = async (message: string): Promise<BeltApplyResult> => {
+        const previous = entry.garmin_activity_id
+        if (previous !== null) {
+            await clearRun(supabase, userId, previous)
+            if (workout.status === 'completed' && Number(workout.garmin_activity_id) === previous) {
+                await recomputeActual(supabase, userId, workout, previous, opts, false)
+            }
+        }
+        return recordError(supabase, userId, entry.id, message, opts)
+    }
+
+    // §6.1: the matched run, always, once there is one; else the one treadmill run on the scheduled day.
     let target = workout.garmin_activity_id === null ? null : Number(workout.garmin_activity_id)
     if (target === null) {
         const date = await scheduledDate(supabase, userId, workout.id)
         if (date === null || date < addDays(opts.today, -ACTIVITY_DAYS)) return { status: 'saved' }
         const runs = await treadmillRunsOn(supabase, userId, date, opts.timezone)
         if (runs.length === 0) return { status: 'saved' }
-        if (runs.length > 1) return recordError(supabase, userId, entry.id, BELT_ERRORS.twoRuns, opts)
+        if (runs.length > 1) return fail(BELT_ERRORS.twoRuns)
         target = runs[0]
     }
 
@@ -1363,7 +1407,7 @@ export async function applyBeltEntry(supabase: SupabaseClient, userId: string, e
         wkt_step_index: num(l.wkt_step_index),
     }))
     const match = matchSteps(entry.steps, laps)
-    if (!match.ok) return recordError(supabase, userId, entry.id, match.error, opts)
+    if (!match.ok) return fail(match.error)
 
     // §6.3: the run's corrected total, each lap rounded as the generated column rounds it.
     let metres = 0
@@ -1374,7 +1418,7 @@ export async function applyBeltEntry(supabase: SupabaseClient, userId: string, e
             : (lap.distance_m ?? 0)
     }
     const totalKm = fitsNumeric(Math.round(metres / 10) / 100, 6, 2)
-    if (totalKm === null) return recordError(supabase, userId, entry.id, BELT_ERRORS.tooLong, opts)
+    if (totalKm === null) return fail(BELT_ERRORS.tooLong)
 
     if (entry.garmin_activity_id !== null && entry.garmin_activity_id !== target) await clearRun(supabase, userId, entry.garmin_activity_id)
     for (const lap of laps) {
@@ -1398,7 +1442,7 @@ export async function applyBeltEntry(supabase: SupabaseClient, userId: string, e
     if (done.error) throw new Error(`treadmill_belt_entries applied: ${done.error.code}`)
 
     // §6.4
-    if (workout.status === 'completed' && Number(workout.garmin_activity_id) === target) await recomputeActual(supabase, userId, workout, target, opts)
+    if (workout.status === 'completed' && Number(workout.garmin_activity_id) === target) await recomputeActual(supabase, userId, workout, target, opts, true)
     return { status: 'applied', garmin_activity_id: target }
 }
 ```
@@ -2532,7 +2576,7 @@ Use the Chrome DevTools MCP. Set the phone viewport with `emulate`, not `resize_
    Reload. The row's "Done:" line and the weekly distance chart show the corrected distance.
 5. Reopen the 3×10: the saved speeds show. Change Rep 2 to `13.6` and save: still Applied, and that rep's two laps' `belt_speed_mps` changes to 3.778.
 6. Open the long run: one row, empty. Enter `10` and save: "Saved. It is applied when the run syncs."
-7. `docker exec supabase_db_Sport-tracker psql -U postgres -c "UPDATE public.garmin_activity_laps SET wkt_step_index = NULL WHERE garmin_activity_id = 9200000061"`, then reopen the 3×10 and save: "Couldn't match: the run's laps carry no workout steps."
+7. `docker exec supabase_db_Sport-tracker psql -U postgres -c "UPDATE public.garmin_activity_laps SET wkt_step_index = NULL WHERE garmin_activity_id = 9200000061"`, then reopen the 3×10 and save: "Couldn't match: the run's laps carry no workout steps." Re-run step 4's two queries: every `belt_speed_mps`, `belt_distance_m` and `belt_distance_km` is now empty. After a reload, the row's "Done:" line is back to Garmin's numbers (spec §6.3, roborev review 426).
 
 - [ ] **Step 3: Clean up**
 
@@ -2556,4 +2600,5 @@ The migration reaches production before the merge, because the morning job on `m
 
 - **Deliberate behaviour change:** the `lastTimeFrom` test's treadmill row now needs `belt: true` (Task 3). It is the only existing test whose expectation changes. Anything else that breaks in an existing test is a bug in your change.
 - **Optional `corrected` / `belt` / `beltEntries` fields:** absent means uncorrected / none. This keeps every existing fixture valid. Do not make them required.
+- **roborev review 426 changed §6.3:** a failed apply clears the belt values of any run the entry was applied to before, and puts a completed workout's stored numbers back to Garmin's (`fail` and `recomputeActual(..., false)` in Task 5). The spec once said lap and activity columns were "left as they were"; that is no longer true.
 - **Spec deviations made in planning** (already written into the spec): prefill rule 0 (a saved entry first); `garmin_activity_id` kept on upsert; the seed holds two treadmill workouts, and Couldn't match is produced by `psql` in the smoke test; the prompt has no golden file, so `prompt.test.ts`'s phrase changes instead.
