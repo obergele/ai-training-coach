@@ -107,6 +107,29 @@ describe.skipIf(!stackIsUp)('syncGarmin', () => {
         expect(acts.data).toHaveLength(2)
     })
 
+    it('leaves the belt speed columns alone when it downloads an activity again (treadmill belt speeds D8)', async () => {
+        stubGarmin(happy)
+        await syncGarmin(user, userId, { today: '2026-09-29' })
+        const first = await admin.from('garmin_activities').select('garmin_activity_id').eq('user_id', userId).limit(1).single()
+        expect(first.error).toBeNull()
+        const id = Number(first.data!.garmin_activity_id)
+        expect((await admin.from('garmin_activities').update({ belt_distance_km: 9.87 }).eq('user_id', userId).eq('garmin_activity_id', id)).error).toBeNull()
+        expect((await admin.from('garmin_activity_laps').upsert(
+            { user_id: userId, garmin_activity_id: id, lap_index: 1, duration_seconds: 600, distance_m: 1500, belt_speed_mps: 2.778 },
+            { onConflict: 'user_id,garmin_activity_id,lap_index' },
+        )).error).toBeNull()
+
+        stubGarmin(happy)
+        await syncGarmin(user, userId, { today: '2026-09-29' })
+
+        const activity = await admin.from('garmin_activities').select('belt_distance_km').eq('user_id', userId).eq('garmin_activity_id', id).single()
+        expect(Number(activity.data!.belt_distance_km)).toBe(9.87)
+        const lap = await admin.from('garmin_activity_laps').select('belt_speed_mps, belt_distance_m').eq('user_id', userId).eq('garmin_activity_id', id).eq('lap_index', 1).single()
+        expect(Number(lap.data!.belt_speed_mps)).toBe(2.778)
+        // Generated: round(2.778 × 600, 1).
+        expect(Number(lap.data!.belt_distance_m)).toBe(1666.8)
+    })
+
     it('stores the race predictor on today\'s row only, and leaves yesterday\'s stored value alone', async () => {
         // Yesterday's row was written by an earlier morning, when yesterday was "today".
         const seeded = await admin.from('garmin_daily_metrics').update({ race_pred_half_seconds: 7777 })

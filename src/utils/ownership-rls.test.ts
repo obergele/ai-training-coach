@@ -39,11 +39,11 @@ const stackIsUp = await checkStackIsUp()
 // `describe.skipIf(!stackIsUp)` lets this suite skip green when Docker is
 // down — fine on a laptop, not fine in CI. This is the broadest ownership
 // suite in the app: it is the only proof that a user cannot reach another
-// user's rows on any of the nineteen owned tables. Letting it vanish silently
+// user's rows on any of the twenty owned tables. Letting it vanish silently
 // would hide the security boundary going untested behind a passing build.
 guardCIStackDown(
     stackIsUp,
-    'ownership-rls.test.ts is the app-wide privacy boundary across all nineteen user-owned ' +
+    'ownership-rls.test.ts is the app-wide privacy boundary across all twenty user-owned' +
         'tables and must not be allowed to skip silently — fix the stack instead of ignoring this.',
 )
 
@@ -67,7 +67,7 @@ const WORKOUT = {
     distance_km: 5, est_minutes: 30, structure: { segments: [] }, title: 'Easy 5 km', notes: '',
 }
 
-// The nineteen user-owned tables. push_subscriptions arrived with feature 12
+// The twenty user-owned tables. push_subscriptions arrived with feature 12
 // (Wave 6), and the four garmin/planner tables arrived with Planner 2.0
 // Wave 1 (docs/superpowers/specs/2026-09-28-planner-2-morning-coach-design.md
 // §5). push_subscriptions's endpoint is UNIQUE across ALL users, not per user,
@@ -77,13 +77,14 @@ const WORKOUT = {
 // garmin_activity_laps and running_reviews arrived with the running plan's Wave 1.
 // running_plans and running_workouts arrived with its Wave 2a; running_workouts
 // must stay after running_plans (its owner-write test makes B a plan first).
+// treadmill_belt_entries arrived with treadmill belt speeds; it must stay after running_workouts (its fixtures need a workout).
 const OWNED_TABLES = [
     'sessions', 'activity_types', 'weekly_goals', 'weight_logs', 'gym_logs',
     'home_logs', 'planned_sessions', 'google_calendar_credentials',
     'planner_settings', 'profiles', 'push_subscriptions',
     'garmin_credentials', 'garmin_daily_metrics', 'garmin_activities', 'planner_runs',
     'garmin_activity_laps', 'running_reviews',
-    'running_plans', 'running_workouts',
+    'running_plans', 'running_workouts', 'treadmill_belt_entries',
 ] as const
 type OwnedTable = (typeof OWNED_TABLES)[number]
 
@@ -128,6 +129,7 @@ const TOUCH: Record<OwnedTable, Record<string, unknown>> = {
     running_reviews: { summary: 'HACKED' },
     running_plans: { send_to_watch: true },
     running_workouts: { notes: 'HACKED' },
+    treadmill_belt_entries: { apply_error: 'HACKED' },
 }
 
 describe.skipIf(!stackIsUp)('ownership boundary across every user-owned table', () => {
@@ -144,6 +146,9 @@ describe.skipIf(!stackIsUp)('ownership boundary across every user-owned table', 
     let gymExerciseId: string | undefined
     let homeExerciseId: string | undefined
     const bPlanId = crypto.randomUUID()
+    const bWorkoutId = crypto.randomUUID()
+    // A second workout of A's, so anon's belt entry names a fresh unique key.
+    let spareWorkoutId = ''
 
     // One row id per table, owned by user A, plus the row exactly as the
     // database returned it right after insert — the "original" a failed
@@ -332,6 +337,18 @@ describe.skipIf(!stackIsUp)('ownership boundary across every user-owned table', 
             slot: 1,
             ...WORKOUT,
         })
+        // The entry belongs to A's workout, which the running_workouts fixture just created.
+        await insertOwnedRow('treadmill_belt_entries', {
+            user_id: userAId,
+            running_workout_id: aRowId.running_workouts,
+            steps: [],
+        })
+        // A second workout of A's, so anon's attempt below names a fresh unique key.
+        const spareWorkout = await admin.from('running_workouts')
+            .insert({ user_id: userAId, plan_id: aRowId.running_plans, week_start: '2026-01-12', slot: 1, ...WORKOUT })
+            .select('id').single()
+        expect(spareWorkout.error).toBeNull()
+        spareWorkoutId = spareWorkout.data!.id as string
 
         // profiles: no manual insert. public.handle_new_user() already
         // created the row when the auth user above was created.
@@ -413,6 +430,8 @@ describe.skipIf(!stackIsUp)('ownership boundary across every user-owned table', 
         // inside the owner-write test, after the running_plans block has deleted its own.
         bWrite.running_plans = { id: bPlanId, user_id: userBId, kind: 'maintenance', start_week: '2026-02-02', fitness: FITNESS }
         bWrite.running_workouts = { user_id: userBId, plan_id: bPlanId, week_start: '2026-02-02', slot: 1, ...WORKOUT }
+        // B's entry needs B's own plan and workout; the owner-write test makes both, then removes them.
+        bWrite.treadmill_belt_entries = { user_id: userBId, running_workout_id: bWorkoutId, steps: [] }
 
         // Rows anon attempts. Fresh ids and fresh unique keys throughout: the
         // point of these payloads is that nothing but the missing privilege
@@ -451,6 +470,7 @@ describe.skipIf(!stackIsUp)('ownership boundary across every user-owned table', 
         anonWrite.running_reviews = { user_id: userAId, run_date: '2026-03-03', status: 'no_plan' }
         anonWrite.running_plans = { user_id: userBId, kind: 'maintenance', start_week: '2026-03-02', fitness: FITNESS }
         anonWrite.running_workouts = { user_id: userAId, plan_id: aRowId.running_plans, week_start: '2026-03-02', slot: 1, ...WORKOUT }
+        anonWrite.treadmill_belt_entries = { user_id: userAId, running_workout_id: spareWorkoutId, steps: [] }
         // profiles is the one payload that could not succeed even with the
         // privilege: `id` must reference an auth.users row, and every such
         // row already has a profile (handle_new_user creates it), so any id
@@ -609,6 +629,12 @@ describe.skipIf(!stackIsUp)('ownership boundary across every user-owned table', 
                 const plan = await admin.from('running_plans').insert(bWrite.running_plans).select('id').single()
                 expect(plan.error, "B's plan for its workout").toBeNull()
             }
+            if (table === 'treadmill_belt_entries') {
+                const plan = await admin.from('running_plans').insert(bWrite.running_plans).select('id').single()
+                expect(plan.error, "B's plan for its belt entry").toBeNull()
+                const workout = await admin.from('running_workouts').insert({ ...bWrite.running_workouts, id: bWorkoutId }).select('id').single()
+                expect(workout.error, "B's workout for its belt entry").toBeNull()
+            }
 
             const inserted = await userB.from(table).insert(bWrite[table]).select('*').single()
             expect(inserted.error, `${table}: owner INSERT was rejected`).toBeNull()
@@ -630,6 +656,7 @@ describe.skipIf(!stackIsUp)('ownership boundary across every user-owned table', 
             const { data: after } = await admin.from(table).select('id').eq('id', rowId)
             expect(after, `${table}: owner DELETE left the row behind`).toEqual([])
             if (table === 'running_workouts') await admin.from('running_plans').delete().eq('id', bPlanId)
+            if (table === 'treadmill_belt_entries') await admin.from('running_plans').delete().eq('id', bPlanId)
         })
     })
 
@@ -763,6 +790,20 @@ describe.skipIf(!stackIsUp)('ownership boundary across every user-owned table', 
             const { error } = await userB.from('running_plans').insert({
                 user_id: userBId, kind: 'maintenance', distance: 'half', start_week: '2026-04-06', fitness: FITNESS,
             })
+            expect(error?.code, JSON.stringify(error)).toBe(PG_CHECK_VIOLATION)
+        })
+
+        it('rejects a belt entry that points at another user\'s workout', async () => {
+            requireFixture('running_workouts')
+            const { error } = await userB.from('treadmill_belt_entries').insert({
+                user_id: userBId, running_workout_id: aRowId.running_workouts, steps: [],
+            })
+            expect(error?.code, JSON.stringify(error)).toBe(PG_FOREIGN_KEY_VIOLATION)
+        })
+
+        it('refuses a lap belt speed outside 3–25 km/h', async () => {
+            requireFixture('garmin_activity_laps')
+            const { error } = await admin.from('garmin_activity_laps').update({ belt_speed_mps: 7.5 }).eq('id', aRowId.garmin_activity_laps)
             expect(error?.code, JSON.stringify(error)).toBe(PG_CHECK_VIOLATION)
         })
     })
