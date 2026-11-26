@@ -281,6 +281,29 @@ describe.skipIf(!stackIsUp)('syncLaps', () => {
         expect(data).toEqual([{ lap_index: 1, avg_speed_mps: 3.03 }, { lap_index: 2, avg_speed_mps: null }])
     })
 
+    it('derives km/h and pace per km from the stored speed, leaving pace null when the lap did not move', async () => {
+        const id = await seedActivity('running', '2026-11-16T06:00:00Z')
+        stubSplits({
+            [id]: () => json({ lapDTOs: [
+                { lapIndex: 1, distance: 1000, averageSpeed: 3.03 },
+                { lapIndex: 2, distance: 1000, averageSpeed: 2.778 },
+                { lapIndex: 3, distance: 0, averageSpeed: 0 },
+                { lapIndex: 4, distance: 0 },
+            ] }),
+        })
+        expect(await syncLaps(user, userId, newClient(), { deadline: later() })).toEqual({ synced: 1, warnings: [], error: null })
+        const { data } = await admin.from('garmin_activity_laps').select('lap_index, avg_speed_kmh, avg_pace_per_km')
+            .eq('user_id', userId).eq('garmin_activity_id', id).order('lap_index')
+        expect(data).toEqual([
+            // 1000 / 3.03 = 330.03 s, rounded to the whole second.
+            { lap_index: 1, avg_speed_kmh: 10.91, avg_pace_per_km: '00:05:30' },
+            // 1000 / 2.778 = 359.97 s rounds up to 6:00.
+            { lap_index: 2, avg_speed_kmh: 10, avg_pace_per_km: '00:06:00' },
+            { lap_index: 3, avg_speed_kmh: 0, avg_pace_per_km: null },
+            { lap_index: 4, avg_speed_kmh: null, avg_pace_per_km: null },
+        ])
+    })
+
     it('joins a token-persist failure to an earlier write failure instead of dropping either', async () => {
         const id = await seedActivity('running', '2026-11-14T06:00:00Z')
         // The activity disappears between the queue read and the upsert, so the lap
