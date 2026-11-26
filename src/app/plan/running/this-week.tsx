@@ -1,6 +1,9 @@
 import { Check, Circle, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import type { WorkoutView } from '@/utils/running/tab/view'
+import type { BeltActionResult } from './action-types'
+import { BeltSpeedsDialog } from './belt-speeds-dialog'
+import type { BeltPayload } from './schemas'
 
 const ICON = { completed: Check, missed: X, planned: Circle } as const
 /** The icon's text equivalent: a screen reader hears the status once, first. */
@@ -9,9 +12,13 @@ const STATUS = { completed: 'Done', missed: 'Missed', planned: 'Planned' } as co
 /**
  * This week (running plan spec §9.2 item 4): one row per workout with its
  * scheduled day, title, distance, key target and status; tapping a row shows
- * its notes. A planned run with no session yet reads "Not scheduled yet"; a done or missed run whose session is gone shows no day (Wave 2c plan decision C15).
+ * its notes. A treadmill run whose day has come offers its Belt speeds form (treadmill belt speeds §4). A planned run with no session yet reads "Not scheduled yet"; a done or missed run whose session is gone shows no day (Wave 2c plan decision C15).
  */
-export function ThisWeek({ workouts, startsOn }: { workouts: WorkoutView[]; startsOn: string | null }) {
+export function ThisWeek({ workouts, startsOn, onSaveBeltSpeedsAction }: {
+    workouts: WorkoutView[]
+    startsOn: string | null
+    onSaveBeltSpeedsAction: (payload: BeltPayload) => Promise<BeltActionResult>
+}) {
     return (
         <section aria-labelledby="this-week-heading" className="space-y-2">
             <h2 id="this-week-heading" className="text-lg font-semibold">This week</h2>
@@ -34,9 +41,15 @@ export function ThisWeek({ workouts, startsOn }: { workouts: WorkoutView[]; star
                                             <span className="block text-sm text-muted-foreground">{[w.distance, w.target].filter(Boolean).join(' · ')}</span>
                                             {w.actual && <span className="block text-sm">Done: {w.actual}</span>}
                                             {w.status === 'missed' && <span className="block text-sm text-destructive" aria-hidden>Missed</span>}
+                                            {w.belt?.statusText && <span className="block text-sm">{w.belt.statusText}</span>}
                                         </span>
                                     </summary>
                                     <p className="px-3 pb-3 pl-10 text-sm text-muted-foreground">{w.notes}</p>
+                                    {w.belt && (
+                                        <div className="px-3 pb-3 pl-10">
+                                            <BeltSpeedsDialog workoutId={w.id} title={w.title} belt={w.belt} onSaveBeltSpeedsAction={onSaveBeltSpeedsAction} />
+                                        </div>
+                                    )}
                                 </details>
                             </li>
                         )

@@ -13,7 +13,7 @@ import { syncPlanWithGoogle } from './google-actions'
 import { PlanTabs } from './plan-tabs'
 import { parsePlanTab } from './plan-tab'
 import { RunningTab } from './running/running-tab'
-import { saveFitnessInputs, saveRunningGoal, setSendToWatch, startMaintenance } from './running/actions'
+import { saveBeltSpeeds, saveFitnessInputs, saveRunningGoal, setSendToWatch, startMaintenance } from './running/actions'
 import { saveErrorCode } from '@/utils/running/plan/save'
 import { loadRunningView } from '@/utils/running/tab/load'
 import type { RunningView } from '@/utils/running/tab/view'
@@ -126,6 +126,7 @@ export default async function PlanPage({ searchParams }: { searchParams: Promise
                         onSaveFitnessAction={saveFitnessInputs}
                         onSetSendToWatchAction={setSendToWatch}
                         onReplanAction={replanNow}
+                        onSaveBeltSpeedsAction={saveBeltSpeeds}
                     />
                 }
             />
