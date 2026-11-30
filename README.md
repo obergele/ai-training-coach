@@ -12,7 +12,7 @@ security model.
   <tr>
     <td align="center"><img src="docs/screenshots/coach.png" width="200" alt="Weekly Planner: the Morning Coach's summary and the next seven days"><br><sub>Morning Coach</sub></td>
     <td align="center"><img src="docs/screenshots/running-plan.png" width="200" alt="Half marathon plan: goal check, VDOT and the latest run review"><br><sub>Running plan and review</sub></td>
-    <td align="center"><img src="docs/screenshots/running-week.png" width="200" alt="This week's runs and a weekly distance chart up to race day"><br><sub>Weekly volume to race day</sub></td>
+    <td align="center"><img src="docs/screenshots/running-week.png" width="200" alt="This week's runs and a weekly distance chart up to race day"><br><sub>Weekly running volume</sub></td>
     <td align="center"><img src="docs/screenshots/arena.png" width="200" alt="Arena: a 4–3 weekly score between two players"><br><sub>Arena (two players)</sub></td>
     <td align="center"><img src="docs/screenshots/gym.png" width="200" alt="Gym workout with a warmup timer and exercise cards"><br><sub>Gym workout</sub></td>
   </tr>
