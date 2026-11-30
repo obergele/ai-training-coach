@@ -108,9 +108,14 @@ export function useCompetitionEvents({
 
     // The prop is the server's truth. A navigation or a router.refresh() gives
     // us a fresh one, and it must win over whatever the live layer accumulated.
-    useEffect(() => {
+    // Adjusted during render rather than in an effect, React's documented
+    // pattern for state derived from a changed prop: an effect would commit
+    // one frame of the stale week first (react-hooks/set-state-in-effect).
+    const [seededFrom, setSeededFrom] = useState<WeekScore>(thisWeek)
+    if (seededFrom !== thisWeek) {
+        setSeededFrom(thisWeek)
         setWeek(thisWeek)
-    }, [thisWeek])
+    }
 
     const dismiss = useCallback((id: string) => {
         setToasts((current) => current.filter((toast) => toast.id !== id))
