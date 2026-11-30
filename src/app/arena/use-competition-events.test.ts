@@ -159,6 +159,28 @@ describe('useCompetitionEvents', () => {
         expect(result.current.week.p2.points).toBe(2)
     })
 
+    // The prop is the server's truth: a navigation or router.refresh() hands
+    // the hook a fresh week, and that must replace whatever the live layer
+    // accumulated from events in the meantime.
+    it('re-seeds the week from a fresh server prop, over live-event state', () => {
+        const { result, rerender } = renderHook(
+            ({ week }: { week: WeekScore }) => useCompetitionEvents({ competition, thisWeek: week }),
+            { initialProps: { week: thisWeek } },
+        )
+
+        emit({ p1_points: 1, p2_points: 2 })
+        expect(result.current.week.p2.points).toBe(2)
+
+        const fresh: WeekScore = {
+            ...thisWeek,
+            p1: { ...thisWeek.p1, points: 3 },
+            p2: { ...thisWeek.p2, points: 2 },
+        }
+        rerender({ week: fresh })
+
+        expect(result.current.week).toEqual(fresh)
+    })
+
     it('raises a toast for an opponent event', () => {
         const { result } = renderHook(() => useCompetitionEvents({ competition, thisWeek }))
 

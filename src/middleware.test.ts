@@ -42,7 +42,7 @@ describe('middleware tier gate', () => {
     it('answers a blocked API route with JSON 403, not a redirect', async () => {
         stubSession('competitor')
 
-        const result = await middleware(new NextRequest('http://localhost/api/import'))
+        const result = await middleware(new NextRequest('http://localhost/api/google/connect'))
 
         expect(result.status).toBe(403)
         expect(result.headers.get('content-type')).toContain('application/json')
