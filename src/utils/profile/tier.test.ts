@@ -3,7 +3,7 @@ import { isRouteAllowed } from './tier'
 
 describe('isRouteAllowed - full tier', () => {
     it('allows every route', () => {
-        for (const path of ['/log', '/stats', '/plan', '/goals', '/warmup', '/gym', '/workout/home', '/api/import']) {
+        for (const path of ['/log', '/stats', '/plan', '/goals', '/warmup', '/gym', '/workout/home', '/api/google/connect']) {
             expect(isRouteAllowed('full', path)).toBe(true)
         }
     })
@@ -37,7 +37,6 @@ describe('isRouteAllowed - competitor tier', () => {
     // is: /api/push is on the allow-list, because the competitor tier is
     // half the competition and has to be able to enable notifications.
     it('denies the API routes a competitor has no business calling', () => {
-        expect(isRouteAllowed('competitor', '/api/import')).toBe(false)
         expect(isRouteAllowed('competitor', '/api/google/connect')).toBe(false)
     })
 

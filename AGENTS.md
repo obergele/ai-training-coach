@@ -22,7 +22,7 @@ All UI work must be designed and implemented **mobile-first**. This means:
 - **Backend**: Supabase (auth, Postgres + RLS, `@supabase/ssr`)
 - **Hosting**: Vercel
 - **Forms**: React Hook Form + Zod
-- **Other key deps**: date-fns, recharts, lucide-react, xlsx, radix-ui
+- **Other key deps**: date-fns, recharts, lucide-react, radix-ui
 
 Do not add new dependencies without explaining why they are needed and confirming no existing dependency covers the use case.
 
@@ -83,7 +83,7 @@ docs/ai/                       # AI agent prompts, templates, run logs
 | Server Actions | grouped in `actions.ts` | `app/log/actions.ts`, `app/gym/actions.ts` |
 | Utils / business logic | camelCase `.ts` | `utils/supabase/client.ts` |
 | Migrations | `YYYYMMDDHHMMSS_description.sql` | `20260303000000_init.sql` |
-| API routes | `route.ts` in `app/api/` | `app/api/import/route.ts` |
+| API routes | `route.ts` in `app/api/` | `app/api/push/subscribe/route.ts` |
 
 ### Import Alias
 
