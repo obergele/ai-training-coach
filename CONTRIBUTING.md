@@ -13,8 +13,8 @@ from time to time. In practice:
   design decision, and ideas are all welcome.
 - **Pull requests are welcome for small, focused changes.** For anything larger,
   open an issue first so we can agree on the approach before you spend time on it.
-- **An accepted pull request is also applied to the private repository**, so the
-  change survives the next refresh. Your authorship is kept.
+- **A merged pull request is not guaranteed to reach the private repository**, so it
+  may not survive the next refresh of this copy.
 
 ## Running it locally
 
